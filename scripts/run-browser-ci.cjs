@@ -41,6 +41,40 @@ function publicLock(lock){
  for(const item of Object.values(lock.packages)){if(item.resolved){let u=new URL(item.resolved);insist(u.protocol==='https:'&&u.hostname==='registry.npmjs.org'&&!u.username&&!u.password&&!u.search&&!u.hash,'Unexpected tool dependency source');}}
  return lock;
 }
+function writePreviewGallery(dir,report){
+ insist(report.context==='deploy-preview'&&/^[a-f0-9]{40}$/.test(report.commit),'Invalid preview gallery context');
+ insist(report.screenshots.length===contract.screenshots.length,'Incomplete gallery evidence');
+ for(const [i,item] of report.screenshots.entries()){
+  insist(item.name===contract.screenshots[i]+'.png'&&/^[a-f0-9]{64}$/.test(item.sha256),'Unexpected gallery image');
+  insist(sha(fs.readFileSync(path.join(dir,item.name)))===item.sha256,'Copied screenshot hash mismatch: '+item.name);
+ }
+ const data=JSON.stringify({commit:report.commit,screenshots:report.screenshots}).replace(/</g,'\\u003c');
+ const cards=report.screenshots.map((s,i)=>`<figure><h2>${s.name}</h2><p id="status-${i}" role="status">Awaiting integrity check</p><img id="image-${i}" alt="${s.name}" width="${s.width}" height="${s.height}"><a href="./${s.name}">Original PNG</a></figure>`).join('\n');
+ fs.writeFileSync(path.join(dir,'review.html'),`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EZTakeoff preview QA evidence</title><style>body{font:16px system-ui,sans-serif;background:#f2f5f8;color:#172435;margin:24px}main{max-width:1480px;margin:auto}figure{margin:20px 0;padding:16px;background:white;border:1px solid #ced5dd;border-radius:8px}h2{font-size:20px}img{display:block;max-width:100%;height:auto;margin:12px 0}p{overflow-wrap:anywhere}a{color:#1656a5}</style></head><body><main><h1>EZTakeoff synthetic browser QA evidence</h1><p>Commit: ${report.commit}</p><p id="summary" role="status">Verifying original PNG bytes; independent visual review still required.</p><p><a href="./report.json">QA report</a> · <a href="./build-manifest.json">Build manifest</a> · <a href="./toolchain-lock.json">Toolchain lock</a></p>${cards}</main><script>
+'use strict';
+const expected=${data};
+const status=document.getElementById('summary');
+(async()=>{
+ let passed=0;
+ for(const [i,s] of expected.screenshots.entries()){
+  const label=document.getElementById('status-'+i),img=document.getElementById('image-'+i);
+  try{
+   const url=new URL('./'+s.name,location.href),r=await fetch(url,{cache:'no-store',redirect:'error'});
+   if(!r.ok||!/^image\\/png(?:;|$)/i.test(r.headers.get('content-type')||''))throw Error('Expected PNG response');
+   const bytes=await r.arrayBuffer(),b=new Uint8Array(bytes),v=new DataView(bytes);
+   if(b.length<24||![137,80,78,71,13,10,26,10].every((n,j)=>b[j]===n)||v.getUint32(16)!==s.width||v.getUint32(20)!==s.height)throw Error('PNG signature or dimensions mismatch');
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+   if(hash!==s.sha256)throw Error('SHA-256 mismatch');
+   img.src=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));await img.decode();
+   if(img.naturalWidth!==s.width||img.naturalHeight!==s.height)throw Error('Decoded dimensions mismatch');
+   label.textContent='VERIFIED '+s.width+' x '+s.height+' SHA-256 '+hash;passed++;
+  }catch(e){img.removeAttribute('src');label.textContent='FAILED: '+e.message;}
+ }
+ status.textContent='PNG integrity: '+passed+'/'+expected.screenshots.length+' verified. Independent visual review still required.';
+ status.dataset.result=passed===expected.screenshots.length?'verified':'failed';
+})();
+</script></body></html>\n`);
+}
 async function main(){
  insist(process.platform==='linux','Browser CI is designed for the authorized Linux Netlify build host.');
  insist(process.env.NETLIFY==='true'&&['deploy-preview','branch-deploy','production'].includes(process.env.CONTEXT),'Use Netlify Git-built CI for this gate.');
@@ -82,10 +116,11 @@ async function main(){
    fs.writeFileSync(path.join(artifactDir,'report.json'),JSON.stringify(report,null,2)+'\n');
    fs.writeFileSync(path.join(artifactDir,'build-manifest.json'),JSON.stringify(build,null,2)+'\n');
    fs.copyFileSync(lockFile,path.join(artifactDir,'toolchain-lock.json'));
-   console.log('[browser-ci] Preview evidence: /__qa/report.json and nine PNG screenshots');
+   writePreviewGallery(artifactDir,report);
+   console.log('[browser-ci] Preview evidence: /__qa/review.html, report.json and nine PNG screenshots');
   }
   console.log('EZ_QA_GATE_PASSED '+JSON.stringify({commit,tests:results.totalPassed,buildDigest,cypress:results.cypressVersion}));
  }finally{if(server)await server.close();await fsp.rm(work,{recursive:true,force:true});}
 }
 if(require.main===module)main().catch(e=>{console.error('EZ_QA_GATE_FAILED: '+e.message);process.exitCode=1;});
-module.exports={serve,validateResult,manifest,digestManifest,publicLock,contract};
+module.exports={serve,validateResult,manifest,digestManifest,publicLock,contract,writePreviewGallery};
