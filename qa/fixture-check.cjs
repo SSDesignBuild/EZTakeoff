@@ -24,3 +24,36 @@ const tabs=getFinishDockTabs(stairs);assert.ok(tabs.some(t=>t.label==='Stairs'))
 const finish=render(ConsultationFinishDock,{project:stairs,onChange:noop,onRequestDetails:noop});assert.match(finish,/finish-dock-choice/);assert.match(finish,/>Stairs</);assert.match(finish,/>Fascia</);
 assert.equal(buildDeckModel(stairs.values).stairCount,1);
 console.log(JSON.stringify({status:'PASS_COMPONENT_FIXTURE',checks:['six SVG points and square viewBox','six independent wall selectors','mixed sunroom editor','stairs fixture and finish tabs','real React rendered finish choices'],limitations:'Server-rendered component markup/model only; no browser, CSS layout, touch, WebGL or visual pass.'},null,2));
+
+// Exercise the actual DeckDesigner event closures with controlled hook/DOM
+// boundaries. In particular, pointer movement before React commits selection
+// must work, and an unrelated/released pointer must not change the footprint.
+{
+ const slots=[],listeners=new Map(),effects=[],same=(a,b)=>a&&b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
+ let cursor=0,values={...fixture.values},captured=[],updates=0;
+ const hooks={...React,useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v;}];},
+  useRef(initial){const i=cursor++;return slots[i]??=( {current:initial});},
+  useMemo(fn,deps){const i=cursor++,p=slots[i];if(!p||!same(p.deps,deps))slots[i]={deps,value:fn()};return slots[i].value;},
+  useEffect(fn,deps){const i=cursor++,p=slots[i];if(!p||!same(p.deps,deps)){effects.push(fn);slots[i]={deps};}}};
+ const file=path.join(root,'src/components/DeckDesigner.tsx'),m={exports:{}};
+ const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ new Function('require','module','exports',code)(n=>n==='react'?hooks:n.startsWith('.')?load(path.resolve(path.dirname(file),n)):req(n),m,m.exports);
+ const nodes=(tree,pred)=>Array.isArray(tree)?tree.flatMap(v=>nodes(v,pred)):tree&&typeof tree==='object'&&tree.props?[...(pred(tree)?[tree]:[]),...nodes(tree.props.children,pred)]:[];
+ const dom={getScreenCTM:()=>null,getBoundingClientRect:()=>({left:0,top:0,width:1100,height:1100}),setPointerCapture:id=>captured.push(id)};
+ const oldWindow=global.window;global.window={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)};
+ const original=JSON.parse(values.deckShape),event=(id,x=12,y=8,extra={})=>({pointerId:id,button:0,isPrimary:true,clientX:50+x*40,clientY:50+y*40,preventDefault(){},stopPropagation(){},...extra});
+ function draw(){cursor=0;effects.length=0;const tree=m.exports.DeckDesigner({values,onValuesChange:fn=>{values=fn(values);updates++;},requestedMode:'points',allowSiteConcrete:true});const svg=nodes(tree,n=>n.type==='svg'&&n.props.className==='deck-canvas')[0];svg.ref.current=dom;effects.forEach(fn=>fn());return {svg,points:nodes(svg,n=>n.type==='circle'&&n.props.className?.split(' ').includes('deck-point'))};}
+ function shape(x){const a=JSON.parse(values.deckShape);assert.equal(a.length,6);assert.ok(Math.abs(a[3].x-x)<1e-6);assert.ok(Math.abs(a[3].y-8)<1e-6);a.forEach((p,i)=>{if(i!==3)assert.deepEqual(p,original[i]);});}
+ try{
+  let ui=draw();assert.equal(ui.points.length,6);assert.equal(ui.points[3].props.style.touchAction,'none');
+  ui.points[3].props.onPointerDown(event(7,10));assert.deepEqual(captured,[7]);
+  ui.svg.props.onPointerMove(event(7,11));shape(11); // same render, before state flush
+  ui=draw();assert.match(ui.points[3].props.className,/active/);ui.svg.props.onPointerMove(event(7,12));shape(12);
+  let count=updates;ui.svg.props.onPointerMove(event(8,13));assert.equal(updates,count);
+  listeners.get('pointercancel')(event(7));ui.svg.props.onPointerMove(event(7,13));assert.equal(updates,count);shape(12);
+  ui=draw();ui.points[3].props.onPointerDown(event(8,12,8,{isPrimary:false}));ui.svg.props.onPointerMove(event(8,13));assert.equal(updates,count);
+  ui.points[3].props.onPointerDown(event(9,12));ui.svg.props.onLostPointerCapture(event(9,12,8,{target:{},currentTarget:dom}));ui.svg.props.onPointerMove(event(9,13));shape(13);
+  count=updates;ui.svg.props.onLostPointerCapture(event(9,13,8,{target:dom,currentTarget:dom}));ui.svg.props.onPointerMove(event(9,14));assert.equal(updates,count);
+  console.log('PASS actual point handlers: capture, same-render movement, isolated saved corner, unrelated pointer, cancellation and lost capture (controlled DOM, not native touch).');
+ }finally{global.window=oldWindow;}
+}
