@@ -1,3 +1,4 @@
+import { paintedMetalness } from './Primitives';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import {
@@ -64,7 +65,7 @@ export function RenaissanceHeader({start,end,midY,profile,color,capStart=false,c
     <mesh geometry={geometry}
       position={[(start[0]+end[0])/2,midY,(start[1]+end[1])/2]}
       rotation={[0,angle,0]} castShadow receiveShadow>
-      <meshStandardMaterial color={color} metalness={.48} roughness={.29}/>
+      <meshStandardMaterial color={color} metalness={paintedMetalness(color,.48)} roughness={.29}/>
     </mesh>
     {[capStart,capEnd].map((enabled,i)=>enabled&&<mesh
       key={'factory-beam-end-closure-'+i}
@@ -72,7 +73,7 @@ export function RenaissanceHeader({start,end,midY,profile,color,capStart=false,c
       position={[i===0?start[0]:end[0],midY,i===0?start[1]:end[1]]}
       rotation={[0,angle,0]} castShadow receiveShadow>
       <boxGeometry args={[capThickness,capHeight,capWidth]}/>
-      <meshStandardMaterial color={color} metalness={.4} roughness={.32}/>
+      <meshStandardMaterial color={color} metalness={paintedMetalness(color,.4)} roughness={.32}/>
     </mesh>)}
   </group>;
 }
@@ -124,7 +125,7 @@ export function RenaissancePost({x,z,bottom,top,profile,color}:{
   },[height,profile.postOutsideIn,profile.postWallIn]);
   if(!geometry)return null;
   return <mesh geometry={geometry} position={[x,bottom,z]} castShadow receiveShadow>
-    <meshStandardMaterial color={color} side={THREE.DoubleSide} metalness={.42} roughness={.31}/>
+    <meshStandardMaterial color={color} side={THREE.DoubleSide} metalness={paintedMetalness(color,.42)} roughness={.31}/>
   </mesh>;
 }
 
@@ -168,7 +169,7 @@ export function RenaissanceGutter({run,color}:{
     position={[(run.start[0]+run.end[0])/2,run.startTopFt,
       (run.start[1]+run.end[1])/2]}
     rotation={[0,rotationY,0]} castShadow receiveShadow>
-    <meshStandardMaterial color={color} metalness={.42} roughness={.31} side={THREE.DoubleSide}/>
+    <meshStandardMaterial color={color} metalness={paintedMetalness(color,.42)} roughness={.31} side={THREE.DoubleSide}/>
   </mesh>;
 }
 
@@ -199,7 +200,7 @@ export function RenaissanceReceivingChannel({fromX,toX,z,y,color}:{
   if(!geometry)return null;
   return <mesh geometry={geometry} position={[(fromX+toX)/2,y,z]}
     castShadow receiveShadow>
-    <meshStandardMaterial color={color} metalness={.4} roughness={.3} side={THREE.DoubleSide}/>
+    <meshStandardMaterial color={color} metalness={paintedMetalness(color,.4)} roughness={.3} side={THREE.DoubleSide}/>
   </mesh>;
 }
 
@@ -316,12 +317,12 @@ export function RenaissanceDownspout({layout,color}:{
       geometry={section.geometry} position={section.position}
       quaternion={section.rotation} castShadow receiveShadow>
       <meshStandardMaterial color={color} side={THREE.DoubleSide}
-        metalness={.39} roughness={.32}/>
+        metalness={paintedMetalness(color,.39)} roughness={.32}/>
     </mesh>)}
     {geometries.elbows.map((bend,i)=><mesh key={'true-elbow-'+i}
       name={'real-'+bend.type+'-elbow-'+bend.location}
       geometry={bend.geometry} castShadow receiveShadow>
-      <meshStandardMaterial color={color} metalness={.42} roughness={.30}
+      <meshStandardMaterial color={color} metalness={paintedMetalness(color,.42)} roughness={.30}
         side={THREE.DoubleSide}/>
     </mesh>)}
     {/* Straps terminate on the actual nearest cover/deck POST centers. */}
@@ -331,12 +332,12 @@ export function RenaissanceDownspout({layout,color}:{
       return <group key={'post-strap-'+i} name={'downspout-attached-'+strap.kind+'-post'}>
         <mesh position={[x,y,z]} castShadow>
           <boxGeometry args={[inchToFoot(2.6),inchToFoot(.45),inchToFoot(3.35)]}/>
-          <meshStandardMaterial color={color} metalness={.46} roughness={.31}/>
+          <meshStandardMaterial color={color} metalness={paintedMetalness(color,.46)} roughness={.31}/>
         </mesh>
         <mesh position={[(x+px)/2,y,(z+pz)/2]}
           rotation={[0,-Math.atan2(z-pz,x-px),0]} castShadow>
           <boxGeometry args={[Math.max(.03,depth),.05,.055]}/>
-          <meshStandardMaterial color={color} metalness={.45} roughness={.31}/>
+          <meshStandardMaterial color={color} metalness={paintedMetalness(color,.45)} roughness={.31}/>
         </mesh>
         {[-1,1].map(sign=><mesh key={'strap-screw-'+sign}
           position={[x+sign*inchToFoot(.82),y,z+inchToFoot(1.8)]}>
@@ -372,7 +373,7 @@ export function RenaissanceTruss({from,to,color}:{
   return <mesh geometry={geometry}
     position={a.add(b).multiplyScalar(.5).toArray() as [number,number,number]}
     quaternion={quaternion} castShadow receiveShadow>
-    <meshStandardMaterial color={color} metalness={.38} roughness={.32}/>
+    <meshStandardMaterial color={color} metalness={paintedMetalness(color,.38)} roughness={.32}/>
   </mesh>;
 }
 
@@ -421,7 +422,7 @@ export function RenaissanceContinuousProjectionTruss({rear,nose,color,endStyle,a
   return <mesh name={'continuous-'+endStyle+'-renaissance-truss'}
     geometry={geometry} position={[rear[0],rear[1],rear[2]]}
     castShadow receiveShadow>
-    <meshStandardMaterial color={color} metalness={.4} roughness={.3}
+    <meshStandardMaterial color={color} metalness={paintedMetalness(color,.4)} roughness={.3}
       side={THREE.DoubleSide}/>
   </mesh>;
 }
@@ -453,7 +454,7 @@ export function RenaissanceShadeTube({from,to,color}:{
   return <mesh geometry={geometry}
     position={a.add(b).multiplyScalar(.5).toArray() as [number,number,number]}
     quaternion={quaternion} castShadow receiveShadow>
-    <meshStandardMaterial color={color} side={THREE.DoubleSide} metalness={.36} roughness={.32}/>
+    <meshStandardMaterial color={color} side={THREE.DoubleSide} metalness={paintedMetalness(color,.36)} roughness={.32}/>
   </mesh>;
 }
 
@@ -480,6 +481,6 @@ export function RenaissanceCurvedTrussEnd({x,frontZ,topY,projectionFt,pitchInPer
   useEffect(()=>()=>geometry.dispose(),[geometry]);
   return <mesh name={'renaissance-decorative-end-'+profileStyle} geometry={geometry}
     position={[x,topY-height/2,frontZ]} castShadow receiveShadow>
-    <meshStandardMaterial color={color} side={THREE.DoubleSide} metalness={.4} roughness={.3}/>
+    <meshStandardMaterial color={color} side={THREE.DoubleSide} metalness={paintedMetalness(color,.4)} roughness={.3}/>
   </mesh>;
 }

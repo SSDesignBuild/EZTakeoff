@@ -18,6 +18,8 @@ export interface RenaissanceWallRun extends PerimeterWall{
  to:PlanarPoint;
  topFrom:number;
  topTo:number;
+ /** Center of stair opening in feet along this measured run. */
+ stairCentersFt?:number[];
 }
 export interface RenaissanceWallMeasure extends RenaissanceWallRun{
  widthFt:number;
@@ -29,10 +31,39 @@ export interface RenaissanceWallMeasure extends RenaissanceWallRun{
  * systems AND Sales wall controls. Column positions are the *actual* seated
  * coordinates after footprint/cap safety checks, not an assumed roof width.
  */
+/** Split measured screen walls at the actual square column faces. No inferred posts. */
+export function splitScreenRunAtPosts(run:RenaissanceWallMeasure,columns:readonly PlanarPoint[],half:number):RenaissanceWallMeasure[]{
+ const len=run.widthFt;if(len<.3)return [];
+ const dx=(run.to[0]-run.from[0])/len,dz=(run.to[1]-run.from[1])/len;
+ const cuts:[number,number][]=[];
+ for(const col of columns){
+  let lo=0,hi=len;
+  for(const [origin,dir,c] of [[run.from[0],dx,col[0]],[run.from[1],dz,col[1]]]){
+   if(Math.abs(dir)<1e-8){if(Math.abs(origin-c)>half+1e-6){hi=-1;break;}continue;}
+   const a=(c-half-origin)/dir,b=(c+half-origin)/dir;lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));
+  }
+  if(hi-lo>.02)cuts.push([lo,hi]);
+ }
+ if(!cuts.length)return [run];
+ const clear:[number,number][]=[];let cursor=0;
+ for(const [a,b] of cuts.sort((a,b)=>a[0]-b[0])){if(a-cursor>.3)clear.push([cursor,a]);cursor=Math.max(cursor,b);}
+ if(len-cursor>.3)clear.push([cursor,len]);
+ const at=(t:number):PlanarPoint=>[run.from[0]+dx*t,run.from[1]+dz*t];
+ const top=(t:number)=>run.topFrom+(run.topTo-run.topFrom)*t/len;
+ return clear.map(([a,b],i)=>({...run,id:clear.length>1?(run.id+':bay-'+(i+1)) as CoverWallSide:run.id,
+  from:at(a),to:at(b),widthFt:b-a,topFrom:top(a),topTo:top(b)}));
+}
+export function spanConfigurationKey(project:ConsultationProject,projection:number):string{
+ return JSON.stringify([project.coverFamily,project.coverFraming??'standard',project.coverMount??'wall-attached',project.coverRoofStyle??'studio',projection,project.coverHeightFt??9,project.coverFrontOverhangFt??1,project.coverSideOverhangFt??1]);
+}
 export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationProject,
  center:PlanarPoint,deckHeight:number){
  const variant=project.coverFraming??'standard';
  const profile=getRenaissanceExtrusion(variant);
+ const projection=project.coverProjectionFt&&project.coverProjectionFt>0?project.coverProjectionFt:model.depth;
+ const limits=project.coverSpanLimits;
+ const approved=limits&&limits.configurationKey===spanConfigurationKey(project,projection)&&limits.family===project.coverFamily&&limits.variant===variant&&Math.abs(limits.projectionFt-projection)<.001&&
+  Number.isFinite(limits.maxBeamBayFt)&&limits.maxBeamBayFt>0&&Number.isFinite(limits.maxProjectionFt)&&limits.maxProjectionFt>0&&typeof limits.reference==='string'&&limits.reference.trim();
  const plan=makeRenaissanceFramePlan({
   family:project.coverFamily,variant,mount:project.coverMount??'wall-attached',
   roofStyle:project.coverRoofStyle??'studio',
@@ -43,6 +74,7 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
   sideOverhangFt:Math.min(maxReferenceOverhangFt(project.coverFamily),project.coverSideOverhangFt??1),
   frontOverhangFt:Math.min(maxReferenceOverhangFt(project.coverFamily),project.coverFrontOverhangFt??1),
   requestedFrontPosts:project.coverPostCount??0,
+  approvedBeamBayFt:approved?limits!.maxBeamBayFt:undefined,
  });
  const frameWidth=plan.frameWidthFt,frameDepth=plan.frameProjectionFt;
  const xMid=(model.minX+model.maxX)/2-center[0];
@@ -146,7 +178,7 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  }).filter(r=>r.widthFt>.3);
  // Legacy rectangle screen runs retain seated endpoints for existing projects.
  const wallRuns=irregular?measuredRuns:rawRuns;
- const screenRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='screen').map(w=>{
+ const screenBaseRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='screen').map(w=>{
   if(irregular)return w;
   const raw=rawRuns.find(r=>r.id===w.id)!;
   // Preserve legacy screen soffit heights while terminating at physical post faces.
@@ -154,8 +186,35 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
   const topAt=(p:PlanarPoint)=>raw.topFrom+(raw.topTo-raw.topFrom)*Math.hypot(p[0]-raw.from[0],p[1]-raw.from[1])/length;
   return {...w,topFrom:topAt(w.from),topTo:topAt(w.to)};
  });
+ const screenRuns=screenBaseRuns.flatMap(w=>splitScreenRunAtPosts(w,columns,postHalf));
  const eliteRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='sunroom');
  const issues=[...(perimeter?.issues??[])];
+ if(project.coverFamily!=='none'&&limits&&!approved)issues.push('Saved span limits do not match the active family, extrusion and projection. Update the approved schedule values.');
+ if(approved){
+  if(plan.frameWidthFt/(plan.postCountPerRow-1)>limits!.maxBeamBayFt+.001||frontPosts.length<plan.postCountPerRow||(!plan.attached&&rearPosts.length<plan.postCountPerRow))issues.push('Required cover support stations cannot be seated within this deck. Do not order or build from this layout.');
+  if(plan.frameProjectionFt>limits!.maxProjectionFt+.001)issues.push('Projection exceeds the entered approved unsupported projection. A separately engineered intermediate beam and support row is required; not modeled or included in this takeoff.');
+ }
+
+ for(const stair of model.stairPlacements){
+  if(!stair.start||!stair.end)continue;
+  const runs=[...screenRuns,...eliteRuns].filter(r=>r.edgeIndex===stair.edgeIndex);
+  if(!runs.length)continue;
+  const x=(stair.start.x+stair.end.x)/2-center[0],z=(stair.start.y+stair.end.y)/2-center[1];
+  const located=runs.map(r=>({r,d:((x-r.from[0])*(r.to[0]-r.from[0])+(z-r.from[1])*(r.to[1]-r.from[1]))/r.widthFt})).find(({r,d})=>d>=0&&d<=r.widthFt);
+  if(!located){issues.push('Stair entry intersects a cover column or lies outside the clear enclosure bay. Review the stair/cover setout.');continue;}
+  const {r,d}=located;
+  if(eliteRuns.includes(r)){
+   const doorX=r.from[0]+(r.to[0]-r.from[0])*d/r.widthFt,doorZ=r.from[1]+(r.to[1]-r.from[1])*d/r.widthFt;
+   if(columns.some(col=>Math.abs(doorX-col[0])<postHalf+1.62&&Math.abs(doorZ-col[1])<postHalf+1.62)){
+    issues.push(r.id+': stair entry conflicts with a structural column. Review the Elite opening before placing a door.');continue;
+   }
+  }
+  if(screenRuns.includes(r)&&project.coverDoorEnabled===false)issues.push(r.id+': stair has no enabled screen entry. Enable a door before using this enclosure.');
+  r.stairCentersFt=[...(r.stairCentersFt??[]),d];
+  if(d<1.62||r.widthFt-d<1.62)issues.push(r.id+': stair centered door does not clear the column or receiver. Move stair or revise layout.');
+  if(r.stairCentersFt.length>1)issues.push(r.id+': multiple stairs in one enclosure bay require a reviewed multiple-door layout.');
+ }
+
  if(irregular&&screenRuns.some(r=>wallHasIndependentGuard(project,r.id)))issues.push('Irregular independent-guard layouts retain the shared joined screen inset; review guard clearance and selected inside/outside mounting detail.');
  if(irregular&&rawRuns.some(r=>wallIsActive(project,r.id)))issues.push('Irregular enclosure is a perimeter setout. Confirm engineered roof/header support and corner receiver attachment before ordering.');
  return {plan,profile,xMid,zMid,theoreticalBack,theoreticalFront,

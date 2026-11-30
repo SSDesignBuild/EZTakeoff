@@ -132,7 +132,8 @@ assert.ok(visual.includes('planStairFasciaCoverage')&&
  visual.includes('planStairFasciaStockPieces(fasciaCoverage,rise,treadDepth)')&&
  visual.includes('fasciaCuts.map(cut=><StairFasciaCut')&&
  visual.includes('texture={fasciaTexture}')&&
- visual.includes('toneMapped={false}'),
+ visual.includes('<FinishPhotoMaterial map={texture} side={THREE.DoubleSide}/>')&&
+ fs.readFileSync(path.join(root,'src/components/visual3d/EveningSurfaceMaterial.tsx'),'utf8').includes('toneMapped={false}'),
  'Stair fascia must be symmetric, independently profiled and use selected manufacturer texture');
 const render=fs.readFileSync(path.join(root,'src/components/visual3d/ManufacturerDeck3D.tsx'),'utf8');
 assert.ok(render.includes('splitMiteredPictureFrames(planMiteredPictureFrames'),

@@ -1,3 +1,4 @@
+import { paintedMetalness } from './Primitives';
 import {constructionStairRailBay} from '../../lib/constructionRailing';
 import {useEffect,useMemo} from 'react';
 import * as THREE from 'three';
@@ -41,7 +42,7 @@ function PitchCutStairPost({run,index,width,height,color,metalness}:{
  },[run,index,width,height]);
  useEffect(()=>()=>geometry.dispose(),[geometry]);
  return <mesh name="selected-stair-guard-post" geometry={geometry} castShadow receiveShadow>
-  <meshStandardMaterial color={color} metalness={metalness} roughness={.65}/>
+  <meshStandardMaterial color={color} metalness={paintedMetalness(color,metalness)} roughness={.65}/>
  </mesh>;
 }
 function StairGlassPanel({from,to,guardHeight}:{

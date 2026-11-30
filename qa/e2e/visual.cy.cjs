@@ -26,9 +26,11 @@ function changedPixels(a,b){
   if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]))>14)changed++;
  }return changed;
 }
-function seed(mode){const data=clone(fixture);if(mode==='stairs'){
+function seed(mode){const data=clone(fixture);if(mode==='stairs'||mode==='lighting'||mode==='house'){
  Object.assign(data[0],{kind:'deck',coverFamily:'none',coverScreenStyle:'none',coverWallSections:{}});
  Object.assign(data[0].values,{stairCount:1,stairEdgeIndex:4,stairOffset:2,stairWidth:4,stairFasciaStyle:'straight',stairRailingLeft:true,stairRailingRight:true});
+ if(mode==='lighting')Object.assign(data[0].values,{stairRiserStyle:'fascia',railingVisualId:'tt-ire-modern',railingPostSize:'3x3',lightingPostFixture:'none',lightingPostCapFixture:'none',lightingStairFixture:'none',lightingDeckFixture:'none',lightingPostPattern:'all',lightingPostCapPattern:'all',lightingStairPattern:'all',lightingStairPerRiser:1});
+ if(mode==='house')Object.assign(data[0].values,{attachment:'siding',houseEdgeIndices:'[0,5]',houseWallHeightFt:14,houseContextEnabled:true,houseSiding:'brick',houseRoofMaterial:'metal',houseOpenings:JSON.stringify({0:[{kind:'door',stationFt:7,widthFt:3,bottomFt:5,heightFt:6.5}]})});
  }return data;}
 function open(stage,w,h,mode='room'){
  cy.viewport(w,h);
@@ -101,6 +103,31 @@ describe('EZTakeoff browser release gate',()=>{
  it(cases[3],()=>{open('options',1440,950);render('desktop-webgl');});
  it(cases[4],()=>{open('options',1440,950);exactButton('Edit screen room walls');let initial;fields().should('have.length',6).then($f=>{initial=[...$f].map(s=>s.value);});fields().eq(1).select('open');fields().eq(2).select('sunroom');fields().should($f=>{const a=[...$f].map(s=>s.value);expect(a[1]).eq('open');expect(a[2]).eq('sunroom');a.forEach((v,i)=>{if(i!==1&&i!==2)expect(v).eq(initial[i]);});});readSaved(p=>{expect(p.coverWallSections['edge-1'].system).eq('open');expect(p.coverWallSections['edge-2'].system).eq('sunroom');});render('mixed-wall-sections');exactButton('Edit sunroom walls');cy.get('.elite-studio-options').should('be.visible');cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});});
  it(cases[5],()=>{open('options',1440,950,'stairs');render('fascia-before','beforeFascia');exactButton('Fascia');chooseFinish('fasciaMaterial','Dark Hickory','TimberTech Vintage - Dark Hickory');render('fascia-changed','afterFascia','beforeFascia');exactButton('Stairs');exactButton('Side fascia');chooseFinish('stairFasciaMaterial','Boardwalk','TimberTech Landmark - Boardwalk');render('stair-fascia-changed',null,'afterFascia');});
+ it(cases[6],()=>{
+  open('options',1440,950,'lighting');
+  exactButton('Evening');cy.get('.consultation-3d-frame').should('have.class','studio-evening');
+  render('lighting-evening-off','noLamps');
+  cy.get('.finish-dock-add-button').scrollIntoView().click();cy.contains('button[role="menuitem"]','Lighting & add-ons').click();
+  exactButton('Post lights');chooseFinish('lightingPostFixture','TimberTech Small Accent Light','tt-small-accent');render('lighting-post','postLamps','noLamps');
+  exactButton('Post caps');chooseFinish('lightingPostCapFixture','TimberTech 3″ IRE Post Cap Light','tt-ire-post-cap');render('lighting-cap','capLamps','postLamps');
+  exactButton('Riser lights');chooseFinish('lightingStairFixture','TimberTech Recessed LED Riser Light','tt-recessed-riser');render('lighting-riser','riserLamps','capLamps');
+  exactButton('Deck lights');chooseFinish('lightingDeckFixture','TimberTech In-Deck Light','tt-in-deck');render('lighting-deck','allLamps','riserLamps');
+  exactButton('Day');cy.get('.consultation-3d-frame').should('not.have.class','studio-evening');
+  readSaved(p=>{expect(p.values.lightingPostFixture).eq('tt-small-accent');expect(p.values.lightingPostCapFixture).eq('tt-ire-post-cap');expect(p.values.lightingStairFixture).eq('tt-recessed-riser');expect(p.values.lightingDeckFixture).eq('tt-in-deck');});
+  render('lighting-day-off',null,'allLamps');
+ });
+ it(cases[7],()=>{
+  open('layout',1440,950,'house');
+  cy.contains('summary','House context').scrollIntoView().click();
+  cy.contains('label','Show house in 3D').find('input').should('be.checked');
+  cy.contains('label','Siding').find('select').select('vinyl');
+  readSaved(p=>{expect(p.values.houseSiding).eq('vinyl');expect(JSON.parse(p.values.houseEdgeIndices)).deep.eq([0,5]);});
+  cy.get('.consultation-step-nav button').eq(2).click();render('house-context');
+  exactButton('Main deck');cy.get('select[aria-label="Decking collection"]').select('Trex Enhance Naturals');
+  chooseFinish('deckingMaterial','Foggy Wharf','Trex Enhance Naturals - Foggy Wharf');
+  cy.contains('.finish-dock-choice strong','Foggy Wharf').parents('button').should('contain.text','approximate 3D');
+  render('trex-catalog');
+ });
 });
 
 // Pure utilities are exported for Node regression checks; Cypress still runs every case above.

@@ -107,7 +107,8 @@ assert.ok(ext.includes('architecturalGutterOutlineFt')&&ext.includes('miterAlong
   'gutter mesh must extrude measured sloped fascia with 45-degree miters');
 assert.ok(mat.includes('material-2')&&mat.includes('material-3'),
   'the roof top and underside must be independent materials');
-assert.ok(mat.includes('illustrativeWoodTexture')&&mat.includes('Hickory Wood Grain'));
+assert.ok(mat.includes('useCeilingPhoto')&&mat.includes('getCoverCeilingPhoto')&&mat.includes('SRGBColorSpace'));
+for(const color of ['mahogany','hickory'])assert.ok(fs.existsSync(path.resolve(root,'public/assets/renaissance/'+color+'-ceiling.webp')));
 assert.ok(picker.includes('coverRoofColors.map')&&picker.includes('coverCeilingFinishes.map'));
 assert.ok(picker.includes("const hasInsulatedPanels=['solid-studio','solid-truss-ends','full-trusses'].includes(selected.family)"));
 assert.ok((picker.match(/\{hasInsulatedPanels&&<div>/g)||[]).length===2,

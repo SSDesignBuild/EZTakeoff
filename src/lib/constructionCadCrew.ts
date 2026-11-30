@@ -1,4 +1,4 @@
-import { screenDoorWallId,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
+import { screenDoorPercentForRun,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
 import { wallTreatment,wallUprights,wallOpenView } from './enclosurePerimeter';
 import { postPrismProjection } from './postBearing';
 /** Compact field drawings. Every installed outline and contact anchor is a
@@ -219,11 +219,10 @@ function projectContext(assembly: ConstructionAssembly, source?: ConsultationPro
     notes.push('Heavy wall lines show configured Elite clear-wall envelopes and saved entries. Proprietary cuts remain in optional detailed mode.');
   }
   issues.push(...cover.issues);
-  const doorWall=screenDoorWallId(project,cover.screenRuns);
   for(const run of cover.screenRuns){
     const [ox,oy]=screenWallClearanceOffset(run,[cover.xMid,(cover.back+cover.frameFront)/2],wallTreatment(project,run.id));
     const pt=(p:[number,number])=>({x:p[0]+ox,y:p[1]+oy});
-    const layout=screenRunPieces(run,tier.heightFt,wallOpenView(project,run.id),wallUprights(project,run.id),project.coverDoorEnabled!==false&&doorWall===run.id?project.coverDoorPositionPercent??50:null);
+    const layout=screenRunPieces(run,tier.heightFt,wallOpenView(project,run.id),wallUprights(project,run.id),screenDoorPercentForRun(project,run,cover.screenRuns));
     layout.pieces.forEach((piece,i)=>shapes.push({id:`E-SCREEN-${run.id}-${i+1}`,points:[pt(piece.from),pt(piece.to)],layer:'RIMS',width:1.6}));
     if(layout.opening&&layout.jambs.length===2)shapes.push({id:`E-ENTRY-${run.id}`,points:layout.jambs.map(j=>pt(j.point)),layer:'STAIRS',width:2,label:'ENTRY'});
     if(layout.doorBlocked)issues.push(run.id+': screen door does not fit.');
@@ -457,7 +456,7 @@ function sideElevation(ctx: CrewContext, assembly: ConstructionAssembly, materia
     'Orthographic projection through the selected deck. Members at different plan depths can coincide; match post locations to C101.',
     ...assembly.tiers.map(t => `${t.label}: finished top ${ft(t.heightFt)} above grade. Footing bottom ${ft(-t.deck.footingDepthIn / 12)}. All member tops/bottoms are from the shared assembly.`),
     'Concrete is hatched. Solid lumber and board faces show actual thickness. Dashed skirting is context so footings, posts and beams stay visible.',
-    'One-sided post notch follows the dressed beam depth and full beam pack. FIELD VERIFY structural bearing, fasteners and remaining shoulder before cutting.',
+    'One-sided post notch: full 3-in pack against one outside face; remaining shoulder 2.5 in (dressed 6x6) or 4.5 in (dressed 8x8). See N101/N102 in Detailed drawings. FIELD VERIFY.',
   ]), materials);
   descriptors.forEach(({ tier, parts, axis }, i) => {
     const box = boxes[i], station = (p: CadPoint) => p[axis], { at, extent, view } = elevationView(sheet, `${sheet.id}-${tier.id}`, parts, box, station, axis);

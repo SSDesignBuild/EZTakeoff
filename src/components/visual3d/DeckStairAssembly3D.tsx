@@ -1,3 +1,4 @@
+import { FinishPhotoMaterial } from './EveningSurfaceMaterial';
 import {planStairFasciaStockPieces,type StairFasciaStockPiece} from '../../lib/stairFasciaCuts';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
@@ -87,7 +88,7 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
     {(physical?.treadBoards??[]).map(board=><mesh key={'individual-deck-tread-board-'+board.step+'-'+board.board}
       position={[0,(board.topFt+board.bottomFt)/2,(board.startFt+board.endFt)/2]} castShadow receiveShadow>
       <boxGeometry args={[width,board.topFt-board.bottomFt,board.endFt-board.startFt]}/>
-      {texture?<meshBasicMaterial color="#ffffff" map={texture} toneMapped={false}/>:<meshStandardMaterial color="#b6b8b9" roughness={.82}/>}
+      {texture?<FinishPhotoMaterial map={texture}/>:<meshStandardMaterial color="#b6b8b9" roughness={.82}/>}
     </mesh>)}
     {(physical?.risers??[]).map(riser=><Block key={'individual-riser-'+riser.step+'-'+riser.board}
       position={[0,(riser.bottomFt+riser.topFt)/2,riser.stationFt+riser.thicknessFt/2]}
@@ -121,5 +122,5 @@ function StairFasciaCut({cut,x,thickness,texture,color}:{cut:StairFasciaStockPie
   useEffect(()=>()=>geometry?.dispose(),[geometry]);
   if(!geometry)return null;
   return <mesh name={cut.kind==='main'?'actual-selected-stair-side-fascia-cut':'lower-ripped-fascia-strip-conceals-structural-stringer'} geometry={geometry} position={[x,0,0]} castShadow receiveShadow>
-    {texture?<meshBasicMaterial color="#ffffff" map={texture} toneMapped={false} side={THREE.DoubleSide}/>:<meshStandardMaterial color={color??"#92795e"} side={THREE.DoubleSide} roughness={.78}/>}</mesh>;
+    {texture?<FinishPhotoMaterial map={texture} side={THREE.DoubleSide}/>:<meshStandardMaterial color={color??"#92795e"} side={THREE.DoubleSide} roughness={.78}/>}</mesh>;
 }

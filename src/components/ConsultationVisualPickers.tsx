@@ -1,5 +1,6 @@
+import { OWNER_CALC_BASIS,OWNER_CALC_PANELS,ownerCalcComparison,type OwnerCalcPanelId } from '../lib/renaissanceOwnerEstimate';
 import { buildDeckModel } from '../lib/deckModel';
-import { planRenaissanceCoverWalls } from '../lib/renaissanceCoverWallLayout';
+import { planRenaissanceCoverWalls,spanConfigurationKey } from '../lib/renaissanceCoverWallLayout';
 import { wallLabel,wallSystem,wallTreatment,wallUprights,wallChairRail,wallOpenView,isSolidEnclosureRoof,hasScreenWalls,hasSunroomWalls,type WallSectionChoice } from '../lib/enclosurePerimeter';
 import { screenDoorWallId } from '../lib/screenWallScope';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -10,8 +11,8 @@ import type { ConsultationProject } from '../lib/consultationProject';
 import { changeCoverFinishStyle, coverFinishStyleIssue } from '../lib/consultationFinishDock';
 import {
   deckVisualProducts, deckCollections, getDeckVisualProduct,
-  railVisualProducts, getRailVisualProduct, coverVisualProducts, getCoverVisualProduct,
-  getCoverFinish, getCoverRoofFinish, getCoverCeilingFinish,
+  selectableRailProducts, getRailVisualProduct, coverVisualProducts, getCoverVisualProduct,
+  getCoverFinish, getCoverRoofFinish, getCoverCeilingFinish, getCoverCeilingPhoto,
   coverFrameColors,coverRoofColors,coverCeilingFinishes,
   type CoverColor,type CoverRoofColor,type CoverCeilingFinish,
   type RailVisualProduct, type RailInfill,
@@ -32,8 +33,8 @@ export function ManufacturerBoardPicker({values,onValues}:{
   const choose=(value:string)=>onValues({...values,deckingMaterial:value,deckingType:'composite'});
   return <section className="consultation-option-card manufacturer-board-picker">
     <header className="consultation-option-head">
-      <div><h4>TimberTech · actual board photographs</h4>
-        <p className="muted">Pick from manufacturer's collection photographs. Grain maps are applied to individual boards in the 3D model.</p>
+      <div><h4>Deck board finishes · TimberTech and Trex</h4>
+        <p className="muted">Choose manufacturer colors. Trex images are linked references; unverified textures use a clearly marked approximate preview.</p>
       </div>
       <input type="search" value={search} placeholder="Filter color / grain" aria-label="Search decking colors"
         onChange={(e)=>setSearch(e.target.value)}/>
@@ -53,22 +54,25 @@ export function ManufacturerBoardPicker({values,onValues}:{
         className={'manufacturer-board-card'+(values.deckingMaterial===item.label?' selected':'')}
         aria-pressed={values.deckingMaterial===item.label} onClick={()=>choose(item.label)}>
         <div className="manufacturer-board-image">
-          {!broken.has(item.id)
-            ? <img src={item.swatch} alt={item.collection+' '+item.color+' official decking grain swatch'}
-                loading="lazy" onError={()=>setBroken((prev)=>new Set([...prev,item.id]))}/>
-            : <div className="manufacturer-image-missing">Manufacturer photograph unavailable<br/>Check manufacturer color sample</div>}
+          {item.swatch&&!broken.has(item.id)
+            ? <img src={item.swatch} alt={item.collection+' '+item.color+' manufacturer decking grain swatch'}
+                loading="lazy" referrerPolicy="no-referrer" onError={()=>setBroken((prev)=>new Set([...prev,item.id]))}/>
+            : !item.isVerifiedVisual
+              ? <div className="manufacturer-image-missing" style={{background:item.approximateColor,color:"#fff",textShadow:"0 1px 3px #000"}}>Approximate color reference</div>
+              : <div className="manufacturer-image-missing">Manufacturer photograph unavailable<br/>Check manufacturer color sample</div>}
           {values.deckingMaterial===item.label&&<span className="manufacturer-selected-mark">Selected ✓</span>}
         </div>
         <div className="manufacturer-board-metadata">
           <strong>{item.color}</strong>
           <span>{item.collection} · {item.family==='pvc'?'Advanced PVC':'Composite'}</span>
-          <small>{item.grain.replace(/-/g,' ')} grain</small>
+          <small>{item.isVerifiedVisual?item.grain.replace(/-/g,' ')+' grain':(item.swatch&&!broken.has(item.id)?'Linked manufacturer swatch · approximate 3D':'Reference color · approximate 3D')}</small>
         </div>
       </button>)}
     </div>
     <footer className="manufacturer-source-footer">
-      <span>{filtered.length} official color records · Photographs are manufacturer references; actual delivered product and lighting vary.</span>
-      <a href="https://www.timbertech.com/colors/" target="_blank" rel="noreferrer">See TimberTech color guide</a>
+      <span>{filtered.length} color records · Photographs are manufacturer references; actual delivered product and lighting vary.</span>
+      <a href="https://www.timbertech.com/colors/" target="_blank" rel="noreferrer">TimberTech color guide</a>
+      <a href="https://www.trex.com/products/decking/enhance/" target="_blank" rel="noreferrer">Trex Enhance color guide</a>
     </footer>
   </section>;
 }
@@ -129,7 +133,7 @@ export function ManufacturerRailPicker({values,onValues}:{
   const hasDrinkBoard=selected.geometry.includes('drink');
   const drinkBoardName=String(values.drinkRailMaterial??'match');
   const drinkBoard=getDeckVisualProduct(drinkBoardName==='match'?values.deckingMaterial:drinkBoardName);
-  const drinkOptions=deckVisualProducts.filter(board=>!/^(Terrain|Prime|Reliaboard)/i.test(board.collection));
+  const drinkOptions=deckVisualProducts.filter(board=>board.manufacturer!=='Trex'&&!/^(Terrain|Prime|Reliaboard)/i.test(board.collection));
   const choose=(style:RailVisualProduct)=>{
     const color=style.colors.includes(selectedColor)?selectedColor:style.colors[0];
     const infill=style.infills.includes(selectedInfill)?selectedInfill:style.infills[0];
@@ -155,7 +159,7 @@ export function ManufacturerRailPicker({values,onValues}:{
       </div>
     </header>
     <div className="manufacturer-rail-grid">
-      {railVisualProducts.filter((style)=>filter==='All'||style.family===filter).map((style)=>{
+      {selectableRailProducts.filter((style)=>filter==='All'||style.family===filter).map((style)=>{
         const active=selected.id===style.id;
         return <button type="button" className={'manufacturer-rail-card'+(active?' selected':'')} key={style.id}
           aria-pressed={active} onClick={()=>choose(style)}>
@@ -168,6 +172,7 @@ export function ManufacturerRailPicker({values,onValues}:{
     </div>
     <div className="manufacturer-selected-rail">
       <strong>{selected.label}</strong>
+      {!selectableRailProducts.some(p=>p.id===selected.id)&&<p className="muted">Retired style preserved in this saved project. Select an active style to replace it.</p>}
       <div className="manufacturer-selected-rail-hero">
         <ProductPhoto photo={railingPhotos[selected.id]}
           name={selected.label} fallback={selected.sourcePage}/>
@@ -229,6 +234,7 @@ export function ManufacturerCoverPicker({project,onChange}:{
   project:ConsultationProject;onChange:(changes:Partial<ConsultationProject>)=>void;
 }){
   const selected=getCoverVisualProduct(project.coverFamily);
+  const [ownerCalcPanel,setOwnerCalcPanel]=useState<OwnerCalcPanelId>('3-024-1');
   const wallPlan=useMemo(()=>{const model=buildDeckModel(project.values);return planRenaissanceCoverWalls(model,project,[0,0],Math.max(.35,Math.min(26,Number(project.values.deckHeight??5))));},[project]);
   const setWall=(id:typeof wallPlan.rawRuns[number]['id'],patch:WallSectionChoice)=>onChange({coverWallSections:{...project.coverWallSections,[id]:{...project.coverWallSections?.[id],...patch}}});
   const referenceCharted=hasRenaissanceReferenceChart(project.coverFamily);
@@ -292,12 +298,10 @@ export function ManufacturerCoverPicker({project,onChange}:{
               aria-pressed={color===(project.coverCeilingFinish??'White')}
               className={color===(project.coverCeilingFinish??'White')?'selected':''}
               onClick={()=>onChange({coverCeilingFinish:color})}>
-              <span style={{background:color.includes('Wood Grain')
-                ? `repeating-linear-gradient(96deg, ${getCoverCeilingFinish(color)} 0 3px, ${color==='Mahogany Wood Grain'?'#4a2b23':'#dcc099'} 4px 6px, ${getCoverCeilingFinish(color)} 7px 10px)`
-                :getCoverCeilingFinish(color)}}/>{color}</button>)}
+              <span style={{backgroundColor:getCoverCeilingFinish(color),backgroundImage:getCoverCeilingPhoto(color)?`url(${getCoverCeilingPhoto(color)})`:undefined,backgroundSize:'cover'}}/>{color}</button>)}
           </div>
           {String(project.coverCeilingFinish??'').includes('Wood Grain')&&
-            <p className="consultation-visual-note">Wood-grain 3D preview is illustrative; confirm the Renaissance manufacturer sample before ordering.</p>}
+            <p className="consultation-visual-note">Wood-grain preview uses the supplied S&S finish photograph. Lighting and displays vary; confirm a physical sample before ordering.</p>}
         </div>}
       </div>
       <div className="consultation-skirting-finish">
@@ -362,11 +366,22 @@ export function ManufacturerCoverPicker({project,onChange}:{
                   <option value="integrated-kick">24″ kick panel + chair rail</option><option value="integrated-picket">Integrated picket railing</option><option value="screens-only">Screen only</option><option value="inside">Screen inside independent guard</option><option value="outside">Screen outside independent guard</option>
                 </select></label>
                 <label>Intermediate uprights<input type="number" min={0} max={24} value={wallOpenView(project,run.id)?0:wallUprights(project,run.id)} onChange={e=>setWall(run.id,{uprights:Math.max(0,Math.min(24,Math.round(Number(e.target.value)||0)))})}/></label>
+                <button type="button" className="secondary-btn small-btn" onClick={()=>{
+                  const copy={...project.coverWallSections};
+                  const patch={treatment:wallTreatment(project,run.id),uprights:wallOpenView(project,run.id)?0:wallUprights(project,run.id),chairRail:wallChairRail(project,run.id)??!wallOpenView(project,run.id)};
+                  for(const other of [...wallPlan.rawRuns.filter(w=>wallSystem(project,w.id)==='screen'),...wallPlan.screenRuns])copy[other.id]={...copy[other.id],...patch};
+                  onChange({coverWallSections:copy});
+                }}>Apply this screen style to all screen walls</button>
                 <label className="consultation-checkbox"><input type="checkbox" checked={wallChairRail(project,run.id)??!wallOpenView(project,run.id)} disabled={['integrated-kick','integrated-picket'].includes(wallTreatment(project,run.id))} onChange={e=>setWall(run.id,{chairRail:e.target.checked})}/> Intermediate chair rail</label>
               </>}
               {wallSystem(project,run.id)==='sunroom'&&<small>Configure windows, transom, kick and entry in Sunroom details.</small>}
             </div>)}
           </div>
+          {wallPlan.screenRuns.filter(w=>w.id.includes(':bay-')).map(run=><div key={run.id} className="consultation-skirting-finish">
+            <strong>{wallLabel(run.id)} · {run.widthFt.toFixed(2)} ft clear</strong>
+            <label>Intermediate uprights <input type="number" min={0} max={24} value={wallOpenView(project,run.id)?0:wallUprights(project,run.id)} onChange={e=>setWall(run.id,{uprights:Number(e.target.value)})}/></label>
+            <small>Guard type follows the wall setting above. Select this clear bay in the door controls.</small>
+          </div>)}
         </div>}
         <div className="renaissance-screen-options">
           <strong>Renaissance 2026 shade-tube privacy walls</strong>
@@ -385,6 +400,19 @@ export function ManufacturerCoverPicker({project,onChange}:{
                 </select>
               </label>)}
           </div>
+          {wallPlan.rawRuns.filter(w=>(project.coverPrivacyWallGaps?.[w.id]??0)>0).map(w=>{
+            const ext=project.coverPrivacyWallExtents?.[w.id]??{};
+            const update=(patch:typeof ext)=>onChange({coverPrivacyWallExtents:{...project.coverPrivacyWallExtents,[w.id]:{...ext,...patch}}});
+            return <div key={'privacy-extent-'+w.id} className="consultation-skirting-finish">
+              <strong>{wallLabel(w.id)} panel extent</strong>
+              <label>Start along wall (%) <input type="number" min={0} max={99} value={ext.startPct??0} onChange={e=>update({startPct:Number(e.target.value)})}/></label>
+              <label>End along wall (%) <input type="number" min={1} max={100} value={ext.endPct??100} onChange={e=>update({endPct:Number(e.target.value)})}/></label>
+              <label>Bottom above deck (ft) <input type="number" min={0} step={.25} value={ext.bottomFt??0} onChange={e=>update({bottomFt:Number(e.target.value)})}/></label>
+              <label>Top above deck (ft) <input type="number" min={0} step={.25} placeholder="Roof" value={ext.topFt??''} onChange={e=>update({topFt:e.target.value===''?undefined:Number(e.target.value)})}/></label>
+              <button type="button" onClick={()=>update({startPct:0,endPct:100,bottomFt:0,topFt:undefined})}>Full opening</button>
+              <small>Concept only: partial panels require an approved receiver support; the remaining wall is open.</small>
+            </div>;
+          })}
           {project.coverDoorEnabled!==false&&
             Number(project.coverPrivacyWallGaps?.[project.coverDoorSide??'front']??0)>0&&
             <p className="consultation-visual-note" role="alert">
@@ -432,16 +460,17 @@ export function ManufacturerCoverPicker({project,onChange}:{
           {project.coverDoorEnabled!==false&&<div className="renaissance-door-config">
             <label>Door placement side
               <select value={screenDoorWallId(project,wallPlan.screenRuns)??''}
+                disabled={wallPlan.screenRuns.some(r=>r.stairCentersFt?.length)}
                 onChange={e=>onChange({coverDoorSide:e.target.value as
-                  NonNullable<ConsultationProject['coverDoorSide']>})}>
+                  NonNullable<ConsultationProject['coverDoorSide']>,coverDoorPositionPercent:50})}>
                 <option value="" disabled>Choose an active screen wall</option>
                 {wallPlan.screenRuns.map(run=><option key={run.id} value={run.id}>{wallLabel(run.id)}</option>)}
               </select></label>
-            <label>Position along wall · {project.coverDoorPositionPercent??50}%
+            {wallPlan.screenRuns.some(r=>r.stairCentersFt?.length)?<p className="consultation-visual-note">Entry follows the stair center in its clear bay. Review any column clearance warnings.</p>:<label>Position along wall · {project.coverDoorPositionPercent??50}%
               <input type="range" min={10} max={90} step={5}
                 value={project.coverDoorPositionPercent??50}
                 onChange={e=>onChange({coverDoorPositionPercent:Number(e.target.value)})}/>
-            </label>
+            </label>}
             <label>PCA door model
               <select value={project.coverDoorModel??'A-100'}
                 onChange={e=>onChange({coverDoorModel:e.target.value as
@@ -517,9 +546,41 @@ export function ManufacturerCoverPicker({project,onChange}:{
       <details className="consultation-subsettings">
         <summary>Structural layout options · post placement & roof overhangs</summary>
         <div className="consultation-subsettings-content consultation-skirting-finish">
-          <label>Front support posts (0 = initial layout)
+          {project.coverFamily==='Classico'&&wallPlan.plan.gable===false&&<div className="consultation-visual-note">
+            <strong>Supplied Classico calculation · estimating comparison</strong>
+            <p>{OWNER_CALC_BASIS.windMph} mph · Non-HVHZ · Exposure B · 10 psf ground snow · Ss .282 · S1 .141 · SDC C · TL 12 · 12-in frost depth. Confirm that the screenshot's configuration and this project's actual loads match; not an approval.</p>
+            <label>Compare insulated panel construction<select value={ownerCalcPanel} onChange={e=>setOwnerCalcPanel(e.target.value as OwnerCalcPanelId)}>
+              {OWNER_CALC_PANELS.map(p=><option key={p.id} value={p.id}>{p.thicknessIn} in / {p.skinIn.toFixed(3)} skin / {p.foamLb}-lb foam · {p.limitFt} ft</option>)}
+            </select></label>
+            {(()=>{const c=ownerCalcComparison(wallPlan.plan.frameWidthFt,wallPlan.plan.frameProjectionFt,project.coverFraming??'standard',ownerCalcPanel);if(!c)return null;
+             return <><p>{c.variants.map(v=>`${v.profile.toUpperCase()}: ${v.posts} posts (${v.limitFt} ft sample beam limit)`).join(' · ')}</p>
+              <p>Selected panel: {c.maxProjectionFt} ft sample span limit. Assuming the frame projection is the unsupported panel run, {c.minimumIntermediateRows?`${c.minimumIntermediateRows} possible interior support row(s); conceptual stations ${c.conceptRowStationsFt.map(n=>n.toFixed(2)+' ft').join(', ')} from rear.`:'No extra row suggested by this span comparison alone.'}</p>
+              {c.minimumIntermediateRows>0&&<p>{c.alternativePanels.length?`${c.alternativePanels.length} stronger panel option(s) fit this sample projection; compare before introducing a row.`:'No supplied panel option clears this comparison without further support review.'}</p>}
+              <p>Separate Classico truss support limit shown in screenshot: {c.trussLimitFt} ft. {c.trussLengthComparisonExceeds?'Projection exceeds this length if it is the truss span. Confirm direction and support details.':'Confirm the truss span direction and support arrangement separately from the panel span.'}</p>
+              <button type="button" disabled={!!project.coverSpanLimits||c.front.posts>18} onClick={()=>onChange({coverPostCount:c.front.posts})}>Preview calculated {c.front.posts}-post front layout</button>
+              <small>Comparison only. Panel selection here does not change the physical roof or BOM. The post preview is manual/representative; confirm actual clear spans and overhangs. Interior row capacities, posts, footings and deck load path need separate approved calculations. No unsupported beam or material is added. Enter independently reviewed values below.</small></>;
+            })()}
+          </div>}
+          <strong>Project-specific span schedule</strong>
+          <p className="consultation-visual-note">Enter only the applicable engineer/supplier-approved values for this family, profile, projection and site load. These inputs control the support count; they do not independently certify the roof.</p>
+          {(()=>{
+            const defaults={family:project.coverFamily,variant:project.coverFraming??'standard' as const,projectionFt:wallPlan.plan.frameProjectionFt,configurationKey:spanConfigurationKey(project,wallPlan.plan.frameProjectionFt),maxBeamBayFt:0,maxProjectionFt:0,reference:''};
+            const limits=project.coverSpanLimits?.configurationKey===defaults.configurationKey?project.coverSpanLimits:defaults;
+            const update=(patch:Partial<typeof defaults>)=>onChange({coverSpanLimits:{...limits,...patch,family:defaults.family,variant:defaults.variant,projectionFt:defaults.projectionFt,configurationKey:defaults.configurationKey}});
+            return <><label>Maximum approved beam bay (ft)<input type="number" min={0} step={.1} value={limits.maxBeamBayFt||''} onChange={e=>update({maxBeamBayFt:Number(e.target.value)})}/></label>
+              <label>Maximum approved unsupported projection (ft)<input type="number" min={0} step={.1} value={limits.maxProjectionFt||''} onChange={e=>update({maxProjectionFt:Number(e.target.value)})}/></label>
+              <label>Schedule / approval reference<input value={limits.reference} onChange={e=>update({reference:e.target.value})} placeholder="Project approval, site loads, revision"/></label>
+              <button type="button" onClick={()=>onChange({coverSpanLimits:undefined})}>Clear project span limits</button>
+              <small>{wallPlan.plan.postCountPerRow} planned posts per support row. Without matching approved inputs this is a representative preview only. Long projection with an intermediate row requires separate design review.</small></>;
+          })()}
+          <label>Front support posts (0 = automatic layout)
             <input type="number" min={0} max={18} step={1} value={project.coverPostCount??0}
               onChange={e=>onChange({coverPostCount:Number(e.target.value)})}/></label>
+          {hasInsulatedPanels&&<div className="consultation-downspout-settings"><strong>Front gutter downspouts</strong>
+            {wallPlan.frontPosts.map((_,index)=>{
+              const choices=project.coverDownspoutPosts??(wallPlan.frontPosts.length>1?[0,wallPlan.frontPosts.length-1]:[0]);
+              return <label key={index} className="consultation-checkbox"><input type="checkbox" checked={choices.includes(index)} onChange={e=>onChange({coverDownspoutPosts:e.target.checked?[...new Set([...choices,index])]:choices.filter(i=>i!==index)})}/>Post {index+1} of {wallPlan.frontPosts.length} (left to right)</label>;
+            })}<small>Routes depend on actual support and fascia clearance; confirm field routing and connections.</small></div>}
           <label>Side roof overhang (ft)
             <input type="number" min={0} max={maxOverhang} step={.25} value={project.coverSideOverhangFt??1}
               onChange={e=>onChange({coverSideOverhangFt:Math.max(0,Math.min(maxOverhang,Number(e.target.value)||0))})}/></label>

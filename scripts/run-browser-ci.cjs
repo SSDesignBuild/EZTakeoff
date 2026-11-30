@@ -75,6 +75,12 @@ const status=document.getElementById('summary');
 })();
 </script></body></html>\n`);
 }
+function browserCacheRoot(root,home,configured){
+ const requested=path.resolve(root,configured||path.join(home,'.cache','Cypress'));
+ const dist=path.join(root,'dist');
+ insist(path.isAbsolute(requested)&&requested!==root&&requested!==dist&&!requested.startsWith(dist+path.sep),'Unsafe Cypress cache location');
+ return requested;
+}
 async function main(){
  insist(process.platform==='linux','Browser CI is designed for the authorized Linux Netlify build host.');
  insist(process.env.NETLIFY==='true'&&['deploy-preview','branch-deploy','production'].includes(process.env.CONTEXT),'Use Netlify Git-built CI for this gate.');
@@ -87,19 +93,20 @@ async function main(){
   const toolDir=path.join(work,'toolchain');fs.mkdirSync(toolDir);
   fs.copyFileSync(path.join(ROOT,'qa/toolchain/package.json'),path.join(toolDir,'package.json'));
   const committedLock=path.join(ROOT,'qa/toolchain/package-lock.json');const lockFile=path.join(toolDir,'package-lock.json');
-  if(fs.existsSync(committedLock)){publicLock(JSON.parse(fs.readFileSync(committedLock,'utf8')));fs.copyFileSync(committedLock,lockFile);}
+  insist(fs.existsSync(committedLock),'Missing frozen Cypress dependency lock');
+  publicLock(JSON.parse(fs.readFileSync(committedLock,'utf8')));fs.copyFileSync(committedLock,lockFile);
   // App lock is untouched. The first preview bootstraps a separate exact top-level
   // Cypress pin and returns its resolved lock for committing after review.
   // Netlify may supply a relative Cypress cache path. npm installs from toolDir,
   // but verify/run execute from ROOT. Bind all stages to one absolute private cache.
-  const cacheDir=path.resolve(work,'CypressBinary');
-  fs.mkdirSync(cacheDir);
+  const cacheDir=browserCacheRoot(ROOT,os.homedir(),process.env.CYPRESS_CACHE_FOLDER);
+  fs.mkdirSync(cacheDir,{recursive:true});
   const env={...process.env,CYPRESS_CACHE_FOLDER:cacheDir,npm_config_cypress_cache_folder:cacheDir,CYPRESS_INSTALL_BINARY:contract.cypressVersion,npm_config_registry:'https://registry.npmjs.org',ELECTRON_EXTRA_LAUNCH_ARGS:'--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader'};
   console.log('[browser-ci] Absolute Cypress binary cache: '+cacheDir);
   // Do not record to an external Cypress Cloud account or expose project secrets.
   delete env.CYPRESS_RECORD_KEY;delete env.CYPRESS_PROJECT_ID;
   const npm=process.env.npm_execpath;insist(npm&&fs.existsSync(npm),'Use npm run browser:ci');
-  await execute(process.execPath,[npm,fs.existsSync(lockFile)?'ci':'install','--no-audit','--no-fund','--foreground-scripts'],{cwd:toolDir,env,timeout:600000,label:'Install isolated pinned Cypress toolchain'});
+  await execute(process.execPath,[npm,'ci','--prefer-offline','--no-audit','--no-fund','--foreground-scripts'],{cwd:toolDir,env,timeout:600000,label:'Install isolated pinned Cypress toolchain'});
   const lock=publicLock(JSON.parse(fs.readFileSync(lockFile,'utf8'))),lockHash=sha(fs.readFileSync(lockFile));
   const bin=path.join(toolDir,'node_modules/cypress/bin/cypress');
   await execute(process.execPath,[bin,'verify'],{cwd:ROOT,env,timeout:120000,label:'Verify Cypress binary'});
@@ -117,10 +124,10 @@ async function main(){
    fs.writeFileSync(path.join(artifactDir,'build-manifest.json'),JSON.stringify(build,null,2)+'\n');
    fs.copyFileSync(lockFile,path.join(artifactDir,'toolchain-lock.json'));
    writePreviewGallery(artifactDir,report);
-   console.log('[browser-ci] Preview evidence: /__qa/review.html, report.json and nine PNG screenshots');
+   console.log('[browser-ci] Preview evidence: /__qa/review.html, report.json and '+contract.screenshots.length+' PNG screenshots');
   }
   console.log('EZ_QA_GATE_PASSED '+JSON.stringify({commit,tests:results.totalPassed,buildDigest,cypress:results.cypressVersion}));
  }finally{if(server)await server.close();await fsp.rm(work,{recursive:true,force:true});}
 }
 if(require.main===module)main().catch(e=>{console.error('EZ_QA_GATE_FAILED: '+e.message);process.exitCode=1;});
-module.exports={serve,validateResult,manifest,digestManifest,publicLock,contract,writePreviewGallery};
+module.exports={serve,validateResult,manifest,digestManifest,publicLock,contract,writePreviewGallery,browserCacheRoot};

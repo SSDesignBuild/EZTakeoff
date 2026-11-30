@@ -1,4 +1,4 @@
-import { wallSystem,wallTreatment } from './enclosurePerimeter';
+import { wallSystem,wallTreatment,wallIsActive } from './enclosurePerimeter';
 import { screenWallClearanceOffset } from './screenWallScope';
 import type {DeckModel} from './deckModel';
 import type {ConsultationProject} from './consultationProject';
@@ -13,7 +13,7 @@ export function stairEnclosureClearanceWalls(model:DeckModel,project:Consultatio
  center:readonly [number,number],deckHeight:number):StairRailClearanceWall[]{
   if(project.coverFamily==='none')return [];
   const cover=planRenaissanceCoverWalls(model,project,[center[0],center[1]],deckHeight);
-  return [...cover.screenRuns,...cover.eliteRuns].flatMap(wall=>{
+  return cover.measuredRuns.filter(w=>wallIsActive(project,w.id)).flatMap(wall=>{
     const screen=wallSystem(project,wall.id)==='screen';
     const depth=screen?2.875/12:(project.eliteSunroom?.roomSystem==='2-nonthermal'?2:3)/12;
     const [dx,dz]=screen?screenWallClearanceOffset(wall,[cover.xMid,cover.zMid],wallTreatment(project,wall.id)):[0,0];

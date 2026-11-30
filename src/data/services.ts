@@ -2,18 +2,21 @@ import { createGableSection, createSection, createSunroomSection } from '../lib/
 
 const DECK_BOARD_STYLE_OPTIONS = [
   { label: 'Pressure treated 5/4x6', value: 'Pressure treated 5/4x6' },
+  { label: 'Trex Enhance Naturals - Cinnamon Cove', value: 'Trex Enhance Naturals - Cinnamon Cove' },
   { label: 'Trex Enhance Naturals - Foggy Wharf', value: 'Trex Enhance Naturals - Foggy Wharf' },
   { label: 'Trex Enhance Naturals - Rocky Harbor', value: 'Trex Enhance Naturals - Rocky Harbor' },
   { label: 'Trex Enhance Naturals - Toasted Sand', value: 'Trex Enhance Naturals - Toasted Sand' },
   { label: 'Trex Enhance Naturals - Coastal Bluff', value: 'Trex Enhance Naturals - Coastal Bluff' },
   { label: 'Trex Enhance Naturals - Sunset Cove', value: 'Trex Enhance Naturals - Sunset Cove' },
   { label: 'Trex Enhance Naturals - Honey Grove', value: 'Trex Enhance Naturals - Honey Grove' },
+  { label: 'Trex Enhance Basics - Pebble Beach', value: 'Trex Enhance Basics - Pebble Beach' },
   { label: 'Trex Enhance Naturals - Pebble Beach', value: 'Trex Enhance Naturals - Pebble Beach' },
   { label: 'Trex Enhance Basics - Clam Shell', value: 'Trex Enhance Basics - Clam Shell' },
   { label: 'Trex Enhance Basics - Beach Dune', value: 'Trex Enhance Basics - Beach Dune' },
   { label: 'Trex Enhance Basics - Saddle', value: 'Trex Enhance Basics - Saddle' },
   { label: 'Trex Enhance Basics - Tide Pool', value: 'Trex Enhance Basics - Tide Pool' },
-  { label: 'Trex Enhance Basics - Golden Hour', value: 'Trex Enhance Basics - Golden Hour' },
+  { label: 'Trex Enhance Naturals - Golden Hour', value: 'Trex Enhance Naturals - Golden Hour' },
+  { label: 'Trex Enhance Basics - Golden Hour', value: 'Trex Enhance Basics - Golden Hour' }, // legacy saved label
   { label: 'TimberTech Premier+ - Natural Oak', value: 'TimberTech Premier+ - Natural Oak' },
   { label: 'TimberTech Premier+ - Dark Oak', value: 'TimberTech Premier+ - Dark Oak' },
   { label: 'TimberTech Premier+ - Weathered Oak', value: 'TimberTech Premier+ - Weathered Oak' },

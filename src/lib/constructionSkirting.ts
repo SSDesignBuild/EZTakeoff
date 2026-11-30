@@ -1,3 +1,4 @@
+import { skirtGateProductSpec } from './skirtingGateHardware';
 import type { ConstructionTier,ConstructionPart,ConstructionConnection,ConstructionPoint3 } from './constructionAssembly';
 import type { DeckPoint } from './types';
 import { buildDeckSkirting,type SkirtPlan } from './deckSkirting';
@@ -95,8 +96,8 @@ export function buildConstructionSkirting(tier:ConstructionTier):{
     const bottom=Math.min(...gate.map(r=>r.part.zBottom)),top=Math.max(...gate.map(r=>r.part.zTop)),h=top-bottom;
     connections.push({id:`${tier.id}-SK-${sideId}-G${index+1}-HARDWARE`,tierId:tier.id,kind:'skirting-access-gate',
      partIds:gate.map(r=>r.part.id),point:{...point(opening.offset,finishBack),z:(top+bottom)/2},
-     hardware:[{name:'Skirting access gate exterior hinge',quantity:h>4?3:2,unit:'ea'},
-      {name:'Skirting access gate latch',quantity:1,unit:'ea'},...(h>4?[{name:'Skirting access gate cane bolt',quantity:1,unit:'ea'}]:[])],
+     hardware:[{name:'Skirting access gate exterior hinge',quantity:h>4?3:2,unit:'ea',spec:skirtGateProductSpec('hinge')},
+      {name:'Skirting access gate latch',quantity:1,unit:'ea',spec:skirtGateProductSpec('slide')},...(h>4?[{name:'Skirting access gate cane bolt',quantity:1,unit:'ea',spec:skirtGateProductSpec('cane')}]:[])],
      holePattern:null,geometryStatus:'placement-only',source:{...source,notes:[
       'Hinge/latch count follows the selected gate height. Product hole spacing and anchorage are field/manufacturer details.']}});
    }

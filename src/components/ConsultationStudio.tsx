@@ -1,3 +1,4 @@
+import {HouseContextControls} from './HouseContextControls';
 import { hasScreenWalls,hasSunroomWalls } from '../lib/enclosurePerimeter';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
 import { lazy, Suspense, useEffect, useMemo, useState, type ChangeEvent } from 'react';
@@ -240,6 +241,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           onChange={(e)=>setValue('multiTierEnabled',e.target.checked)}/>Add lower deck tier</label>
       </div>
       <DeckDesigner values={project.values} onValuesChange={updateValues} allowSiteConcrete requestedMode={layoutMode}/>
+      <HouseContextControls model={model} values={project.values} onChange={values=>onChange({values})}/>
       <ConsultationTechnicalSettings values={project.values} onValuesChange={updateValues}/>
       <p className="consultation-engineering-note">Dimensioned geometry is reused in the 3D scene and material estimator. Structural sizes and foundations require field verification before ordering.</p>
     </section>}

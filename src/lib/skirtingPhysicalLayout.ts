@@ -145,7 +145,26 @@ export function physicalPerimeterSkirt(side:SkirtSide,options:SkirtPlan['options
     profile=clipSkirtProfile(profile,0,-1,top);faceFt=e-s;break;
    case 'horizontal-finish':{
     const y=top-(p.row??0)*pitch;
-    profile=clipSkirtProfile(skirtRect(s,e,y-(p.faceFt??face),y),-gradeSlope,1,-grade0-reveal);
+    const nominalBottom=y-(p.faceFt??face);
+    const notches=side.openings.filter(o=>o.kind==='hinged-gate').flatMap(o=>{
+     const least=Math.min(side.startHeightFt-gradeSlope*o.offset,
+       side.startHeightFt-gradeSlope*(o.offset+o.width));
+     const allowed=Math.max(.3,least-.18),h=Math.max(.3,Math.min(allowed,o.heightFt??allowed));
+     const head=top-(allowed-h);
+     const a=Math.max(s,o.offset),b=Math.min(e,o.offset+o.width);
+     return b-a>1e-7&&head>nominalBottom+1e-7&&head<y-1e-7?[{a,b,head}]:[];
+    }).sort((a,b)=>a.a-b.a);
+    // Walk the lower edge in station order; a notch is part of this one
+    // installed board. No separately purchased patch or missing wall course.
+    const first=notches[0],last=notches[notches.length-1];
+    profile=[[s,first&&first.a<=s+1e-7?first.head:nominalBottom]];
+    for(const notch of notches){
+     if(notch.a>s+1e-7)profile.push([notch.a,nominalBottom]);
+     profile.push([notch.a,notch.head],[notch.b,notch.head]);
+     if(notch.b<e-1e-7)profile.push([notch.b,nominalBottom]);
+    }
+    profile.push([e,last&&last.b>=e-1e-7?last.head:nominalBottom],[e,y],[s,y]);
+    profile=clipSkirtProfile(profile,-gradeSlope,1,-grade0-reveal);
     break;
    }
   }

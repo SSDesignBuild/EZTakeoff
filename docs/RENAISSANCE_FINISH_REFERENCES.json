@@ -1,0 +1,54 @@
+[
+  {
+    "finish": "mahogany",
+    "source": "Mahogany in light.jpeg",
+    "sourceSha256": "ae735d48d30481f281004d6da774b2e0e6334bf07f42d48d1595b9b31b48bb60",
+    "comparison": "Mahagony no light.jpeg",
+    "comparisonSha256": "88dda43ca14cc3218acd5ff9fcca2dd068797632fab8f152212014dfac7f8a28",
+    "crop": [
+      687,
+      190,
+      1360,
+      1536
+    ],
+    "asset": "/assets/renaissance/mahogany-ceiling.webp",
+    "assetSha256": "f3524c6eeba047c1ebca8b27265d0b83b95ecfa35983aff3695f8dd774adaa43",
+    "sRGBMedian": [
+      89,
+      44,
+      26
+    ],
+    "alternateMedian": [
+      143,
+      94,
+      74
+    ],
+    "notes": "Owner photo, cropped/resized only; no color calibration. Alternate exposure reviewed, not baked into lighting. Public redistribution permission to be confirmed."
+  },
+  {
+    "finish": "hickory",
+    "source": "hickory in light.jpeg",
+    "sourceSha256": "186ad7034efe487f0b9029be2dbd6a7aeb2f85226812ec5945f669773a7c17b6",
+    "comparison": "Hickory no light.jpeg",
+    "comparisonSha256": "7cfd0a9d80a15759b96a78745f1927dac16075c1e854925b100a23721d3fd9a7",
+    "crop": [
+      638,
+      218,
+      1409,
+      1760
+    ],
+    "asset": "/assets/renaissance/hickory-ceiling.webp",
+    "assetSha256": "978e209e12ab4f7429e06df0658eb1729f28858ff8324d9e6210a1353d278c35",
+    "sRGBMedian": [
+      104,
+      55,
+      4
+    ],
+    "alternateMedian": [
+      96,
+      61,
+      34
+    ],
+    "notes": "Owner photo, cropped/resized only; no color calibration. Alternate exposure reviewed, not baked into lighting. Public redistribution permission to be confirmed."
+  }
+]

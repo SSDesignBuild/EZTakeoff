@@ -76,7 +76,17 @@ export function DeckStructure3D({model,center,height}:{
         They are not supplier-specific connector geometry or hole patterns. */}
     <group name="framing-hardware-contact-symbols-field-verify">
       {model.hardware.joistEnds.map(c=><mesh key={c.id} name="joist-hanger-location" position={[c.point.x-center[0],joistBottom+.055,c.point.y-center[1]]}><boxGeometry args={[.19,.11,.19]}/><meshStandardMaterial color="#858b8c" metalness={.68} roughness={.5}/></mesh>)}
-      {model.hardware.beamContacts.map(c=><mesh key={c.id} name="hurricane-tie-location" position={[c.point.x-center[0],joistBottom-.035,c.point.y-center[1]]}><boxGeometry args={[.12,.07,.12]}/><meshStandardMaterial color="#858b8c" metalness={.68} roughness={.5}/></mesh>)}
+      {model.hardware.beamContacts.map(c=>{
+        const joist=joists.find(j=>j.id===c.joistId);if(!joist)return null;
+        const dx=joist.to.x-joist.from.x,dz=joist.to.y-joist.from.y,angle=Math.atan2(dz,dx);
+        return <group key={c.id} name="hurricane-tie-location-formed-steel-envelope" position={[c.point.x-center[0],joistBottom,c.point.y-center[1]]} rotation={[0,-angle,0]}>
+          {/* Sheet-metal tabs at the joist side and beam face; location allowance,
+              not a supplier-specific connector or approved fastener pattern. */}
+          <mesh position={[0,.125,.067]}><boxGeometry args={[.20,.25,.009]}/><meshStandardMaterial color="#a5acaf" metalness={.65} roughness={.48}/></mesh>
+          <mesh position={[.128,-.125,.067]}><boxGeometry args={[.009,.25,.20]}/><meshStandardMaterial color="#a5acaf" metalness={.65} roughness={.48}/></mesh>
+          <mesh position={[.063,0,.067]}><boxGeometry args={[.126,.035,.035]}/><meshStandardMaterial color="#a5acaf" metalness={.65} roughness={.48}/></mesh>
+        </group>;
+      })}
     </group>
     {model.postLocations.map(post=>{
       const x=cm(post.x-center[0]),z=cm(post.y-center[1]);

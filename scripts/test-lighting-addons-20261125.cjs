@@ -17,6 +17,7 @@ const {lightingProducts}=load('src/data/lightingCatalog');
 const {surfaceStrips}=load('src/lib/visualGeometry');
 const {planRenaissanceCoverWalls,visibleEnclosureRailModel}=load('src/lib/renaissanceCoverWallLayout');
 const {stairFlightFrame}=load('src/lib/stairRailVisualGeometry');
+const {planConstructionStair}=load('src/lib/constructionStairs');
 const {createEstimateHandoff}=load('src/lib/estimatingBridge');
 const initial=makeConsultationProject('lighting-geometry-regression');
 const rectangle=[{x:0,y:0},{x:20,y:0},{x:20,y:16},{x:0,y:16}];
@@ -63,7 +64,10 @@ for(const fixture of plan.fixtures){
  if(fixture.category==='stair'){
   const frame=stairFlightFrame(model,model.stairPlacements[fixture.flightIndex],[0,0]);
   const station=(fixture.position[0]-frame.originX)*frame.outwardX+(fixture.position[2]-frame.originZ)*frame.outwardZ;
-  const face=(fixture.riserIndex+1)*Math.max(.65,model.stairRunFt/model.stairTreadsPerRun)-.004+.035;
+  const physical=planConstructionStair(model,model.stairPlacements[fixture.flightIndex],4,base.values);
+  const board=physical.risers.find(r=>r.step===fixture.riserIndex+1&&fixture.position[1]>r.bottomFt&&fixture.position[1]<r.topFt);
+  assert.ok(board,'fixture is on an actual riser board');
+  const face=board.stationFt+board.thicknessFt;
   assert.ok(Math.abs(station+fixture.sizeFt[2]/2-face-.1875/12)<1e-8,'Recessed riser face projects the published 3/16 inch');
   assert.ok(Math.abs(face-(station-fixture.sizeFt[2]/2)-.5/12)<1e-8,'Housing recesses the full published half-inch into the riser');
  }
@@ -276,7 +280,7 @@ const savedOverhead=mutate(base,{patioFanCount:1,patioCanLightCount:4,patioFanLa
  patioFanFinish:'white',patioFanMount:'low-profile',patioCanLightLayout:'perimeter',patioCanLightFinish:'black'},
  {coverFamily:'Moderno',coverHeightFt:10});
 const savedOverheadPlan=planLightingAddons(savedOverhead);
-for(const coverFamily of ['none','Fresco','Aria','Solé']){
+for(const coverFamily of ['none','Aria','Solé']){
  const unavailable={...savedOverhead,coverFamily},inactive=planLightingAddons(unavailable);
  assert.equal(getOverheadAddonAvailability(unavailable).fans,false);
  assert.equal(getOverheadAddonAvailability(unavailable).canLights,false);

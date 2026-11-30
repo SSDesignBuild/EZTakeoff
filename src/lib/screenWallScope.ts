@@ -2,19 +2,34 @@ import type { ConsultationProject } from './consultationProject';
 import type { ScreenDoorWall } from './pcaScreenDoorGeometry';
 import { PCA_3068,planPcaDoorOnWall } from './pcaScreenDoorGeometry';
 import type { RenaissanceWallRun } from './renaissanceCoverWallLayout';
-import { wallTreatment,wallUprights,wallOpenView,wallChairRail,type CornerFramePiece,type ScreenTreatment } from './enclosurePerimeter';
+import { wallBaseId,wallTreatment,wallUprights,wallOpenView,wallChairRail,type CornerFramePiece,type ScreenTreatment } from './enclosurePerimeter';
 import { planDolceScreenProfile,showDolceStandardIntermediateRail } from './renaissanceDetailGeometry';
 import type { MaterialItem } from './types';
 type P=[number,number];
 export const screenDoorWallId=(project:ConsultationProject,runs:readonly RenaissanceWallRun[]):ScreenDoorWall|undefined=>{
  const selected=project.coverDoorSide??'front';
  if(runs.some(r=>r.id===selected))return selected;
+ const bays=runs.filter(r=>wallBaseId(r.id)===selected);
+ if(bays.length)return bays[Math.min(bays.length-1,Math.floor(Math.max(0,Math.min(99.999,project.coverDoorPositionPercent??50))*bays.length/100))]?.id;
  // Legacy cardinal front migrates to the longest front-facing physical run.
  // Explicit removed edge IDs never relocate a saved entry silently.
  if(selected==='front'&&runs.every(r=>r.id.startsWith('edge-')))
   return [...runs].sort((a,b)=>(b.from[1]+b.to[1])-(a.from[1]+a.to[1]))[0]?.id;
  return undefined;
 };
+/** Stair entries take priority over a legacy manual default. Use exact station
+ * and reject blocked centers rather than moving the door away from the stair. */
+export function screenDoorPercentForRun(project:ConsultationProject,run:RenaissanceWallRun,runs:readonly RenaissanceWallRun[]):number|null{
+ if(project.coverDoorEnabled===false)return null;
+ const stairs=runs.some(r=>(r.stairCentersFt?.length??0)>0);
+ if(stairs){
+  const d=run.stairCentersFt?.[0];if(d===undefined)return null;
+  const len=Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]);
+  if(d<1.62||len-d<1.62)return null;
+  return d/len*100;
+ }
+ return screenDoorWallId(project,runs)===run.id?project.coverDoorPositionPercent??50:null;
+}
 export function screenWallClearanceOffset(run:RenaissanceWallRun,center:P,treatment:ScreenTreatment):P{
  const offset=run.id.startsWith('edge-')?0:treatment==='inside'?.28:treatment==='outside'?-.28:0;
  const dx=run.to[0]-run.from[0],dy=run.to[1]-run.from[1],l=Math.hypot(dx,dy)||1;
@@ -43,10 +58,9 @@ export function screenWallMaterials(project:ConsultationProject,runs:readonly Re
  const color=project.coverScreenColor&&project.coverScreenColor!=='match'?project.coverScreenColor:project.coverColor;
  const add=(name:string,quantity:number,unit:string,stockRecommendation:string,notes:string)=>{if(quantity>0)materials.push({name,category:'Screen room - measured allowances',quantity,unit,stockRecommendation,color,notes});};
  const cut=(name:string,length:number,id:string)=>add(name,1,'pieces',`${(length*12).toFixed(3)} in custom cut`,id+'; field-verify end cuts and receiver deductions.');
- const doorWall=screenDoorWallId(project,runs);
  for(const run of runs){
   const treatment=wallTreatment(project,run.id),openView=wallOpenView(project,run.id);
-  const layout=screenRunPieces(run,bottom,openView,wallUprights(project,run.id),project.coverDoorEnabled!==false&&doorWall===run.id?project.coverDoorPositionPercent??50:null);
+  const layout=screenRunPieces(run,bottom,openView,wallUprights(project,run.id),screenDoorPercentForRun(project,run,runs));
   if(layout.doorBlocked)issues.push(run.id+': PCA door does not fit the clear wall width/height.');
   let screenArea=0,kickArea=0,pickets=0;
   layout.pieces.forEach((p,i)=>{

@@ -551,7 +551,18 @@ function insetAngledBeamForSegment(segment: DeckEdgeSegment, points: DeckPoint[]
   return { edgeIndex: segment.index, start, end, length: run, postPoints };
 }
 
-export function buildDeckModel(inputs: DeckInputs): DeckModel {
+// Small value-keyed cache: all callers consume the shared model as read-only.
+// A changed input (including any saved geometry) produces a new calculation.
+const deckModelCache=new Map<string,DeckModel>();
+export function buildDeckModel(inputs:DeckInputs):DeckModel{
+ const key=JSON.stringify(Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b)));
+ const hit=deckModelCache.get(key);
+ if(hit){deckModelCache.delete(key);deckModelCache.set(key,hit);return hit;}
+ const result=computeDeckModel(inputs);deckModelCache.set(key,result);
+ while(deckModelCache.size>3)deckModelCache.delete(deckModelCache.keys().next().value!);
+ return result;
+}
+function computeDeckModel(inputs: DeckInputs): DeckModel {
   const points = parseDeckShape(inputs.deckShape);
   const { minX, minY, maxX, maxY } = getBounds(points);
   const width = round2(maxX - minX);

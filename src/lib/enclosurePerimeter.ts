@@ -10,17 +10,23 @@ export interface WallSectionChoice{system?:'inherit'|EnclosureSystem;treatment?:
 export interface PerimeterWall {id:ScreenDoorWall;from:WallPoint;to:WallPoint;topFrom:number;topTo:number;edgeIndex?:number;startVertex?:number;endVertex?:number;}
 export interface CornerFramePiece{id:string;center:WallPoint;footprint:WallPoint[];angle:number;bottomY:number;topY:number;kind:'screen'|'sunroom';}
 export const SCREEN_CORNER_WIDTH_FT=2/12,SCREEN_CORNER_DEPTH_FT=2.875/12;
-export const wallLabel=(id:ScreenDoorWall)=>id.startsWith('edge-')?'Deck edge '+(Number(id.slice(5))+1):id.charAt(0).toUpperCase()+id.slice(1)+' wall';
+export const wallBaseId=(id:ScreenDoorWall)=>id.split(':bay-')[0] as ScreenDoorWall;
+export const wallLabel=(id:ScreenDoorWall):string=>{
+ const base=wallBaseId(id),label=base.startsWith('edge-')?'Deck edge '+(Number(base.slice(5))+1):base.charAt(0).toUpperCase()+base.slice(1)+' wall';
+ return id===base?label:label+' · bay '+id.split(':bay-')[1];
+};
+const wallChoice=(project:ConsultationProject,id:ScreenDoorWall)=>({...project.coverWallSections?.[wallBaseId(id)],...project.coverWallSections?.[id]});
 export function wallSystem(project:ConsultationProject,id:ScreenDoorWall):EnclosureSystem{
+ id=wallBaseId(id);
  if(project.coverFamily==='none'||!project.coverScreenStyle||project.coverScreenStyle==='none'||project.coverScreenStyle==='lumino-sunroom'||project.coverPrivacyWallGaps?.[id])return 'open';
  const choice=project.coverWallSections?.[id]?.system;
  if(choice&&choice!=='inherit')return choice;
  return project.coverScreenStyle==='elite-add-a-room'?'sunroom':'screen';
 }
-export const wallTreatment=(project:ConsultationProject,id:ScreenDoorWall):ScreenTreatment=>project.coverWallSections?.[id]?.treatment??project.coverScreenRailTreatment??'integrated-kick';
-export const wallUprights=(project:ConsultationProject,id:ScreenDoorWall)=>Math.max(0,Math.min(24,Math.round(project.coverWallSections?.[id]?.uprights??project.coverScreenUprights?.[id]??(id==='front'||id==='rear'?2:1))));
-export const wallOpenView=(project:ConsultationProject,id:ScreenDoorWall)=>project.coverScreenStyle==='dolce-open-view'&&project.coverWallSections?.[id]?.uprights===undefined;
-export const wallChairRail=(project:ConsultationProject,id:ScreenDoorWall)=>project.coverWallSections?.[id]?.chairRail;
+export const wallTreatment=(project:ConsultationProject,id:ScreenDoorWall):ScreenTreatment=>wallChoice(project,id).treatment??project.coverScreenRailTreatment??'integrated-kick';
+export const wallUprights=(project:ConsultationProject,id:ScreenDoorWall)=>Math.max(0,Math.min(24,Math.round(wallChoice(project,id).uprights??project.coverScreenUprights?.[wallBaseId(id)]??(id==='front'||id==='rear'?2:1))));
+export const wallOpenView=(project:ConsultationProject,id:ScreenDoorWall)=>project.coverScreenStyle==='dolce-open-view'&&wallChoice(project,id).uprights===undefined;
+export const wallChairRail=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).chairRail;
 export const wallHasIndependentGuard=(project:ConsultationProject,id:ScreenDoorWall)=>['inside','outside'].includes(wallTreatment(project,id));
 export const isSolidEnclosureRoof=(project:ConsultationProject)=>['moderno','contempo','classico'].includes(String(project.coverFamily).toLowerCase());
 export function wallIsActive(project:ConsultationProject,id:ScreenDoorWall){const system=wallSystem(project,id);return system==='screen'||system==='sunroom'&&isSolidEnclosureRoof(project);}

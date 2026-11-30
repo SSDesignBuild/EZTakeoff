@@ -1,3 +1,4 @@
+import { FinishPhotoMaterial } from './EveningSurfaceMaterial';
 import {useEffect,useMemo,useState} from 'react';
 import * as THREE from 'three';
 import {getDeckVisualProduct} from '../../data/visualCatalog';
@@ -49,7 +50,7 @@ function Board({piece,texture,widthFt,thicknessFt}:{piece:DrinkRailPiece;texture
  },[piece,widthFt,thicknessFt]);
  useEffect(()=>()=>geometry.dispose(),[geometry]);
  return <mesh name={'mitered-continuous-drink-board-'+piece.id} geometry={geometry} castShadow receiveShadow>
-  {texture?<meshBasicMaterial attach="material-0" map={texture} color="#ffffff" toneMapped={false} side={THREE.DoubleSide}/>
+  {texture?<FinishPhotoMaterial attach="material-0" map={texture} side={THREE.DoubleSide}/>
    :<meshStandardMaterial attach="material-0" color="#b3aaa0" roughness={.8} side={THREE.DoubleSide}/>}
   <meshStandardMaterial key={texture?.uuid??'untextured-edge'} attach="material-1" color={texture?'#ffffff':'#9b8f80'} map={texture} roughness={.8} side={THREE.DoubleSide}/>
  </mesh>;

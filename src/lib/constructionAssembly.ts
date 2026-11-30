@@ -1,3 +1,4 @@
+import {guardGateHardwareReference,TRUCLOSE_GATE_HINGE} from './deckGates';
 import { oneSidedPostFootprints, bearingGroup, bearingIntersectionArea, VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planStairFasciaStockPieces} from './stairFasciaCuts';
 import {buildConstructionSkirting} from './constructionSkirting';
@@ -396,8 +397,13 @@ function addRailing(a:ConstructionAssembly,tier:ConstructionTier,options:Constru
     const inset=postWidthFt/2,from=railingEdgePoint(tier.deck,gate.edgeIndex,gate.start,[0,0],inset),to=railingEdgePoint(tier.deck,gate.edgeIndex,gate.end,[0,0],inset);
     if(!from||!to)continue;
     const p={x:from[0],y:from[1]},q={x:to[0],y:to[1]};
-    a.parts.push(partFor(tier,`GATE-${gate.id}`,'gate',`GATE-${gate.id}`,gate.label||'Selected railing gate',memberFootprint(p,q,2/12),p,q,tier.heightFt+.22,tier.heightFt+gate.heightFt,2/12,length(p,q),
-      source('deckGates.ts','Selected gate envelope; hardware internals require product drawing'),{purchaseRole:'assembly',geometryStatus:'representative'}));
+    const gatePart=partFor(tier,`GATE-${gate.id}`,'gate',`GATE-${gate.id}`,gate.label||'Selected railing gate',memberFootprint(p,q,2/12),p,q,tier.heightFt+.22,tier.heightFt+gate.heightFt,2/12,length(p,q),
+      source('deckGates.ts','Selected gate envelope; hardware internals require product drawing'),{purchaseRole:'assembly',geometryStatus:'representative'});
+    a.parts.push(gatePart);
+    const ref=guardGateHardwareReference({...gate,widthFt:gate.end-gate.start},tier.values);
+    addConnection(a,tier,`GATE-HINGE-${gate.id}`,'railing-gate-hinge-pair',[gatePart],point3(p,(gatePart.zTop+gatePart.zBottom)/2),
+      [{name:ref.name,quantity:2,unit:'ea',spec:ref.selected?`${TRUCLOSE_GATE_HINGE.url}; 66 lb per pair; ${ref.reason}`:ref.reason}],
+      'deckGates.ts',['Two hinges per gate; no fabrication hole pattern or code approval.']);
   }
   if(a.parts.some(p=>p.tierId===tier.id&&p.purchaseRole==='kit-component'))a.notes.push(`${tier.label}: railing kit subcomponents are individually located; they do not add duplicate purchased panel kits. Exact rail profile/cap/base holes require selected manufacturer detail.`);
 }

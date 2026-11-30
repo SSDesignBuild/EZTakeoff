@@ -1,4 +1,7 @@
-import { screenDoorWallId,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
+import {PCA_3068} from './pcaScreenDoorGeometry';
+import {planDolceScreenProfile} from './renaissanceDetailGeometry';
+import {studioRoofModules} from './studioOverheadLayout';
+import { screenDoorPercentForRun,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
 import { wallTreatment,wallUprights,wallOpenView } from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { buildDeckModel } from './deckModel';
@@ -92,11 +95,10 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
       cursor += section.width;
     }
   });
-  const screenEntries=screenDoorWallId(project,cover.screenRuns);
   for(const run of cover.screenRuns){
     const [ox,oy]=screenWallClearanceOffset(run,[cover.xMid,(cover.back+cover.frameFront)/2],wallTreatment(project,run.id));
     const pt=(p:[number,number])=>at(p[0]+ox,p[1]+oy);
-    const layout=screenRunPieces(run,height,wallOpenView(project,run.id),wallUprights(project,run.id),project.coverDoorEnabled!==false&&screenEntries===run.id?project.coverDoorPositionPercent??50:null);
+    const layout=screenRunPieces(run,height,wallOpenView(project,run.id),wallUprights(project,run.id),screenDoorPercentForRun(project,run,cover.screenRuns));
     const id='E-SCREEN-'+run.id.toUpperCase();partIds.push(id);
     layout.pieces.forEach(piece=>line(overview,pt(piece.from),pt(piece.to),'RIMS',2));
     if(layout.jambs.length===2)line(overview,pt(layout.jambs[0].point),pt(layout.jambs[1].point),'STAIRS',2);
@@ -116,6 +118,52 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     'CP = cover post. L = ceiling fixture. Exact X/Y/Z coordinates are in the enclosure register.',
     'Roof outline is the outside roof envelope. Cover spans, fastener models and structural attachment remain manufacturer design items.',
   ]);
+  // Cover envelope elevations use the same seated support stations and roof
+  // elevations as Studio. They are installation setout, not profile machining.
+  const frontScale=scaleFor(Math.max(plan.roofWidthFt*864/690,(plan.ridgeTopFt-height+2)*864/400));
+  const frontElevation=newSheet('E102','PATIO COVER / FRONT ELEVATION + POST SETOUT',frontScale);
+  const ff=864/frontScale,fx=108+(690-plan.roofWidthFt*ff)/2,fy=566;
+  const fpt=(x:number,z:number)=>({x:fx+(x-roof.left)*ff,y:fy-(z-height)*ff});
+  const ht=cover.profile.headerHeightIn/12;
+  const roofZ=(x:number)=>plan.gable?plan.frontTopFt+(plan.ridgeTopFt-plan.backTopFt)*(1-Math.abs(x-cover.xMid)/(plan.roofWidthFt/2)):plan.frontTopFt-plan.frontOverhangFt*plan.pitchInPerFt/12;
+  line(frontElevation,fpt(roof.left,height),fpt(roof.right,height),'CENTER');
+  poly(frontElevation,[fpt(roof.left,roofZ(roof.left)),fpt(cover.xMid,roofZ(cover.xMid)),fpt(roof.right,roofZ(roof.right))],'OUTLINE');
+  outline(frontElevation,[fpt(roof.left,plan.frontTopFt-ht),fpt(roof.right,plan.frontTopFt-ht),fpt(roof.right,plan.frontTopFt),fpt(roof.left,plan.frontTopFt)],'E-FRONT-HEADER','BEAMS');
+  cover.frontPosts.forEach(([x],i)=>{const id='E-CP'+String(i+1).padStart(2,'0');outline(frontElevation,[fpt(x-half,height),fpt(x+half,height),fpt(x+half,plan.frontTopFt),fpt(x-half,plan.frontTopFt)],id,'POSTS');tag(frontElevation,fpt(x,height+.4),id,id.slice(2));});
+  const fposts=[...cover.frontPosts].sort((a,b)=>a[0]-b[0]);for(let i=1;i<fposts.length;i++)dimension(frontElevation,fpt(fposts[i-1][0],height),fpt(fposts[i][0],height),23);
+  dimension(frontElevation,fpt(roof.left,height),fpt(roof.right,height),52,ft(plan.roofWidthFt)+' ROOF WIDTH');
+  dimension(frontElevation,fpt(roof.left,height),fpt(roof.left,plan.frontTopFt),-35,ft(plan.frontTopFt-height)+' HEADER CROWN');
+  notes(frontElevation,'COVER ELEVATION BASIS',[product.name+' / '+(plan.gable?'gable':'lean-to')+' / '+String(project.coverFraming??'standard'),'Post centers match E101. Header envelope '+cover.profile.headerHeightIn+' x '+cover.profile.headerDepthIn+' in; column envelope '+cover.profile.postOutsideIn+' in.','Final post cuts and roof connections follow approved Renaissance details. No generic intermediate support is authorized by this drawing.']);
+  const sideScale=scaleFor(Math.max(plan.roofProjectionFt*864/690,(Math.max(plan.backTopFt,plan.ridgeTopFt)-height+2)*864/400));
+  const side=newSheet('E103','PATIO COVER / SIDE ELEVATION + ROOF PITCH',sideScale),sf=864/sideScale,sx=108+(690-plan.roofProjectionFt*sf)/2;
+  const sp=(x:number,z:number)=>({x:sx+(x-roof.rear)*sf,y:566-(z-height)*sf});
+  const rz=plan.gable?plan.frontTopFt:plan.backTopFt+plan.rearOverhangFt*plan.pitchInPerFt/12,fz=plan.gable?plan.frontTopFt:plan.frontTopFt-plan.frontOverhangFt*plan.pitchInPerFt/12;
+  line(side,sp(roof.rear,rz),sp(roof.front,fz),'OUTLINE',2);
+  line(side,sp(roof.rear,height),sp(roof.front,height),'CENTER');
+  for(const [posts,top] of [[cover.frontPosts,plan.frontTopFt],[cover.rearPosts,plan.backTopFt]] as const){const stations=[...new Set(posts.map(p=>p[1]))];for(const z of stations)outline(side,[sp(z-half,height),sp(z+half,height),sp(z+half,top),sp(z-half,top)],'E-POST-ENVELOPE','POSTS');}
+  dimension(side,sp(roof.rear,height),sp(roof.front,height),42,ft(plan.roofProjectionFt)+' ROOF PROJECTION');
+  dimension(side,sp(roof.rear,height),sp(roof.rear,rz),-38,ft(rz-height)+' REAR ENVELOPE');
+  dimension(side,sp(roof.front,height),sp(roof.front,fz),38,ft(fz-height)+' FRONT ENVELOPE');
+  notes(side,'ROOF SETOUT',[plan.gable?'Gable roof: side projection shows eave line. Use front elevation for ridge.':'Lean-to pitch '+plan.pitchInPerFt+' in per foot. Roof envelope centerline shown.',plan.attached?'Wall attachment requires verified house substrate and connection details.':'Freestanding: rear support row shown.','Confirm supplier panel lengths, support spacing, drainage and connections before fabrication.']);
+  if(['solid-studio','solid-truss-ends','full-trusses'].includes(product.family)){
+    const modules=studioRoofModules(project,plan.gable?plan.roofProjectionFt:plan.roofWidthFt);modules.seamsFt.forEach(station=>plan.gable?line(overview,at(roof.left,roof.rear+station),at(roof.right,roof.rear+station),'HIDDEN',.45):line(overview,at(roof.left+station,roof.rear),at(roof.left+station,roof.front),'HIDDEN',.45));
+  }
+  cover.screenRuns.forEach((run,i)=>{
+    const layout=screenRunPieces(run,height,wallOpenView(project,run.id),wallUprights(project,run.id),screenDoorPercentForRun(project,run,cover.screenRuns));
+    const len=layout.length,H=Math.max(run.topFrom,run.topTo)-height,scale=scaleFor(Math.max(len*864/690,H*864/400));
+    const sheet=newSheet('E-S'+String(i+1).padStart(2,'0'),'SCREEN '+run.id.toUpperCase()+' / FRAME + ENTRY ELEVATION',scale),factor=864/scale,ox=108+(690-len*factor)/2;
+    const pt=(u:number,z:number)=>({x:ox+u*factor,y:566-z*factor});const station=(p:[number,number])=>Math.hypot(p[0]-run.from[0],p[1]-run.from[1]);
+    const treatment=wallTreatment(project,run.id);
+    layout.pieces.forEach((p,j)=>{const start=station(p.from),end=station(p.to),id='E-SCREEN-'+run.id.toUpperCase()+'-'+(j+1);partIds.push(id);
+      outline(sheet,[pt(start,0),pt(end,0),pt(end,p.topTo-height),pt(start,p.topFrom-height)],id,'RIMS');
+      const profile=planDolceScreenProfile({...p,bottomFt:height,topFromFt:p.topFrom,topToFt:p.topTo,openView:wallOpenView(project,run.id),interiorUprights:p.uprights,screenBottomOffsetFt:treatment==='integrated-kick'?2:0});
+      profile?.mullions.forEach(m=>line(sheet,pt(start+m.alongFt,0),pt(start+m.alongFt,m.topFt-height),'RIMS',1.2));
+      if(['integrated-kick','integrated-picket'].includes(treatment))line(sheet,pt(start,Math.min(2,p.topFrom-height)),pt(end,Math.min(2,p.topTo-height)),'RAILING');
+    });
+    if(layout.opening){const a=layout.opening.startFt,b=layout.opening.endFt,id='E-SCREEN-'+run.id.toUpperCase()+'-DOOR';partIds.push(id);outline(sheet,[pt(a,0),pt(b,0),pt(b,PCA_3068.heightFt),pt(a,PCA_3068.heightFt)],id,'STAIRS');dimension(sheet,pt(a,0),pt(b,0),24,ft(b-a)+' OPENING');dimension(sheet,pt(0,0),pt(a,0),24);}
+    dimension(sheet,pt(0,0),pt(len,0),50,ft(len)+' CLEAR RUN');dimension(sheet,pt(0,0),pt(0,run.topFrom-height),-32);dimension(sheet,pt(len,0),pt(len,run.topTo-height),32);
+    notes(sheet,'SCREEN WALL BASIS',['Measured run '+run.id+' starts at X '+ft(run.from[0])+' / Y '+ft(run.from[1])+'.','Treatment: '+treatment+'. Elevations and mullions derive from the same clear opening as 3D and takeoff.','Confirm frame/channel deductions, door rough opening, kick or picket details and guard/wind approval with supplier.']);
+  });
   const register: string[][] = columns.map(([x, y], i) => ['E-CP' + String(i + 1).padStart(2, '0'),
     'Cover post / base center', 'X ' + ft(x) + ' / Y ' + ft(y), cover.profile.postOutsideIn + ' in outside', 'Base at finished deck; use approved base/anchor detail.']);
   for(const c of cover.corners)register.push([c.id,c.kind==='screen'?'2 x 2-7/8 corner frame':'Elite corner review envelope','X '+ft(c.center[0])+' / Y '+ft(c.center[1]),ft(c.topY-c.bottomY),'One of two corner members; verify receiver details.']);

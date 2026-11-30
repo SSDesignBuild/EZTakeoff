@@ -1,3 +1,4 @@
+import { paintedMetalness } from './Primitives';
 import {useEffect,useMemo} from 'react';
 import * as THREE from 'three';
 import type { SunroomSectionConfig } from '../../lib/types';
@@ -39,7 +40,7 @@ function SolidInfill({left,right,bottom,topLeft,topRight,depth,color,name}:{
  if(!geometry)return null;
  return <mesh geometry={geometry} position={[left,bottom,0]} name={name}
    castShadow receiveShadow>
-   <meshStandardMaterial color={color} metalness={.18}
+   <meshStandardMaterial color={color} metalness={paintedMetalness(color,.18)}
      roughness={.53} side={THREE.DoubleSide}/>
  </mesh>;
 }

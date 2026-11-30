@@ -161,7 +161,7 @@ export function getBoardFinishState(values:FinishDockValues,target:BoardFinishTa
 }
 
 export const drinkRailBoardProducts=deckVisualProducts.filter(board=>
-  !/^(Terrain|Prime|Reliaboard)/i.test(board.collection));
+  board.manufacturer==='TimberTech'&&!/^(Terrain|Prime|Reliaboard)/i.test(board.collection));
 
 /** Same catalog values feed the existing renderer and material order.
  * Unedited courses, including temporarily inactive courses, stay intact. */

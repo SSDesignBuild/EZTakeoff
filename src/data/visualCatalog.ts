@@ -1,4 +1,5 @@
 import visualAssets from './timbertechVisualAssets.json';
+import trexAssets from './trexVisualCatalog.json';
 import { SERVICES } from './services';
 
 /** One keyed inventory record supports the selector, 3D material and handoff. */
@@ -7,7 +8,9 @@ export interface DeckVisualProduct {
   label: string;
   collection: string;
   color: string;
-  manufacturer: 'TimberTech';
+  manufacturer: 'TimberTech'|'Trex';
+  approximateColor?:string;
+  legacy?:boolean;
   family: 'pvc' | 'composite';
   grain: 'wire-brushed' | 'crosscut' | 'cathedral' | 'hand-scraped' | 'reclaimed' | 'subtle' | 'straight';
   swatch: string;
@@ -16,7 +19,7 @@ export interface DeckVisualProduct {
   stockFt: number[];
   isVerifiedVisual: boolean;
 }
-const fromManifest=visualAssets as DeckVisualProduct[];
+const fromManifest=[...visualAssets,...trexAssets] as DeckVisualProduct[];
 const adminBoards=new Set(
   SERVICES.find((service)=>service.slug==='decks')?.fields
     .find((field)=>field.key==='deckingMaterial')?.options?.map((option)=>option.value) ?? [],
@@ -28,7 +31,7 @@ export function getDeckVisualProduct(value: unknown): DeckVisualProduct | null {
   if(typeof value!=='string')return null;
   return deckVisualProducts.find((product)=>product.label===value)??null;
 }
-export const isOfficialSample=(value:unknown):boolean=>getDeckVisualProduct(value)!==null;
+export const isOfficialSample=(value:unknown):boolean=>getDeckVisualProduct(value)?.isVerifiedVisual===true;
 export const deckCollections=[...new Set(deckVisualProducts.map((product)=>product.collection))];
 
 export type RailFamily = 'metal'|'pvc'|'composite'|'vinyl'|'wood';
@@ -115,6 +118,9 @@ export const railVisualProducts:readonly RailVisualProduct[]=[
     sourcePage:'',colors:['pressure-treated'],infills:['round-black'],topWidthIn:5.5,topHeightIn:1.5,postWidthIn:4,
     takeoffSystem:'standard-unverified'}),
 ];
+// Preserve archived IDs for existing saved projects and their material scope.
+export const retiredRailIds = new Set(['tt-statement','tt-pinnacle','tt-premier','tt-trademark']);
+export const selectableRailProducts = railVisualProducts.filter(p=>!retiredRailIds.has(p.id));
 export const getRailVisualProduct=(id:unknown):RailVisualProduct=>
   railVisualProducts.find((product)=>product.id===id)??railVisualProducts[0];
 
@@ -169,7 +175,7 @@ export const getCoverVisualProduct=(id:unknown):CoverVisualProduct=>
   coverVisualProducts.find((item)=>item.id===id)??coverVisualProducts[0];
 export const getCoverFinish=(finish:unknown):string=>
   finish==='Bronze'?'#574639':finish==='Sandstone'?'#c7b99e':
-  finish==='Black'?'#202225':'#deddd7';
+  finish==='Black'?'#202225':'#ffffff';
 
 // Appearance swatches are screen approximations; physical sample approval is required.
 export const getCoverRoofFinish=(finish:CoverRoofColor|string|undefined):string=>
@@ -178,5 +184,10 @@ export const getCoverCeilingFinish=(finish:CoverCeilingFinish|string|undefined):
   finish==='Silver'?'#c8ccd1':
   finish==='Bronze'?'#574639':finish==='Sandstone'?'#c7b99e':
   finish==='Black'?'#202225':
-  finish==='Mahogany Wood Grain'?'#78513d':
-  finish==='Hickory Wood Grain'?'#b89970':'#f1f1ef';
+  finish==='Mahogany Wood Grain'?'#592c1a':
+  finish==='Hickory Wood Grain'?'#683704':'#f1f1ef';
+
+/** S&S owner-provided finish photographs, not color-calibrated factory swatches. */
+export const getCoverCeilingPhoto=(finish:unknown):string|undefined=>
+  finish==='Mahogany Wood Grain'?'/assets/renaissance/mahogany-ceiling.webp':
+  finish==='Hickory Wood Grain'?'/assets/renaissance/hickory-ceiling.webp':undefined;

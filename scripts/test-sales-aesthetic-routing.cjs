@@ -147,7 +147,7 @@ assert.ok(manuf.includes('fasciaTexture={stairFasciaMap}'));
 assert.ok(stair.includes('planStairFasciaCoverage')&&stair.includes('makeStairFinishGeometry')&&
  !stair.includes("straightFasciaGeo:geo"),
   'Finish fascia must be generated independently, not cloned from the structural stringer');
-assert.ok(stair.includes('texture={fasciaTexture}')&&stair.includes('map={texture}')&&stair.includes('toneMapped={false}'),
+assert.ok(stair.includes('texture={fasciaTexture}')&&stair.includes('map={texture}')&&stair.includes('FinishPhotoMaterial'),
   'Stair fascia must use the selected independent manufacturer texture');
 assert.ok(cover.includes('planRenaissanceDownspout')&&cover.includes('deckSupportPosts'));
 assert.ok(ext.includes('ExtrudeGeometry(profile')&&ext.includes('layout.elbows.flatMap')&&ext.includes('QuadraticBezierCurve3'),

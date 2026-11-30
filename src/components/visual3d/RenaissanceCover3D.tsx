@@ -1,5 +1,8 @@
+import {studioRoofModules} from '../../lib/studioOverheadLayout';
+import { paintedMetalness } from './Primitives';
 import { wallTreatment,wallUprights,wallOpenView,wallChairRail,SCREEN_CORNER_WIDTH_FT,SCREEN_CORNER_DEPTH_FT } from '../../lib/enclosurePerimeter';
-import { screenDoorWallId,screenRunPieces,screenWallClearanceOffset } from '../../lib/screenWallScope';
+import { privacyWallExtent } from '../../lib/renaissancePrivacyWallGeometry';
+import { screenDoorPercentForRun,screenRunPieces,screenWallClearanceOffset } from '../../lib/screenWallScope';
 import type { DeckModel } from '../../lib/deckModel';
 import type { ConsultationProject } from '../../lib/consultationProject';
 import { getCoverVisualProduct, getCoverFinish } from '../../data/visualCatalog';
@@ -7,9 +10,9 @@ import { planSideConnectedHeader,trussMountLiftFt } from '../../lib/renaissanceT
 import { Beam, Block, SlopedBeam, type P2 } from './Primitives';
 import * as THREE from 'three';
 import { planDolceScreenProfile, roofLineAtX, showDolceStandardIntermediateRail } from '../../lib/renaissanceDetailGeometry';
-import { planInsulatedRoofPanels, planDolceGableInfill } from '../../lib/renaissanceRoofGeometry';
+import { planDolceGableInfill } from '../../lib/renaissanceRoofGeometry';
 import { planWrapAroundGutter } from '../../lib/renaissanceGutterGeometry';
-import { planRenaissanceDownspout } from '../../lib/renaissanceDownspoutRouting';
+import { planRenaissanceDownspout,deckFrontExitZ } from '../../lib/renaissanceDownspoutRouting';
 import { actualPostWidthFt } from '../../lib/visualStructure';
 import { planRenaissanceCoverWalls } from '../../lib/renaissanceCoverWallLayout';
 import { renaissanceVisiblePostTopFt } from '../../lib/renaissancePostClearance';
@@ -75,7 +78,7 @@ function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment=
       <mesh position={[(from[0]+to[0])/2,bottom+1,(from[1]+to[1])/2]}
         rotation={[0,-Math.atan2(dz,dx),0]}>
         <planeGeometry args={[profile.lengthFt,2]}/>
-        <meshStandardMaterial color={finish} metalness={.38} roughness={.34}
+        <meshStandardMaterial color={finish} metalness={paintedMetalness(finish,.38)} roughness={.34}
           side={THREE.DoubleSide}/>
       </mesh>
       {/* Chair rail is the actual top edge of the 24-in solid kick;
@@ -200,7 +203,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
   const powder=getCoverFinish(project.coverColor);
   const screenPowder=getCoverFinish(project.coverScreenColor&&project.coverScreenColor!=='match'
     ?project.coverScreenColor:project.coverColor);
-  const shadowColor=project.coverColor==='White'?'#c1c5c5':project.coverColor==='Sandstone'?'#b4a78c':
+  const shadowColor=project.coverColor==='White'?'#ffffff':project.coverColor==='Sandstone'?'#b4a78c':
     project.coverColor==='Black'?'#202327':'#3c352f';
   const shape=plan.gable?'gable':'studio';
   const attached=plan.attached;
@@ -234,10 +237,8 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
   const roofPanelThicknessFt=inchToFoot(RENAISSANCE_INSULATED_ROOF.defaultThicknessIn);
   // Screens rise into the canopy soffit behind the structural header.
   // For translucent Fresco, leave space below the snap profile.
-  const studioPanels=planInsulatedRoofPanels(
-    width,RENAISSANCE_INSULATED_ROOF.standardPanelWidthIn);
-  const gablePanels=planInsulatedRoofPanels(
-    depth,RENAISSANCE_INSULATED_ROOF.standardPanelWidthIn);
+  const studioPanels=studioRoofModules(project,width);
+  const gablePanels=studioRoofModules(project,depth);
   const gutterRuns=planWrapAroundGutter({
     leftFt:left,rightFt:right,rearFt:roofBackEdge,frontFt:front,
     rearTopFt:shape==='gable'?eaveY:roofRearY,
@@ -245,18 +246,23 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
   });
   const deckSupportPosts=model.postLocations.map(post=>
     [post.x-center[0],post.y-center[1]] as P2);
-  // Prefer the rightmost actual cover post which is also near a real deck
-  // support. Outlet location is at the front gutter, not an arbitrary drop.
-  const compatible=frontPosts.filter(post=>
-    deckSupportPosts.some(under=>Math.hypot(under[0]-post[0],under[1]-post[1])<2.2));
-  const frontPost=(compatible[compatible.length-1]??frontPosts[frontPosts.length-1]) as P2|undefined;
-  const downspout=isSolid&&frontPost?planRenaissanceDownspout({
-    outlet:[frontPost[0],roofFrontY-inchToFoot(1.5),front],
-    coverPosts:frontPosts,deckPosts:deckSupportPosts,
-    coverPostWidthFt:inchToFoot(profile.postOutsideIn),
-    deckPostWidthFt:actualPostWidthFt(model.postSize),
-    deckHeightFt:deckHeight,groundFt:0,exitDirection:[0,1],
-  }):null;
+  const selectedDownspouts=project.coverDownspoutPosts??(frontPosts.length>1?[0,frontPosts.length-1]:[0]);
+  const skirt=project.values.skirtingEnabled===true||project.values.skirtingEnabled==='true';
+
+  const downspouts=isSolid?[...new Set(selectedDownspouts)].flatMap(index=>{
+    const post=frontPosts[index];if(!post)return [];
+    const edge=deckFrontExitZ(model.points.map(p=>[p.x-center[0],p.y-center[1]]),post);
+    if(edge===null)return [];
+    const deckOutsideZFt=edge+model.fasciaThicknessFt;
+    const layout=planRenaissanceDownspout({
+      outlet:[post[0],roofFrontY-inchToFoot(1.5),front],
+      coverPosts:[post],deckPosts:deckSupportPosts,
+      coverPostWidthFt:inchToFoot(profile.postOutsideIn),deckPostWidthFt:actualPostWidthFt(model.postSize),
+      deckHeightFt:deckHeight,groundFt:0,exitDirection:[0,1],deckOutsideZFt,
+      deckRimDepthFt:Math.max(model.fasciaFaceFt,Number(model.joistSize.slice(2))/12),
+      ...(skirt?{skirtingFaceZFt:deckOutsideZFt+.125}:{})
+    });return layout?[layout]:[];
+  }):[];
   // One wall layout is shared by screen and privacy renderers so the two
   // incompatible assemblies can NEVER occupy the same selected side.
   const coverWallRuns=wallAnchors.wallRuns;
@@ -296,7 +302,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
           position={[x,deckHeight+.27,z]} rotation={[0,Math.PI/4,0]}
           castShadow receiveShadow>
           <cylinderGeometry args={[baseOutside*.43,baseOutside*.68,.17,4]}/>
-          <meshStandardMaterial color={powder} metalness={.38} roughness={.34}/>
+          <meshStandardMaterial color={powder} metalness={paintedMetalness(powder,.38)} roughness={.34}/>
         </mesh>
         <Block name="renaissance-upper-base-boot-collar"
           position={[x,deckHeight+.375,z]}
@@ -389,7 +395,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     {isSolid&&<group name="renaissance-left-front-right-wrapped-architectural-gutter">
       {gutterRuns.map(run=><RenaissanceGutter key={'gutter-'+run.id}
         run={run} color={powder}/>)}
-      {downspout&&<RenaissanceDownspout layout={downspout} color={powder}/>}
+      {downspouts.map((layout,index)=><RenaissanceDownspout key={index} layout={layout} color={powder}/>)}
       {attached&&shape==='studio'&&isSolid&&<RenaissanceReceivingChannel
         fromX={left} toX={right} z={roofBackEdge}
         y={roofRearY} color={powder}/>}
@@ -529,7 +535,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
           position={[xMid,roofY+.03,back+depth*(i+.5)/louverCount]}
           rotation={[(project.coverLouverAngle??12)*Math.PI/180,0,0]}>
           <boxGeometry args={[width-.5,.085,Math.min(.62,depth/louverCount-.025)]}/>
-          <meshStandardMaterial color={powder} metalness={.43} roughness={.3}/>
+          <meshStandardMaterial color={powder} metalness={paintedMetalness(powder,.43)} roughness={.3}/>
         </mesh>)}
     </>}
     {wallAnchors.screenRuns.length>0&&<group name="Dolce-integrated-screen-room-with-actual-access">
@@ -540,9 +546,9 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         treatment={wallTreatment(project,wall.id)}
         chairRail={wallChairRail(project,wall.id)} uprights={wallUprights(project,wall.id)}
         door={{
-          enabled:project.coverDoorEnabled!==false,
-          wall:screenDoorWallId(project,wallAnchors.screenRuns)??'front',
-          positionPercent:project.coverDoorPositionPercent??50,
+          enabled:screenDoorPercentForRun(project,wall,wallAnchors.screenRuns)!==null,
+          wall:wall.id,
+          positionPercent:screenDoorPercentForRun(project,wall,wallAnchors.screenRuns)??50,
           model:project.coverDoorModel??'A-100',
           pet:project.coverDoorPet??'none',
           finish:project.coverDoorFinish&&project.coverDoorFinish!=='match'
@@ -567,10 +573,11 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
       <Block position={[0,0,0]} size={[SCREEN_CORNER_WIDTH_FT,c.topY-c.bottomY,SCREEN_CORNER_DEPTH_FT]} color={c.kind==='screen'?screenPowder:powder} metalness={.35}/>
     </group>)}
     {/* Privacy wall physically REPLACES screen mesh on the same edge. */}
-    {coverWallRuns.filter(wall=>privacyGap(wall.id)>0).map(wall=>
-      <RenaissancePrivacyWall3D key={'privacy-wall-'+wall.id}
-        {...wall} gapIn={privacyGap(wall.id)}
-        bottom={deckHeight} color={powder}/>)}
+    {coverWallRuns.filter(wall=>privacyGap(wall.id)>0).map(wall=>{
+      const extent=privacyWallExtent(wall,deckHeight,project.coverPrivacyWallExtents?.[wall.id]);
+      return extent&&<RenaissancePrivacyWall3D key={'privacy-wall-'+wall.id}
+        id={wall.id} {...extent} gapIn={privacyGap(wall.id)} color={powder}/>;
+    })}
     {isSolid&&plan.gable&&!wallAnchors.irregular&&wallAnchors.screenRuns.some(w=>w.id==='front')&&
       <DolceGableInfill leftX={frameLeft} rightX={frameRight} z={frameFront}
         beamTopY={eaveY} roofWidthFt={width} ridgeRiseFt={gableRise}

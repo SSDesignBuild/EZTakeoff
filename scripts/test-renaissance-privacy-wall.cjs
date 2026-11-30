@@ -72,6 +72,7 @@ const rendererAst=ast('src/components/visual3d/RenaissancePrivacyWall3D.tsx');
 const rendererFn=rendererAst.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='RenaissancePrivacyWall3D');
 assert.ok(rendererFn?.parameters[0]?.type,'Missing privacy-wall props');
 const contract=[
+ declaredType('src/lib/pcaScreenDoorGeometry.ts','BaseScreenDoorWall'),
  declaredType('src/lib/pcaScreenDoorGeometry.ts','ScreenDoorWall'),
  declaredType('src/lib/renaissancePrivacyWallGeometry.ts','PrivacyWallClearGapIn'),
  declaredType('src/components/visual3d/Primitives.tsx','P2'),

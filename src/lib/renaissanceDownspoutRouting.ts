@@ -14,7 +14,7 @@ export interface DownspoutElbow {
   type:'A'|'B';atIndex:number;location:'gutter'|'post'|'deck'|'kickout';
 }
 export interface DownspoutStrap {
-  at:RoutePoint;post:PostXZ;kind:'cover'|'deck';
+  at:RoutePoint;post:PostXZ;kind:'cover'|'deck'|'skirting';
 }
 export interface DownspoutLayout {
   points:RoutePoint[];
@@ -33,6 +33,7 @@ export function planRenaissanceDownspout(input:{
   coverPosts:PostXZ[];deckPosts:PostXZ[];
   coverPostWidthFt:number;deckPostWidthFt:number;
   deckHeightFt:number;groundFt?:number;exitDirection?:PostXZ;
+  deckOutsideZFt?:number;deckRimDepthFt?:number;skirtingFaceZFt?:number;
 }):DownspoutLayout|null{
   const {outlet,coverPosts,deckPosts,deckHeightFt}=input;
   const ground=input.groundFt??0;
@@ -46,8 +47,9 @@ export function planRenaissanceDownspout(input:{
   const coverPost=validCover.reduce((best,p)=>distance(p,outletXZ)<distance(best,outletXZ)?p:best);
   const elevated=deckHeightFt-ground>1.5;
   const validDeck=deckPosts.filter(finite);
-  if(elevated&&!validDeck.length)return null;
-  const deckPost=elevated?validDeck.reduce((best,p)=>
+  const skirt=typeof input.skirtingFaceZFt==='number'&&Number.isFinite(input.skirtingFaceZFt);
+  if(elevated&&!validDeck.length&&!skirt)return null;
+  const deckPost=elevated&&validDeck.length&&!skirt?validDeck.reduce((best,p)=>
     distance(p,coverPost)<distance(best,coverPost)?p:best):null;
   // A long free-spanning jog is not a viable post-mounted route.
   if(deckPost&&distance(deckPost,coverPost)>2.5)return null;
@@ -69,7 +71,10 @@ export function planRenaissanceDownspout(input:{
   // B elbow completes the offset; downstream straight is ON the post face.
   const b=push([coverPostPipe[0],upperPostY,coverPostPipe[1]]);
   elbows.push({type:'B',atIndex:b,location:'post'});
-  const coverBottomY=elevated?deckHeightFt-.38:ground+.53;
+  const exterior=typeof input.deckOutsideZFt==='number'&&Number.isFinite(input.deckOutsideZFt);
+  const rimDepth=Math.max(.75,input.deckRimDepthFt??1);
+  const bypass=exterior&&coverPostPipe[1]<Math.max(input.deckOutsideZFt!,input.skirtingFaceZFt??-Infinity)+.19;
+  const coverBottomY=bypass?deckHeightFt+.55:elevated?deckHeightFt-.38:ground+.53;
   push([coverPostPipe[0],coverBottomY,coverPostPipe[1]]);
   straps.push({at:[coverPostPipe[0],Math.max(deckHeightFt+.4,(upperPostY+deckHeightFt)/2),
     coverPostPipe[1]],post:coverPost,kind:'cover'});
@@ -77,7 +82,26 @@ export function planRenaissanceDownspout(input:{
   if(upperPostY-deckHeightFt>4)straps.push({at:[coverPostPipe[0],
     deckHeightFt+.7,coverPostPipe[1]],post:coverPost,kind:'cover'});
   let exit=coverPostPipe;
-  if(elevated){
+  if(bypass){
+    // Both deck-crossing endpoints are outside the physical rim. The two
+    // bends before crossing keep the pipe above the finished decking.
+    const outsideZ=Math.max(input.deckOutsideZFt!,input.skirtingFaceZFt??-Infinity)+.20;
+    const a=points.length-1;elbows.push({type:'A',atIndex:a,location:'deck'});
+    const b=push([coverPostPipe[0],deckHeightFt+.23,outsideZ]);elbows.push({type:'B',atIndex:b,location:'deck'});
+    exit=[coverPostPipe[0],outsideZ];
+    if(elevated&&!skirt&&lowerPostPipe&&deckHeightFt-ground>rimDepth+1.2){
+      const c=push([exit[0],deckHeightFt-rimDepth-.30,exit[1]]);elbows.push({type:'A',atIndex:c,location:'deck'});
+      const d=push([lowerPostPipe[0],deckHeightFt-rimDepth-.55,lowerPostPipe[1]]);elbows.push({type:'B',atIndex:d,location:'deck'});
+      exit=lowerPostPipe;straps.push({at:[exit[0],ground+Math.max(.65,(deckHeightFt-rimDepth-ground)*.5),exit[1]],post:deckPost!,kind:'deck'});
+    }else if(skirt&&deckHeightFt-ground>1.5){
+      straps.push({at:[exit[0],ground+Math.max(.75,(deckHeightFt-ground)*.45),exit[1]],post:[exit[0],input.skirtingFaceZFt!],kind:'skirting'});
+    }
+    push([exit[0],ground+.53,exit[1]]);
+  }else if(elevated&&skirt){
+    // The selected post face is already outside the skirt.
+    push([exit[0],ground+.53,exit[1]]);
+    straps.push({at:[exit[0],ground+Math.max(.75,(deckHeightFt-ground)*.45),exit[1]],post:[exit[0],input.skirtingFaceZFt!],kind:'skirting'});
+  }else if(elevated){
     const next=lowerPostPipe!;
     // Under-deck transition is hidden below the rim, supported by post
     // brackets at both ends; never drop vertically in empty space.
@@ -105,4 +129,18 @@ export function planRenaissanceDownspout(input:{
   push([exit[0]+dir[0]*.8,ground+.14,exit[1]+dir[1]*.8]);
   if(points.some(p=>!finite(p)))return null;
   return {points,elbows,straps,coverPost,deckPost,coverPostPipe,lowerPostPipe,elevated};
+}
+
+/** Nearest positive-Z deck boundary at the selected post station. */
+export function deckFrontExitZ(points:readonly PostXZ[],post:PostXZ):number|null{
+ const hits:number[]=[];
+ for(let i=0;i<points.length;i++){
+  const a=points[i],b=points[(i+1)%points.length];
+  if(Math.abs(a[0]-b[0])<1e-8)continue;
+  const t=(post[0]-a[0])/(b[0]-a[0]);
+  if(t<0||t>1)continue;
+  const z=a[1]+(b[1]-a[1])*t;
+  if(z>=post[1]-1e-6)hits.push(z);
+ }
+ return hits.length?Math.min(...hits):null;
 }

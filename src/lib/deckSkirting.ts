@@ -1,3 +1,4 @@
+import { skirtGateProductSpec } from './skirtingGateHardware';
 import type { DeckEdgeSegment, MaterialItem } from './types';
 import { planSkirtingGateFace } from './skirtingGateFace';
 import { supportedFinishCoursePieces,MAX_FINISH_CUT_FT } from './finishStockGeometry';
@@ -299,17 +300,10 @@ export function buildDeckSkirting(
           issues.push(...segmentPlan.issues.map(issue=>'Side '+(edgeIndex+1)+' course '+(row+1)+': '+issue));
           segmentPlan.pieces.forEach((piece,part)=>{
             const a=piece.start,b=piece.end;
-            // The previous cutoff discarded a partially filled course and
-            // exposed a horizontal hole above a short access gate.
-            // Rip that one CONTINUOUS board course for the whole wall.
-            const headerHeights=clippedOpenings.filter(o=>o.kind==='hinged-gate')
-              .map(o=>{
-                const maxLeaf=Math.max(.3,Math.min(at(o.offset),at(o.offset+o.width))-.18);
-                return Math.max(0,maxLeaf-Math.max(.3,Math.min(maxLeaf,o.heightFt??maxLeaf)));
-              }).filter(header=>y<header-.001&&header<y+faceIn/12-.001);
-            const rip=headerHeights.length?Math.min(...headerHeights)-y:faceIn/12;
-            const depth=p3(Math.min(faceIn/12,Math.max(0,Math.min(at(a),at(b))-y),
-              rip));
+            // Preserve the full face on both sides of a short gate. A course
+            // intersecting the gate head receives a local notch in its physical
+            // profile, not a full-length rip that leaves a stripe across the wall.
+            const depth=p3(Math.min(faceIn/12,Math.max(0,Math.max(at(a),at(b))-y)));
             if(depth<=0.001)return;
             courses.push({row,start:a,end:b,depthFt:depth});
             addCut('finish',b-a,
@@ -392,13 +386,13 @@ export function buildDeckSkirting(
   }).length,0);
     materials.push({name:'Skirting access gate exterior hinges',category,
       quantity:accessGates.length*2+tallGates,unit:'ea',
-      stockRecommendation:'Exterior self-closing hinges, field-rated for gate size',
-      notes:'Two hinges per skirting gate, three above 4 ft; verify frame attachment and corrosion protection.'});
+      stockRecommendation:skirtGateProductSpec('hinge'),
+      notes:`Two per gate, three above 4 ft; ${Math.ceil((accessGates.length*2+tallGates)/5)} retail 5-pack(s) for this count. Not a self-closing hinge; verify capacity and suitability. Access gates only.`});
     materials.push({name:'Skirting access gate latch',category,
-      quantity:accessGates.length,unit:'ea',stockRecommendation:'Exterior latch or slide bolt',
+      quantity:accessGates.length,unit:'ea',stockRecommendation:skirtGateProductSpec('slide'),
       notes:'One latch per skirting access gate, sized for available panel height.'});
     if(tallGates)materials.push({name:'Skirting access gate cane bolt',category,
-      quantity:tallGates,unit:'ea',stockRecommendation:'Exterior cane bolt for gate over 4 ft',
+      quantity:tallGates,unit:'ea',stockRecommendation:skirtGateProductSpec('cane'),
       notes:'One cane bolt per tall skirting gate. Confirm actual securing surface.'});
   }
   const physicalFasteners=skirtFastenerSummary(sides,orientation);

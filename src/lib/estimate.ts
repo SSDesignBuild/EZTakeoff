@@ -558,7 +558,7 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
   const stairRiserUsesFascia = stairRiserChoice === 'fascia' || (stairRiserChoice === 'auto' && !isPressureTreatedDecking);
   const stairRiserMaterial = stairRiserUsesFascia ? fasciaMaterial
     : (stairRiserChoice === 'auto' || stairRiserChoice === 'match' ? deckingMaterial : stairRiserChoice);
-  const gatePlan = planDeckGateHardware(inputs.deckGateEntries);
+  const gatePlan = planDeckGateHardware(inputs.deckGateEntries,inputs,deck);
   const sumGroupLf = (groups: { length?: number; cutLength?: number; count: number }[]) => groups.reduce((sum, group) => sum + Math.max(0, Number(group.length ?? group.cutLength ?? 0)) * Math.max(0, Number(group.count || 0)), 0);
   const useSubfloorDecking = String(inputs.deckingSurface ?? 'deck-boards') === 'subfloor';
   const subfloorSheetCount = (area: number) => Math.max(0, Math.ceil((area / 32) * 1.05));

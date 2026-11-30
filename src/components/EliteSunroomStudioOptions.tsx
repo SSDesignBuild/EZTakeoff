@@ -7,7 +7,7 @@ import type { CoverWallSide } from '../lib/renaissanceCoverWallLayout';
 import type { EliteSunroomSettings } from '../lib/eliteSunroomStudio';
 import { planRenaissanceCoverWalls } from '../lib/renaissanceCoverWallLayout';
 import { currentEliteSunroomSettings,eliteWallSections,eliteWallDimensionWarnings,
-  eliteSunroomTakeoff } from '../lib/eliteSunroomStudio';
+  eliteSunroomTakeoff,fitEliteTransom,copyEliteSectionStyle } from '../lib/eliteSunroomStudio';
 import { SERVICES } from '../data/services';
 
 const sunroomService=SERVICES.find(service=>service.slug==='sunrooms');
@@ -37,6 +37,17 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
   const next=updater({sunroomSections:JSON.stringify(configured)});
   onChange({eliteSunroom:{...settings,walls:{...settings.walls,
     [side]:String(next.sunroomSections??'[]')}}});
+ };
+ const copyRoomStyle=()=>{
+  if(configured.length!==1)return;
+  const source=configured[0],copy={...settings.walls};
+  for(const target of walls){
+   if(target.id===side)continue;
+   const sections=eliteWallSections(project,target);
+   if(sections.length!==1)continue; // preserve legacy multi-section configurations
+   copy[target.id]=JSON.stringify([copyEliteSectionStyle(source,sections[0],target)]);
+  }
+  onChange({eliteSunroom:{...settings,walls:copy}});
  };
  const resetWall=()=>{
   if(!wall)return;
@@ -103,7 +114,15 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
          A privacy wall is also selected here. It replaces the glass assembly
          for this side; remove the privacy wall to include Elite glazing.
        </p>}
-     <SunroomSectionEditor values={{sunroomSections:JSON.stringify(configured)}}
+     <button type="button" className="secondary-btn" disabled={configured.length!==1}
+       onClick={copyRoomStyle}>Apply this wall style to all sunroom walls</button>
+     <p className="consultation-visual-note">Copy window, kick, transom and framing settings; preserve measured dimensions and entry placement. Transom ends automatically follow this wall's measured roof slope. Older multi-section walls must be rebuilt before copying.</p>
+     <SunroomSectionEditor transformSectionPatch={(section,patch)=>{
+       const next={...section,...patch};
+       if(patch.leftTransomHeight!==undefined)return fitEliteTransom(wall,next,'left',patch.leftTransomHeight);
+       if(patch.rightTransomHeight!==undefined)return fitEliteTransom(wall,next,'right',patch.rightTransomHeight);
+       return next;
+     }} values={{sunroomSections:JSON.stringify(configured)}}
        onValuesChange={editWall} onePhysicalOpening
        transomEndLabels={side==='left'||side==='right'
          ?['Rear end','Front end']:['Left end','Right end']}/>

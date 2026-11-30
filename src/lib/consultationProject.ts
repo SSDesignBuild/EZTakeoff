@@ -42,6 +42,10 @@ export interface ConsultationProject {
   coverScreenRailTreatment?: 'integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
   /** 2026 Renaissance privacy wall tube clear gap; 0 disables the chosen side. */
   coverPrivacyWallGaps?: Partial<Record<ScreenDoorWall,0|2|4|6>>;
+  /** Concept privacy panel extent relative to its measured opening. */
+  coverPrivacyWallExtents?: Partial<Record<ScreenDoorWall,{startPct?:number;endPct?:number;bottomFt?:number;topFt?:number}>>;
+  /** Indices of selected actual front cover columns; absent defaults to both ends. */
+  coverDownspoutPosts?:number[];
   coverDoorEnabled?:boolean;
   coverDoorSide?:ScreenDoorWall;
   coverDoorPositionPercent?:number;
@@ -51,6 +55,8 @@ export interface ConsultationProject {
   coverDoorSwing?:'in'|'out';
   coverDoorPet?:PcaPetDoor;
   coverDoorKickPlateIn?:number;
+  /** Project-specific span values, entered from an approved schedule; never a bundled span table. */
+  coverSpanLimits?:{family:CoverFamily;variant:NonNullable<ConsultationProject['coverFraming']>;projectionFt:number;configurationKey:string;maxBeamBayFt:number;maxProjectionFt:number;reference:string};
   coverPostCount?: number;
   coverWidthFt?: number;
   coverProjectionFt?: number;

@@ -39,6 +39,15 @@ for(const name of ['Vintage','Landmark','Legacy','Reserve','Terrain','Terrain+',
   assert.ok(manifest.some((item)=>item.collection===name),'Missing official collection '+name);
 assert.ok(getDeckVisualProduct('TimberTech Vintage - Coastline')?.sourceUrl.includes('timbertech.com'));
 assert.equal(getDeckVisualProduct('Unknown fake product'),null);
+const trex=load('src/data/trexVisualCatalog.json');
+const currentTrex=trex.filter(p=>!p.legacy);
+assert.equal(currentTrex.length,10);
+assert.deepEqual(currentTrex.filter(p=>p.collection==='Trex Enhance Basics').map(p=>p.color).sort(),['Clam Shell','Pebble Beach','Saddle','Tide Pool']);
+assert.deepEqual(currentTrex.filter(p=>p.collection==='Trex Enhance Naturals').map(p=>p.color).sort(),['Cinnamon Cove','Foggy Wharf','Golden Hour','Honey Grove','Rocky Harbor','Toasted Sand']);
+for(const p of currentTrex){assert.ok(p.swatch.startsWith('https://images.trex.com/is/image/trexcompany/'));assert.equal(p.isVerifiedVisual,false);}
+const pickerSource=fs.readFileSync(path.resolve(__dirname,'../src/components/ConsultationVisualPickers.tsx'),'utf8');
+assert.ok(pickerSource.includes('item.swatch&&!broken.has(item.id)')&&pickerSource.includes('Linked manufacturer swatch · approximate 3D')&&pickerSource.includes('onError={()=>setBroken'));
+
 const rails=new Set(railVisualProducts.map((item)=>item.id));
 assert.equal(rails.size,railVisualProducts.length);
 for(const id of ['tt-ire-classic','tt-ire-modern','tt-ire-drink','tt-statement','tt-pinnacle',
@@ -91,7 +100,7 @@ const source=fs.readFileSync(path.resolve(__dirname,'../src/components/Consultat
 assert.ok(source.includes('ManufacturerDeck3D')&&!source.includes('CoverConcept'));
 const deckSource=fs.readFileSync(path.resolve(__dirname,'../src/components/visual3d/ManufacturerDeck3D.tsx'),'utf8');
 assert.ok(deckSource.includes('InstancedMesh')&&deckSource.includes('new Image()')&&deckSource.includes('surfaceStrips'));
-assert.ok(deckSource.includes('setTimeout(fail,8500)')&&deckSource.includes("removeAttribute('src')"),'3D textures must abort stalled image delivery');
+assert.ok(deckSource.includes('setTimeout(()=>finish(new Error(\'Texture timeout\')),8500)')&&deckSource.includes("removeAttribute('src')"),'3D textures must abort stalled image delivery');
 const roofSource=fs.readFileSync(path.resolve(__dirname,'../src/components/visual3d/RenaissanceCover3D.tsx'),'utf8');
 for(const part of ['full-trusses','solid-truss-ends','translucent','lattice','louvered']){
   assert.ok(roofSource.includes(part),'Missing real family geometry '+part);
