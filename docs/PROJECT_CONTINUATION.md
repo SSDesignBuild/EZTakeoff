@@ -1,33 +1,30 @@
 # EZTakeoff — living source of truth
 
-Updated: 2026-11-30 01:52 UTC (November 29, 2026 Central). Read with [AGENTS.md](../AGENTS.md). This is the canonical mutable handoff; historical snapshots in release ZIPs or main are not current status. This branch is documentation only.
+Updated: 2026-11-30 UTC (November 29 Central). Read with [AGENTS.md](../AGENTS.md). This is the canonical mutable handoff; continuity is documentation only, not an app development base.
 
 ## Verified production baseline
 
 - Repository: https://github.com/SSDesignBuild/EZTakeoff
 - Production: https://eztakeoff.netlify.app
 - Netlify site: afb809fb-cc3e-4b69-ae1a-1e8d5fd8c764
-- R4 main and published commit: 509d1f9a0dea0972279a9ccfe245be72c9f2f9c8
-- PR #42 merged; candidate head 97a0580a3d9ed90cda95186ce637479eeab49d14.
-- Published Git-built Ready production: 6b0cd200db6f571faa0aa046, November 29 at 7:34:55 PM Central.
-- GitHub main and Netlify current deploy/detail independently checked in this session; matching commit. Recheck at start of next session.
+- R4 main/published commit: 509d1f9a0dea0972279a9ccfe245be72c9f2f9c8; PR #42; tree e32ad842f23342598ad785e151b5c0d8251c4325.
+- Ready Git-built production deploy: 6b0cd200db6f571faa0aa046, November 29 at 7:34:55 PM Central. Main/deployment independently verified this session; unchanged by R5 work.
+- Released R4 ZIP: EZTakeoff_2026-11-26_R4_Source_and_Build.zip, SHA256 e6d8b632cb9f4fdbc6e1d191de544dc324092e6cf6bb9d36b52e9b3897091637. This session checked all 396 payload files and 252 source blobs against GitHub tree. Do not reuse its release helper for R5.
 
-## Portable recovery
+## Active R5 work — INCOMPLETE, NOT DEPLOYABLE
 
-R4 archive: EZTakeoff_2026-11-26_R4_Source_and_Build.zip, SHA-256 e6d8b632cb9f4fdbc6e1d191de544dc324092e6cf6bb9d36b52e9b3897091637. Owner Downloads or ChatGPT Library by exact filename; verification report EZTakeoff_R4_Verification.md and sample EZTakeoff_R4_Crew_Planbook_Example.pdf. Archive was prepared against R3 main aa611bae18207c92fbdd150f32d9afe45a9d2ed8; now released. Do not rerun old release helper for new changes. Prefer clone of current verified main for fresh work. No private artifact access identifiers in this public file.
+Owner video Nov 29, 8:15:11 PM, 5:27 long, narration transcribed and screen frames reviewed. Recover **EZTakeoff_R5_Incomplete_Source_Checkpoint_2026-11-29.zip** from ChatGPT Library by exact filename or owner download. SHA256 f63b626e0d371f58b9638c7ddb88d4bdc1b281018a794ab50a64338196fa9147; all 257 payload files independently hash-checked; full modified source, no build or release helper. Read START_HERE.md, CHECKPOINT.json, and source/docs/R5_VIDEO_REVIEW_20261129.md (timestamped requirements, integration points, verification). Preserve this actual source before further edits.
 
-## Current product state
+Implemented in partial source: shared stair fascia lower profile now follows true grade-clipped stringer diagonal including interior toe station; normalized perimeter fascia texture UVs plus approximate fallback colors from real bundled swatches; stair selected fascia fallback; responsive Studio portrait grid stacking; direct screen/sunroom wall editor access. Two focused regression suites passed, including 1000-point fascia coverage test; four changed TS/TSX files transpile. Browser/visual accuracy not yet verified.
 
-R4 adds seven default crew views (overview, decking, framing, elevation, footing specifications, stairs, railing), optional detailed registers, per-sheet and whole-set PDF/DXF exports, actual cut lengths and hardware keys. Staggered band plies, flat picture-frame/breaker nailers with lowered carriers, triangular rips and actual beam-ply contacts are shared physical geometry. Takeoff search/filter, calculated vs ordered quantities, row reset and feedback preserve saved overrides and full-order exports.
+Remaining:
+- Irregular deck: screen/sunroom walls follow actual turns with one counted upright per corner, independent per-section kick/chair/picture railing treatment, partial coverage, doors/Elite transoms and guards on uncovered edges. Unify 3D, BOM and CAD; existing four-side rectangle/global rail suppression is inadequate.
+- Full-depth one-sided support post notch, actual 3-inch double beam width and dressed beam depth; reconcile post/beam/footing centers, bearing, cuts, CAD, and hardware. Do not extend old shallow two-cheek saddle.
+- Owner requested replace carriage bolts with VersaLOK screws (5-inch structural posts, 6-inch railing posts). Manufacturer lists VersaLOK 6/8/10-inch, not 5-inch; verify product identity and approved connection detail before replacing hardware. No invented SKU/spacing or structural approval.
+- Verify partial fascia, mobile portrait/landscape interactions and wall buttons in real browser.
 
-R3 retains physical installer CAD, exact member cuts, product-specific board widths/thickness, enclosure-aware railing, door/receiver and roof clearance corrections, structured cuts and stock assignments. R2 retains reference-guided S-curves, no arbitrary sunroom closure board, concrete defaults, quick-action navigation, user-authorized railing images, symmetric lighting, all enabled lenses glowing, fan lights and stair-post clearance. Preserve existing functionality, not only latest changes.
+## Verification / next action
 
-Relevant files: src/lib/constructionFraming.ts, constructionAssembly.ts, deckFinishSupport.ts, constructionCadInstaller.ts, constructionCadScene.ts, constructionCadExport.ts, constructionProjectCad.ts; src/components/ConstructionCadPanel.tsx, MaterialTable.tsx, visual3d/DeckStructure3D.tsx; inspect current source for exact entry points. Detailed references: docs/CREW_PLANS_R4.md, docs/CAD_ENGINEERING_R3.md, docs/DEVELOPMENT_WORKFLOW.md.
+Current environment lacks npm dependencies/network: offline install failed ENOTCACHED zustand-5.1.0.tgz; full regression attempt timed out. No full typecheck, build or browser run. Continue in capable Work/Codex environment, recover checkpoint, independently verify baseline, finish all requested work, run full tests and production build with actual dependencies, validate CAD and visual cases, then create one complete checksummed source/build ZIP and owner PowerShell block. Include AGENTS.md on main through normal tested release; never merge continuity wholesale.
 
-## Evidence and limits
-
-Prior R4 candidate verification reported 54 application suites, production build, 41 offline release-helper tests, 8 drawing cases/56 pages, 314 native dimensions, zero DXF audit errors/fixes or text overflow, 1851 solids and 9152 contact anchors across six fixtures, 396 checksummed payload files. See archived report for scope. These are prior-release results, not a new test run. Live browser/WebGL E2E was unavailable during candidate preparation. Current session verified deployment metadata, not app interactions or byte-level package parity. Post/beam details and unverified connector patterns remain field-verify; structural approval is separate. No application STEP export/browser CAD kernel yet.
-
-## Active work and next action
-
-Current task: establish persistent cross-chat/Codex/Work continuity. No application edits or deployment requested. AGENTS.md created on continuity; this checkpoint replaces the stale status on that branch. No known unpublished application candidate from this conversation. Next session: read both canonical documents from continuity, verify main/deploy, retrieve any newer saved candidate before edits, then implement the owner's next request. Include AGENTS.md and a canonical checkpoint pointer/snapshot on main in the next normal tested code release; do not merge the continuity branch wholesale. Save progress to this branch at milestones and handoff; keep this record below 700 words. Use established source/build ZIP + one PowerShell release workflow.
+Preserve R4 seven compact crew sheets and optional detailed registers, correct staggered rims and flat picture-frame/breaker nailers/carriers, cut/stock optimization and order overrides; R3 physical CAD and enclosure fixes; R2 decorative S-curve approximation, deck/stair/concrete and lighting improvements. Prior R4 candidate passed 54 app suites, 41 offline helper tests and independent CAD/geometry audits; those are not evidence for R5. See archived verification and source docs. Field-verify unresolved structural connections; no app STEP exporter/browser CAD kernel yet. Update this checkpoint at milestones and after verified publication.
