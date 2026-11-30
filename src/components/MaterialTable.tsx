@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { exportCanvasAsPng, exportCanvasesAsPdf, svgElementToExportCanvases, svgElementToCanvas } from '../lib/export';
 import { MaterialItem } from '../lib/types';
@@ -9,6 +9,9 @@ import { materialDrawingLabel, mergeMaterialCutPlans } from '../lib/materialCutP
 import type { ConsultationProject } from '../lib/consultationProject';
 import { buildProjectConstructionDrawingSet as buildConstructionDrawingSet } from '../lib/constructionProjectCad';
 import { constructionVectorPdf } from '../lib/constructionCadExport';
+import { materialOrderRowKey, materialOrderChanges, matchesMaterialReview, resetMaterialRowOverrides,
+  captureMaterialOrder, restoreMaterialOrder, type MaterialOrderSnapshot } from '../lib/materialOrderReview';
+import './OrderReview.css';
 
 interface MaterialTableProps {
   items: MaterialItem[];
@@ -20,7 +23,11 @@ interface MaterialTableProps {
 }
 
 interface CustomMaterialItem extends MaterialItem { id: string; }
-interface DisplayMaterialItem extends MaterialItem { rowKey: string; source: 'estimate' | 'custom'; }
+interface DisplayMaterialItem extends MaterialItem {
+  rowKey: string; source: 'estimate' | 'custom';
+  calculatedQuantity?: number; calculatedUnit?: string; adjustmentFields?: string[];
+  includesCustom?: boolean; categories?: string[];
+}
 interface RemovedMaterialRecord extends DisplayMaterialItem {
   reason: 'unspecified' | 'on-hand' | 'supplier-unavailable' | 'not-needed' | 'other';
   memo: string;
@@ -140,6 +147,17 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
   const [editingDraft, setEditingDraft] = useState({ name: '', quantity: '', unit: '', stockRecommendation: '', color: '', notes: '' });
   const [stockView, setStockView] = useState(false);
   const [exportMessage, setExportMessage] = useState('');
+  const [exportBusy, setExportBusy] = useState(false);
+  const [query, setQuery] = useState(''), [categoryFilter, setCategoryFilter] = useState('');
+  const [rowFilter, setRowFilter] = useState<'all' | 'adjusted' | 'custom'>('all');
+  const [actionMessage, setActionMessage] = useState(''), [editError, setEditError] = useState('');
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [resetSnapshot, setResetSnapshot] = useState<MaterialOrderSnapshot | null>(null);
+  const [customError, setCustomError] = useState('');
+  const searchRef = useRef<HTMLInputElement | null>(null), editNameRef = useRef<HTMLInputElement | null>(null);
+  const editQuantityRef = useRef<HTMLInputElement | null>(null);
+  const customNameRef = useRef<HTMLInputElement | null>(null), customQuantityRef = useRef<HTMLInputElement | null>(null);
+  const editButtons = useRef(new Map<string, HTMLButtonElement>()), pendingFocus = useRef<string | null>(null);
 
   const customItems = useMemo(() => parseJsonArray<CustomMaterialItem>(values.customMaterialItems, []), [values.customMaterialItems]);
   const deletedKeys = useMemo(() => new Set(parseJsonArray<string>(values.deletedMaterialKeys, [])), [values.deletedMaterialKeys]);
@@ -150,8 +168,7 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
     // the current estimate; keep the key even if the estimate has changed.
     deletedKeys.forEach((rowKey)=>{
       if(records.has(rowKey))return;
-      const original=items.find((item)=>'estimate:'+item.category+'::'+item.name+'::'+
-        (item.stockRecommendation??'')+'::'+item.unit+'::'+(item.color??'')+'::'+(item.layoutLabel??'')===rowKey);
+      const original=items.find((item)=>materialOrderRowKey(item)===rowKey);
       records.set(rowKey,{
         rowKey,source:'estimate',name:original?.name??rowKey.split('::')[1]??'Previously excluded line',
         category:original?.category??'Previously excluded',quantity:original?.quantity??0,unit:original?.unit??'ea',
@@ -195,10 +212,11 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
   }, [values.materialQuantityOverrides]);
 
   const displayItems = useMemo<DisplayMaterialItem[]>(() => {
-    const estimateItems = items.map((item) => ({ ...item, rowKey: `estimate:${item.category}::${item.name}::${item.stockRecommendation ?? ''}::${item.unit}::${item.color ?? ''}::${item.layoutLabel ?? ''}`, source: 'estimate' as const }));
+    const estimateItems = items.map((item) => ({ ...item, rowKey: materialOrderRowKey(item), source: 'estimate' as const }));
     const appendedCustom = customItems.map((item) => ({ ...item, rowKey: `custom:${item.id}`, source: 'custom' as const }));
     return [...estimateItems, ...appendedCustom]
-      .map((item) => ({
+      .map((item) => {
+        const ordered = {
         ...item,
         name: nameOverrides[item.rowKey] ?? item.name,
         quantity: quantityOverrides[item.rowKey] ?? item.quantity,
@@ -206,9 +224,22 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
         stockRecommendation: stockOverrides[item.rowKey] ?? item.stockRecommendation,
         color: colorOverrides[item.rowKey] ?? item.color,
         notes: noteOverrides[item.rowKey] ?? item.notes,
-      }))
+        };
+        return { ...ordered, calculatedQuantity: item.source === 'estimate' ? item.quantity : undefined,
+          calculatedUnit: item.unit, adjustmentFields: materialOrderChanges(item, ordered),
+          includesCustom: item.source === 'custom', categories: [item.category] };
+      })
       .filter((item) => !deletedKeys.has(item.rowKey));
   }, [items, customItems, deletedKeys, nameOverrides, quantityOverrides, unitOverrides, stockOverrides, colorOverrides, noteOverrides]);
+
+  useEffect(() => {
+    if (editingKey) { editNameRef.current?.focus(); return; }
+    if (pendingFocus.current) {
+      const button = editButtons.current.get(pendingFocus.current);
+      (button && !button.closest('details:not([open])') ? button : searchRef.current)?.focus();
+      pendingFocus.current = null;
+    }
+  }, [editingKey, displayItems]);
 
   // Keep every purchasing specification intact. Size-only grouping silently mixes
   // different components such as 2x8 joists, beams, and rim boards.
@@ -235,6 +266,11 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
         return;
       }
       existing.quantity = Number((existing.quantity + item.quantity).toFixed(2));
+      existing.calculatedQuantity = existing.calculatedQuantity !== undefined && item.calculatedQuantity !== undefined &&
+        existing.calculatedUnit === item.calculatedUnit ? existing.calculatedQuantity + item.calculatedQuantity : undefined;
+      existing.adjustmentFields = [...new Set([...(existing.adjustmentFields ?? []), ...(item.adjustmentFields ?? [])])];
+      existing.includesCustom = existing.includesCustom || item.includesCustom;
+      existing.categories = [...new Set([...(existing.categories ?? []), ...(item.categories ?? [])])];
       existing.cutPlan = mergeMaterialCutPlans(existing.cutPlan, item.cutPlan);
       const drawingLabel = materialDrawingLabel(item);
       const label = drawingLabel ? ` ${drawingLabel}` : '';
@@ -253,6 +289,16 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
     acc[item.category].push(item);
     return acc;
   }, {}), [activeItems]);
+  // Filters affect review only. Export uses the complete grouped order above.
+  const matchingItems = useMemo(() => activeItems.filter(item => matchesMaterialReview(item, query, categoryFilter) &&
+    (rowFilter === 'all' || (rowFilter === 'adjusted' ? !!item.adjustmentFields?.length : item.includesCustom))),
+    [activeItems, query, categoryFilter, rowFilter]);
+  const visibleGrouped = useMemo(() => matchingItems.reduce<Record<string, DisplayMaterialItem[]>>((acc, item) => {
+    (acc[item.category] ??= []).push(item); return acc;
+  }, {}), [matchingItems]);
+  const categories = useMemo(() => [...new Set(displayItems.map(item => item.category))].sort(), [displayItems]);
+  const adjustedCount = displayItems.filter(item => item.adjustmentFields?.length).length;
+  const clearFilters = () => { setQuery(''); setCategoryFilter(''); setRowFilter('all'); searchRef.current?.focus(); };
 
   const hiddenItemCount = removedRecords.length;
   const printGrouped = useMemo(()=>{
@@ -270,26 +316,37 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
   },[grouped,removedRecords]);
   const exportBaseName = sanitizeFilePart(String(values.poJobName ?? 'sns-material-order-list'));
   const updateValue = (key: string, value: string) => onValuesChange((current) => ({ ...current, [key]: value }));
-  const persistCustomItems = (nextItems: CustomMaterialItem[]) => onValuesChange((current) => ({ ...current, customMaterialItems: JSON.stringify(nextItems) }));
+  const persistCustomItems = (nextItems: CustomMaterialItem[]) => {
+    setResetSnapshot(null);
+    onValuesChange((current) => ({ ...current, customMaterialItems: JSON.stringify(nextItems) }));
+  };
 
   const addCustomItem = () => {
-    if (!customDraft.name.trim()) return;
-    const quantity = Number(customDraft.quantity || 0);
+    if (!customDraft.name.trim()) { setCustomError('Enter a material name.'); customNameRef.current?.focus(); return; }
+    const quantity = Number(customDraft.quantity);
+    if (!customDraft.quantity.trim() || !Number.isFinite(quantity) || quantity < 0) {
+      setCustomError('Enter a quantity of zero or greater.'); customQuantityRef.current?.focus(); return;
+    }
     const nextItem: CustomMaterialItem = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       category: customDraft.category.trim() || 'Custom items',
       name: customDraft.name.trim(),
-      quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1,
+      quantity,
       unit: customDraft.unit.trim() || 'ea',
       stockRecommendation: customDraft.stockRecommendation.trim() || 'Custom order item',
       color: customDraft.color.trim() || undefined,
       notes: customDraft.notes.trim() || undefined,
     };
     persistCustomItems([...customItems, nextItem]);
-    setCustomDraft(customDefaults);
+    setCustomDraft(customDefaults); setCustomError('');
+    setActionMessage(`Added ${nextItem.name}: ${nextItem.quantity} ${nextItem.unit} to the whole order.`);
+    customNameRef.current?.focus();
   };
 
   const deleteRow = (item: DisplayMaterialItem) => {
+    setResetSnapshot(null); setSavedKey(null);
+    const index = matchingItems.findIndex(row => row.rowKey === item.rowKey);
+    pendingFocus.current = matchingItems[index + 1]?.rowKey ?? matchingItems[index - 1]?.rowKey ?? 'search';
     const record:RemovedMaterialRecord={...item,reason:'unspecified',memo:'',removedAt:new Date().toISOString()};
     onValuesChange((current)=>({
       ...current,
@@ -298,14 +355,17 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
         ? {customMaterialItems:JSON.stringify(customItems.filter((entry)=>entry.id!==item.rowKey.replace('custom:','')))}
         : {deletedMaterialKeys:JSON.stringify([...new Set([...deletedKeys,item.rowKey])])}),
     }));
+    setActionMessage(`Removed ${item.name} from the order. Restore it in Excluded / removed materials.`);
   };
   const editRemoval=(rowKey:string,changes:Partial<RemovedMaterialRecord>)=>{
+    setResetSnapshot(null);
     onValuesChange((current)=>({
       ...current, removedMaterialLog:JSON.stringify(removedRecords.map((record)=>
         record.rowKey===rowKey?{...record,...changes}:record)),
     }));
   };
   const restoreRow=(row:RemovedMaterialRecord)=>{
+    setResetSnapshot(null); pendingFocus.current = row.rowKey;
     onValuesChange((current)=>{
       const nextRemoved=removedRecords.filter((record)=>record.rowKey!==row.rowKey);
       const nextDeleted=new Set(deletedKeys);nextDeleted.delete(row.rowKey);
@@ -320,9 +380,17 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
           : {}),
       };
     });
+    setActionMessage(`Restored ${row.name} to the whole order.`);
+  };
+
+  const resetRow = (item: DisplayMaterialItem) => {
+    setResetSnapshot(null); pendingFocus.current = item.rowKey; setSavedKey(item.rowKey);
+    onValuesChange(current => resetMaterialRowOverrides(current, item.rowKey));
+    setActionMessage(`${item.name} now uses its calculated material, quantity and specifications.`);
   };
 
   const refreshToStandard = () => {
+    setResetSnapshot(captureMaterialOrder(values));
     onValuesChange((current) => ({
       ...current,
       customMaterialItems: JSON.stringify([]),
@@ -337,8 +405,17 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
     }));
     setEditingKey(null);
     setEditingDraft({ name: '', quantity: '', unit: '', stockRecommendation: '', color: '', notes: '' });
+    setSavedKey(null); setEditError(''); clearFilters();
+    setActionMessage('Order reset to the current calculation. You can undo this reset below.');
+  };
+  const undoReset = () => {
+    if (!resetSnapshot) return;
+    onValuesChange(current => restoreMaterialOrder(current, resetSnapshot));
+    setResetSnapshot(null); setActionMessage('Restored your saved order edits, custom items and exclusions.');
+    searchRef.current?.focus();
   };
   const restoreAllHidden = () => {
+    setResetSnapshot(null);
     const restoreCustom=removedRecords.filter((row)=>row.source==='custom').map((row)=>({
       id:row.rowKey.replace('custom:',''),category:row.category,name:row.name,quantity:row.quantity,
       unit:row.unit,stockRecommendation:row.stockRecommendation,color:row.color,notes:row.notes,layoutLabel:row.layoutLabel,
@@ -349,8 +426,10 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
       return {...current,deletedMaterialKeys:JSON.stringify([]),removedMaterialLog:JSON.stringify([]),
         customMaterialItems:JSON.stringify([...custom,...restoreCustom.filter((item)=>!seen.has(item.id))])};
     });
+    setActionMessage(`Restored ${hiddenItemCount} removed material lines to the whole order.`);
   };
   const startEdit = (item: DisplayMaterialItem) => {
+    setResetSnapshot(null); setSavedKey(null); setEditError('');
     setEditingKey(item.rowKey);
     setEditingDraft({
       name: String(item.name ?? ''),
@@ -363,7 +442,10 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
   };
   const saveEdit = (item: DisplayMaterialItem) => {
     const qty = Number(editingDraft.quantity);
-    const normalized = Number.isFinite(qty) && qty >= 0 ? qty : item.quantity;
+    if (!editingDraft.quantity.trim() || !Number.isFinite(qty) || qty < 0) {
+      setEditError('Enter an order quantity of zero or greater.'); editQuantityRef.current?.focus(); return;
+    }
+    const normalized = qty;
     if (item.source === 'custom') {
       persistCustomItems(customItems.map((entry) => entry.id === item.rowKey.replace('custom:', '') ? {
         ...entry,
@@ -393,31 +475,35 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
     }
     setEditingKey(null);
     setEditingDraft({ name: '', quantity: '', unit: '', stockRecommendation: '', color: '', notes: '' });
+    setEditError(''); setSavedKey(item.rowKey); pendingFocus.current = item.rowKey;
+    setActionMessage(`Saved ${editingDraft.name.trim() || item.name}: ${normalized} ${editingDraft.unit.trim() || item.unit} to the order. The drawing calculation is unchanged.`);
   };
-  const cancelEdit = () => { setEditingKey(null); setEditingDraft({ name: '', quantity: '', unit: '', stockRecommendation: '', color: '', notes: '' }); };
+  const cancelEdit = () => { pendingFocus.current = editingKey; setEditingKey(null); setEditError('');
+    setEditingDraft({ name: '', quantity: '', unit: '', stockRecommendation: '', color: '', notes: '' });
+    setActionMessage('Edit cancelled. The saved order is unchanged.'); };
 
   const hasBlockingIssues = validationIssues.length > 0 || items.some((row) => String(row.stockRecommendation ?? '').startsWith('UNAVAILABLE:'));
   const blockingMessage = validationIssues.length ? validationIssues.join(' / ') : 'Resolve unavailable continuous decking cuts before exporting';
+  const orderExportBlocked = hasBlockingIssues || exportBusy || !!editingKey;
 
-  const exportPdf = async () => {
-    if (hasBlockingIssues) return;
-    const pages = renderMaterialExportPages('S&S Design Build · Material order list', values, printGrouped,orderNotes);
-    await exportCanvasesAsPdf(pages, 'S&S Design Build · Material order list', `${exportBaseName}.pdf`);
+  const exportOrder = async (format: 'pdf' | 'png') => {
+    if (orderExportBlocked) return;
+    setExportBusy(true); setExportMessage('Preparing the whole material order…');
+    try {
+      const pages = renderMaterialExportPages('S&S Design Build · Material order list', values, printGrouped, orderNotes);
+      if (format === 'pdf') await exportCanvasesAsPdf(pages, 'S&S Design Build · Material order list', `${exportBaseName}.pdf`);
+      else await exportCanvasAsPng(stackMaterialExportPages(pages), `${exportBaseName}.png`);
+      setExportMessage(`Downloaded the whole material order as ${format === 'pdf' ? 'PDF' : 'an image'}. Search and category filters did not remove any order lines.`);
+    } catch (error) { setExportMessage('Order download could not finish: ' + (error instanceof Error ? error.message : 'Please try again.')); }
+    finally { setExportBusy(false); }
   };
 
-  const exportPng = async () => {
-    if (hasBlockingIssues) return;
-    const canvas = stackMaterialExportPages(renderMaterialExportPages('S&S Design Build · Material order list', values, printGrouped,orderNotes));
-    await exportCanvasAsPng(canvas, `${exportBaseName}.png`);
-  };
-
-  const exportCombinedPdf = async () => {
-    if (hasBlockingIssues) return;
+  const makeCombinedPdf = async () => {
     if (serviceSlug === 'decks') {
-      setExportMessage('Preparing CAD and material schedules...');
+      setExportMessage('Preparing all detailed CAD and material schedules…');
       await new Promise<void>(resolve => window.setTimeout(resolve, 0));
       try {
-        const set = buildConstructionDrawingSet(values, displayItems, { computedItems: items, issues: validationIssues, project });
+        const set = buildConstructionDrawingSet(values, displayItems, { computedItems: items, issues: validationIssues, project, mode: 'detail' });
         if (set.issues.length) { setExportMessage('Correct drawing errors before export: ' + set.issues.join(' / ')); return; }
         const data = constructionVectorPdf(set);
         const url = URL.createObjectURL(new Blob([new Uint8Array(data).buffer], { type: 'application/pdf' }));
@@ -433,7 +519,7 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
     // All these SVGs are driven by the same geometry as the supplier cuts.
     const drawings = Array.from(root?.querySelectorAll('svg:not([data-export-skirting]):not([data-construction-cad])') ?? []) as SVGSVGElement[];
     const skirtingCards = Array.from(root?.querySelectorAll('[data-export-skirt-card="true"]') ?? []);
-    if (!drawings.length && !skirtingCards.length) return;
+    if (!drawings.length && !skirtingCards.length) { setExportMessage('No layout drawings are available. Download the whole order PDF instead.'); return; }
     const layoutTitle = projectExportTitle('S&S Design Build · Layout', values);
     const layoutCanvases = [] as HTMLCanvasElement[];
     for (const svg of drawings) {
@@ -445,31 +531,66 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
     const materialPages = renderMaterialExportPages('S&S Design Build · Material order list', values, printGrouped,orderNotes);
     const forcePortraitByIndex = Object.fromEntries(materialPages.map((_,index)=>[layoutCanvases.length+index,true]));
     await exportCanvasesAsPdf([...layoutCanvases, ...materialPages], 'S&S Design Build · Layout and material order list', `${exportBaseName}-layout-materials.pdf`, { forcePortraitByIndex });
+    setExportMessage('Downloaded the layout and whole material order. Review filters did not change the export.');
+  };
+  const exportCombinedPdf = async () => {
+    if (orderExportBlocked) return;
+    setExportBusy(true); setExportMessage('Preparing the layout and whole order…');
+    try { await makeCombinedPdf(); }
+    catch (error) { setExportMessage('Layout download could not finish: ' + (error instanceof Error ? error.message : 'Please try again.')); }
+    finally { setExportBusy(false); }
   };
 
   return (
     <>
     {serviceSlug === 'decks' && <ConstructionCadPanel values={values} items={displayItems} computedItems={items} issues={validationIssues} blocked={hasBlockingIssues} project={project} />}
-    <div className="table-card material-table-card">
+    <div className="table-card material-table-card order-review" aria-busy={exportBusy}>
       <div className="visual-header material-table-header">
         <div>
           <h3>Material order list</h3>
-          <span>Grouped by family and board length for faster ordering</span>
+          <span>Review quantities, save order changes and check the cutting list.</span>
         </div>
         <div className="preview-toolbar">
-          <button type="button" className={stockView ? 'secondary-btn small-btn' : 'ghost-btn small-btn'} onClick={() => setStockView((current) => !current)}>{stockView ? 'Installer view' : 'Stock order view'}</button>
-          <button type="button" className="ghost-btn small-btn" disabled={hasBlockingIssues} title={hasBlockingIssues ? blockingMessage : undefined} onClick={exportPdf}>Export PDF</button>
-          <button type="button" className="ghost-btn small-btn" disabled={hasBlockingIssues} title={hasBlockingIssues ? blockingMessage : undefined} onClick={exportPng}>Export image</button>
-          <button type="button" className="ghost-btn small-btn" disabled={hasBlockingIssues} title={hasBlockingIssues ? blockingMessage : undefined} onClick={exportCombinedPdf}>{serviceSlug === 'decks' ? 'CAD + material schedules' : 'Export layout + materials'}</button>
+          <button type="button" className={stockView ? 'secondary-btn small-btn' : 'ghost-btn small-btn'} disabled={!!editingKey} aria-pressed={stockView} onClick={() => setStockView((current) => !current)}>{stockView ? 'Installer view' : 'Stock order view'}</button>
+          <button type="button" className="secondary-btn small-btn" disabled={orderExportBlocked} title={hasBlockingIssues ? blockingMessage : undefined} onClick={() => void exportOrder('pdf')}>Whole order PDF</button>
+          <details className="material-export-options"><summary>More exports</summary><div className="preview-toolbar">
+            <button type="button" className="ghost-btn small-btn" disabled={orderExportBlocked} title={hasBlockingIssues ? blockingMessage : undefined} onClick={() => void exportOrder('png')}>Whole order image</button>
+            <button type="button" className="ghost-btn small-btn" disabled={orderExportBlocked} title={hasBlockingIssues ? blockingMessage : undefined} onClick={() => void exportCombinedPdf()}>{serviceSlug === 'decks' ? 'All detailed plans + schedules' : 'Layout + whole order PDF'}</button>
+          </div></details>
         </div>
       </div>
 
-      {exportMessage && <p role="status" aria-live="polite">{exportMessage}</p>}
+      <p className="order-review-status" role="status" aria-live="polite" aria-atomic="true">{exportMessage}</p>
+      <div className="material-review-feedback">
+        <p className="order-review-status" role="status" aria-live="polite" aria-atomic="true">{actionMessage}</p>
+        {resetSnapshot && <button type="button" className="ghost-btn small-btn" onClick={undoReset}>Undo reset</button>}
+      </div>
 
       {validationIssues.length > 0 && <div role="alert" style={{ border: '1px solid #dc2626', borderRadius: 8, padding: 12, marginBottom: 12 }}>
         <strong>Material export blocked — correct drawing errors</strong>
         {validationIssues.map((issue, index) => <p key={index}>{issue}</p>)}
       </div>}
+      {hasBlockingIssues && !validationIssues.length && <p role="alert" className="order-review-error">{blockingMessage}</p>}
+      <div className="material-review-filters" data-export-ignore="true">
+        <label className="material-search">Find a material<input type="search" ref={searchRef} value={query} disabled={!!editingKey}
+          placeholder="Name, size, color or piece reference" onChange={event => setQuery(event.target.value)} /></label>
+        <label>Category<select aria-label="Material category" value={categoryFilter} disabled={!!editingKey} onChange={event => setCategoryFilter(event.target.value)}>
+          <option value="">All categories</option>{categories.map(category => <option key={category} value={category}>{category}</option>)}
+        </select></label>
+        <label>Show<select aria-label="Material line filter" value={rowFilter} disabled={!!editingKey} onChange={event => setRowFilter(event.target.value as typeof rowFilter)}>
+          <option value="all">All lines</option><option value="adjusted">Edited order lines ({adjustedCount})</option><option value="custom">Custom items</option>
+        </select></label>
+        <button type="button" className="ghost-btn small-btn" disabled={!!editingKey || (!query && !categoryFilter && rowFilter === 'all')} onClick={clearFilters}>Clear filters</button>
+      </div>
+      <div className="material-review-results">
+        <p role="status" aria-live="polite" aria-atomic="true">Showing {matchingItems.length} of {activeItems.length} lines{stockView ? ' in Stock order view' : ''}.</p>
+        <p className="order-review-hint">Exports include the whole order. Search and category filters only change this review.</p>
+      </div>
+      {editingKey && <p className="order-review-hint">Save or cancel the current edit before changing views, filters or downloading. Enter saves; Escape cancels.</p>}
+      {stockView && <p className="order-review-hint">Matching specifications are combined for ordering. Switch to Installer view to edit the original lines; both views stay synchronized.</p>}
+
+      <details className="material-job-details">
+      <summary>Job, contact & delivery details<span>{String(values.poJobName || 'Job name not entered')}{values.drawingRevision ? ` · Revision ${values.drawingRevision}` : ''}</span></summary>
       <div className="material-header-grid compact-grid-4">
         {infoFields.map((field) => field.type === 'select' ? (
           <label key={field.key} className="form-field compact-form-field">
@@ -485,70 +606,91 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
           </label>
         ))}
       </div>
+      </details>
 
-      <div className="content-card" style={{ marginBottom: '1rem', padding: '1rem' }} data-export-ignore="true">
+      <details className="material-custom-details" data-export-ignore="true">
+        <summary>Add a custom material<span>Extra items to include in the whole order</span></summary>
+        <div className="material-custom-body">
         <div className="section-heading" style={{ marginBottom: '0.8rem' }}>
           <p className="eyebrow">Custom items</p>
-          <h3 style={{ marginBottom: 0 }}>Add anything extra you want ordered on this job</h3>
+          <h4 style={{ marginBottom: 0 }}>Include an extra item in this order</h4>
         </div>
         <div className="compact-grid-4" style={{ display: 'grid', gap: '0.75rem' }}>
           <label className="form-field compact-form-field"><span>Category</span><input value={customDraft.category} onChange={(e) => setCustomDraft((cur) => ({ ...cur, category: e.target.value }))} /></label>
-          <label className="form-field compact-form-field"><span>Material name</span><input value={customDraft.name} onChange={(e) => setCustomDraft((cur) => ({ ...cur, name: e.target.value }))} placeholder="Custom order item" /></label>
-          <label className="form-field compact-form-field"><span>Quantity</span><input type="number" min="0" step="1" value={customDraft.quantity} onChange={(e) => setCustomDraft((cur) => ({ ...cur, quantity: e.target.value }))} /></label>
+          <label className="form-field compact-form-field"><span>Material name</span><input ref={customNameRef} value={customDraft.name} onChange={(e) => setCustomDraft((cur) => ({ ...cur, name: e.target.value }))} placeholder="Custom order item" /></label>
+          <label className="form-field compact-form-field"><span>Order quantity</span><input ref={customQuantityRef} type="number" min="0" step="any" value={customDraft.quantity} onChange={(e) => setCustomDraft((cur) => ({ ...cur, quantity: e.target.value }))} /></label>
           <label className="form-field compact-form-field"><span>Unit</span><input value={customDraft.unit} onChange={(e) => setCustomDraft((cur) => ({ ...cur, unit: e.target.value }))} placeholder="ea" /></label>
           <label className="form-field compact-form-field"><span>Stock recommendation</span><input value={customDraft.stockRecommendation} onChange={(e) => setCustomDraft((cur) => ({ ...cur, stockRecommendation: e.target.value }))} placeholder="Special order / stock size" /></label>
           <label className="form-field compact-form-field"><span>Color</span><input value={customDraft.color} onChange={(e) => setCustomDraft((cur) => ({ ...cur, color: e.target.value }))} placeholder="White / Bronze / etc." /></label>
-          <label className="form-field compact-form-field" style={{ gridColumn: 'span 2' }}><span>Notes</span><input value={customDraft.notes} onChange={(e) => setCustomDraft((cur) => ({ ...cur, notes: e.target.value }))} placeholder="Vendor or reminder" /></label>
+          <label className="form-field compact-form-field material-custom-notes"><span>Notes</span><input value={customDraft.notes} onChange={(e) => setCustomDraft((cur) => ({ ...cur, notes: e.target.value }))} placeholder="Vendor or reminder" /></label>
           <div style={{ display: 'flex', alignItems: 'end', gap: '0.75rem' }}>
-            <button type="button" className="secondary-btn" onClick={addCustomItem}>Add custom item</button>
-            {hiddenItemCount > 0 && <button type="button" className="ghost-btn" onClick={restoreAllHidden}>Restore deleted items ({hiddenItemCount})</button>}
-            <button type="button" className="ghost-btn" onClick={refreshToStandard}>Refresh to standard</button>
+            <button type="button" className="secondary-btn" disabled={!!editingKey} onClick={addCustomItem}>Add custom item</button>
           </div>
         </div>
-      </div>
+        {customError && <p role="alert" className="order-review-error">{customError}</p>}
+        </div>
+      </details>
 
       <div className="stack-list material-groups" ref={tableRef}>
-        {Object.entries(grouped).map(([category, categoryItems]) => (
+        {!matchingItems.length && <div className="material-empty"><strong>No materials match these filters.</strong><p>Try a material name, stock size or piece reference, or clear the filters to see all lines.</p><button type="button" className="ghost-btn small-btn" onClick={clearFilters}>Show all materials</button></div>}
+        {Object.entries(visibleGrouped).map(([category, categoryItems]) => (
           <details key={category} className="material-group" open={category !== 'Deck finish cut schedule (not order)'}>
             <summary className="material-group-header" style={{ cursor: 'pointer' }}>
               <h4>{category}</h4>
               <span>{categoryItems.length} line items</span>
             </summary>
-            <div className="table-wrap">
-              <table>
+            <div className="table-wrap material-order-scroll" tabIndex={0} aria-label={`${category} material table; scroll for all columns`}>
+              <table className="material-order-table">
+                <caption className="order-review-sr-only">{category} — {category === 'Deck finish cut schedule (not order)' ? 'cutting reference only; not additional purchasing quantities' : 'ordered quantities with calculated quantities for comparison'}</caption>
                 <thead>
                   <tr>
-                    <th>Label</th>
-                    <th>Material</th>
-                    <th>Stock recommendation</th>
-                    <th>Qty</th>
-                    <th>Unit</th>
-                    <th>Color</th>
-                    <th>Notes</th>
-                    <th data-export-ignore="true">Action</th>
+                    <th scope="col">Drawing ref.</th>
+                    <th scope="col">Material</th>
+                    <th scope="col">Stock / specification</th>
+                    <th scope="col" className="material-number">{category === 'Deck finish cut schedule (not order)' ? 'Cut quantity' : 'Order quantity'}</th>
+                    <th scope="col">Unit</th>
+                    <th scope="col">Color</th>
+                    <th scope="col">Notes / cutting list</th>
+                    <th scope="col" data-export-ignore="true">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {categoryItems.map((item) => (
-                    <tr key={item.rowKey}>
+                    <tr key={item.rowKey} data-material-row-key={item.rowKey}
+                      data-adjusted={item.adjustmentFields?.length ? 'true' : undefined}
+                      onKeyDown={event => {
+                        if (editingKey !== item.rowKey) return;
+                        if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); }
+                        else if (event.key === 'Enter' && (event.target as HTMLElement).tagName === 'INPUT') { event.preventDefault(); saveEdit(item); }
+                      }}>
                       <td>{materialDrawingLabel(item)}</td>
-                      <td>{editingKey === item.rowKey ? <input type="text" value={editingDraft.name} onChange={(event) => setEditingDraft((current) => ({ ...current, name: event.target.value }))} style={{ width: '100%' }} /> : item.name}</td>
-                      <td>{editingKey === item.rowKey ? <input type="text" value={editingDraft.stockRecommendation} onChange={(event) => setEditingDraft((current) => ({ ...current, stockRecommendation: event.target.value }))} style={{ width: '100%' }} /> : item.stockRecommendation}</td>
-                      <td>{editingKey === item.rowKey ? <input type="number" min="0" step="0.01" value={editingDraft.quantity} onChange={(event) => setEditingDraft((current) => ({ ...current, quantity: event.target.value }))} style={{ width: '82px' }} /> : item.quantity}</td>
-                      <td>{editingKey === item.rowKey ? <input type="text" value={editingDraft.unit} onChange={(event) => setEditingDraft((current) => ({ ...current, unit: event.target.value }))} style={{ width: '72px' }} /> : item.unit}</td>
-                      <td>{editingKey === item.rowKey ? <input type="text" value={editingDraft.color} onChange={(event) => setEditingDraft((current) => ({ ...current, color: event.target.value }))} style={{ width: '100%' }} /> : item.color ?? '—'}</td>
-                      <td>{editingKey === item.rowKey ? <input type="text" value={editingDraft.notes} onChange={(event) => setEditingDraft((current) => ({ ...current, notes: event.target.value }))} style={{ width: '100%' }} /> : <>{item.notes ?? '—'}<MaterialCutDetails item={item} /></>}</td>
+                      <th scope="row" className="material-name">{editingKey === item.rowKey ? <input ref={editNameRef} aria-label={`Material name for ${item.name}`} type="text" value={editingDraft.name} onChange={(event) => setEditingDraft((current) => ({ ...current, name: event.target.value }))} /> : <>
+                        {item.name}
+                        {!!item.adjustmentFields?.length && <small className="material-adjustment-badge" title={`Saved changes: ${item.adjustmentFields.join(', ')}`}>Order edited</small>}
+                        {item.includesCustom && <small className="material-custom-badge">{stockView ? 'Includes custom items' : 'Custom item'}</small>}
+                      </>}</th>
+                      <td>{editingKey === item.rowKey ? <input aria-label={`Stock specification for ${item.name}`} type="text" value={editingDraft.stockRecommendation} onChange={(event) => setEditingDraft((current) => ({ ...current, stockRecommendation: event.target.value }))} /> : item.stockRecommendation}</td>
+                      <td className="material-number">{editingKey === item.rowKey ? <input ref={editQuantityRef} aria-label={`Order quantity for ${item.name}`} aria-invalid={!!editError} type="number" min="0" step="any" value={editingDraft.quantity} onChange={(event) => setEditingDraft((current) => ({ ...current, quantity: event.target.value }))} /> : <strong>{item.quantity}</strong>}
+                        {item.calculatedQuantity !== undefined && <small className="material-calculated">Calculated: {item.calculatedQuantity} {item.calculatedUnit}</small>}
+                      </td>
+                      <td>{editingKey === item.rowKey ? <input aria-label={`Order unit for ${item.name}`} type="text" value={editingDraft.unit} onChange={(event) => setEditingDraft((current) => ({ ...current, unit: event.target.value }))} /> : item.unit}</td>
+                      <td>{editingKey === item.rowKey ? <input aria-label={`Order color for ${item.name}`} type="text" value={editingDraft.color} onChange={(event) => setEditingDraft((current) => ({ ...current, color: event.target.value }))} /> : item.color ?? '—'}</td>
+                      <td>{editingKey === item.rowKey ? <input aria-label={`Order notes for ${item.name}`} type="text" value={editingDraft.notes} onChange={(event) => setEditingDraft((current) => ({ ...current, notes: event.target.value }))} /> : <><span className="material-order-notes">{item.notes ?? '—'}</span><MaterialCutDetails item={item} /></>}</td>
                       <td data-export-ignore="true">
                         {editingKey === item.rowKey ? (
-                          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                            <button type="button" className="ghost-btn small-btn" onClick={() => saveEdit(item)}>Save</button>
+                          <div className="material-row-actions">
+                            <button type="button" className="secondary-btn small-btn" onClick={() => saveEdit(item)}>Save order line</button>
                             <button type="button" className="ghost-btn small-btn" onClick={cancelEdit}>Cancel</button>
+                            {editError && <p role="alert" className="order-review-error">{editError}</p>}
                           </div>
                         ) : (
-                          stockView ? <span title="To change a material, switch to Installer view so both views stay synchronized.">View only</span> : (
-                            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                              <button type="button" className="ghost-btn small-btn" onClick={() => startEdit(item)}>Edit</button>
-                              <button type="button" className="ghost-btn small-btn" onClick={() => deleteRow(item)}>Delete</button>
+                          stockView ? <span className="order-review-hint">Edit in Installer view</span> : (
+                            <div className="material-row-actions">
+                              <button type="button" className="ghost-btn small-btn" aria-label={`Edit ${item.name}`} disabled={!!editingKey} onClick={() => startEdit(item)}
+                                ref={node => { if (node) editButtons.current.set(item.rowKey, node); else editButtons.current.delete(item.rowKey); }}>Edit</button>
+                              <button type="button" className="ghost-btn small-btn" aria-label={`Remove ${item.name} from order`} disabled={!!editingKey} onClick={() => deleteRow(item)}>Remove</button>
+                              {item.source === 'estimate' && !!item.adjustmentFields?.length && <button type="button" className="ghost-btn small-btn" disabled={!!editingKey} aria-label={`Use calculated values for ${item.name}`} onClick={() => resetRow(item)}>Use calculated</button>}
+                              {savedKey === item.rowKey && <span className="material-saved-note">Saved to order</span>}
                             </div>
                           )
                         )}
@@ -561,6 +703,14 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
           </details>
         ))}
       </div>
+      <details className="material-order-tools" data-export-ignore="true">
+        <summary>Order adjustment tools</summary>
+        <p className="order-review-hint">Reset returns all lines to the current calculation and clears custom items and exclusions. An Undo reset action remains available until the next order edit.</p>
+        <div className="preview-toolbar">
+          {hiddenItemCount > 0 && <button type="button" className="ghost-btn small-btn" disabled={!!editingKey} onClick={restoreAllHidden}>Restore removed items ({hiddenItemCount})</button>}
+          <button type="button" className="ghost-btn small-btn" disabled={!!editingKey} onClick={refreshToStandard}>Reset order to calculation</button>
+        </div>
+      </details>
       {hiddenItemCount>0 && <details className="removed-materials-panel">
         <summary>
           <strong>Excluded / removed materials ({hiddenItemCount})</strong>
@@ -569,11 +719,12 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
         <div className="removed-materials-notice">The items below are intentionally omitted from the active purchase order. They remain visible here and under “REMOVED / DO NOT ORDER” in exported PDFs for the crew.</div>
         <div className="table-wrap">
           <table className="removed-materials-table">
-            <thead><tr><th>Material</th><th>Original quantity</th><th>Stock / specification</th><th>Removal reason</th><th>Crew / supplier note</th><th>Action</th></tr></thead>
+            <caption className="order-review-sr-only">Removed materials, kept for reference and excluded from the supplier order</caption>
+            <thead><tr><th scope="col">Material</th><th scope="col" className="material-number">Removed quantity</th><th scope="col">Stock / specification</th><th scope="col">Removal reason</th><th scope="col">Crew / supplier note</th><th scope="col">Action</th></tr></thead>
             <tbody>
               {removedRecords.map((row)=><tr key={row.rowKey}>
                 <td><strong>{row.name}</strong><small>{row.category}</small></td>
-                <td>{row.quantity} {row.unit}</td>
+                <td className="material-number">{row.quantity} {row.unit}</td>
                 <td>{row.stockRecommendation}</td>
                 <td>
                   <select value={row.reason} aria-label={'Removal reason for '+row.name} onChange={(event)=>
@@ -584,7 +735,7 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
                 <td><input type="text" value={row.memo??''} placeholder="On-hand location / supplier / substitute"
                   aria-label={'Crew note for '+row.name}
                   onChange={(event)=>editRemoval(row.rowKey,{memo:event.target.value})}/></td>
-                <td><button type="button" className="secondary-btn small-btn" onClick={()=>restoreRow(row)}>Restore</button></td>
+                <td><button type="button" className="secondary-btn small-btn" disabled={!!editingKey} aria-label={`Restore ${row.name}`} onClick={()=>restoreRow(row)}>Restore</button></td>
               </tr>)}
             </tbody>
           </table>

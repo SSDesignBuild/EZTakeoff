@@ -1,0 +1,107 @@
+/* Review controls stay within the existing slate / green application palette. */
+.construction-cad-panel { margin: 1rem 0; padding: 1rem; border: 1px solid var(--border, #cbd5e1); border-radius: 14px; background: var(--panel, #f8fafc); color: var(--ink, #172434); }
+.cad-review-header { align-items: center; flex-wrap: wrap; }
+.cad-review-header h3 { margin: 0 0 .35rem; }
+.cad-review-header p { margin: 0; max-width: 45rem; font-size: .88rem; color: var(--muted, #475569); }
+.construction-cad-panel button:disabled, .order-review button:disabled { opacity: .48; cursor: default; }
+.construction-cad-panel :is(button, input, select, summary, [tabindex]):focus-visible,
+.order-review :is(button, input, select, summary, [tabindex]):focus-visible { outline: 3px solid #176b79; outline-offset: 3px; scroll-margin-block: 4rem; }
+.cad-export-scope { display: flex; flex-wrap: wrap; gap: .6rem 1.25rem; margin: 0 0 1rem; padding: .65rem .85rem .8rem; border: 1px solid var(--border, #cbd5e1); border-radius: 8px; }
+.cad-export-scope legend { padding: 0 .25rem; font-size: .8rem; font-weight: 700; }
+.cad-export-scope label { display: inline-flex; align-items: center; gap: .45rem; font-size: .88rem; }
+.cad-export-scope input { margin: 0; width: 1rem; height: 1rem; }
+.order-review-status { margin: .5rem 0; padding: .65rem .8rem; border-left: 3px solid #377a64; border-radius: 3px; background: #edf6f1; color: #174b38; font-size: .86rem; }
+.order-review-status:empty { display: block; padding: 0; margin: 0; border: 0; }
+.order-review-error { color: #981f26; background: #fff1f2; border-left: 3px solid #be3343; padding: .7rem .8rem; font-size: .86rem; }
+.order-review-hint { color: var(--muted, #475569); font-size: .79rem; line-height: 1.5; }
+.cad-sheet-nav { margin: 1rem 0 .5rem; }
+.cad-sheet-nav ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: .4rem; padding: 0; margin: 0; list-style: none; }
+.cad-sheet-nav button { display: flex; align-items: center; gap: .5rem; width: 100%; height: 100%; min-height: 49px; padding: .55rem .65rem; text-align: left; border: 1px solid var(--border, #cbd5e1); border-radius: 8px; background: var(--panel-strong, #fff); color: var(--ink, #172434); font: inherit; font-size: .82rem; cursor: pointer; }
+.cad-sheet-nav button[aria-current="page"] { background: #e4f1ec; border-color: #377a64; color: #174b38; box-shadow: inset 0 -3px #377a64; font-weight: 700; }
+.cad-sheet-number { display: inline-grid; place-items: center; flex: 0 0 1.5rem; height: 1.5rem; border: 1px solid currentColor; border-radius: 50%; font-size: .75rem; }
+.cad-sheet-controls { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .75rem; margin: .7rem 0; }
+.cad-page-navigation { display: flex; gap: .6rem; align-items: center; }
+.cad-page-navigation > span { font-variant-numeric: tabular-nums; font-size: .85rem; white-space: nowrap; }
+.cad-sheet-controls label, .cad-detail-options-body > label { display: grid; gap: .3rem; font-size: .8rem; }
+.cad-sheet-controls select, .cad-detail-options select { max-width: min(100%, 36rem); min-height: 36px; padding: .4rem .6rem; border: 1px solid var(--border, #94a3b8); border-radius: 6px; color: var(--ink, #172434); background: var(--panel-strong, #fff); }
+.cad-sheet-preview { overflow: auto; max-height: 76vh; border: 1px solid #94a3b8; background: #fff; scroll-padding: 1rem; }
+.cad-sheet-preview > div { max-width: none; min-width: 0; }
+.cad-detail-options { margin-top: .65rem; border-top: 1px solid var(--border, #cbd5e1); padding-top: .7rem; font-size: .83rem; }
+.cad-detail-options > summary { cursor: pointer; font-weight: 650; }
+.cad-detail-options-body { display: flex; align-items: end; gap: .65rem; flex-wrap: wrap; padding: .8rem 0 .2rem; }
+.cad-detail-options-body > p { flex-basis: 100%; margin: 0; }
+.cad-detail-options li { margin: .5rem 0; line-height: 1.45; }
+
+.order-review .material-table-header { align-items: center; flex-wrap: wrap; }
+.material-export-options > summary { cursor: pointer; font-size: .85rem; padding: .55rem .2rem; }
+.material-export-options > div { padding-top: .45rem; }
+.material-review-feedback { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.material-review-feedback > p { flex: 1 1 20rem; }
+.material-review-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin: 1rem 0 .3rem; }
+.material-review-filters label { display: grid; gap: .35rem; min-width: 9rem; font-size: .8rem; font-weight: 650; }
+.material-review-filters .material-search { flex: 1 1 19rem; }
+.material-review-filters input, .material-review-filters select { width: 100%; min-height: 39px; padding: .5rem .65rem; border: 1px solid var(--border, #94a3b8); border-radius: 7px; color: var(--ink, #172434); background: var(--panel-strong, #fff); font: inherit; font-weight: 400; }
+.material-review-filters input:disabled, .material-review-filters select:disabled { opacity: .65; }
+.material-review-results { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .2rem .75rem; margin-bottom: .8rem; }
+.material-review-results p { margin: .2rem 0; font-size: .8rem; }
+.material-job-details, .material-custom-details, .material-order-tools { margin: .8rem 0; border: 1px solid var(--border, #cbd5e1); border-radius: 9px; background: var(--panel, #f8fafc); }
+.material-job-details > summary, .material-custom-details > summary, .material-order-tools > summary { cursor: pointer; padding: .8rem 1rem; font-weight: 650; font-size: .85rem; }
+.material-job-details > summary > span, .material-custom-details > summary > span { display: inline; margin-left: .75rem; font-size: .8rem; font-weight: 400; color: var(--muted, #475569); }
+.material-job-details > .material-header-grid, .material-custom-body, .material-order-tools > p, .material-order-tools > .preview-toolbar { margin: 0; padding: .5rem 1rem 1rem; }
+.material-custom-body .section-heading { margin-bottom: .8rem; }
+.material-custom-notes { grid-column: span 2; }
+.material-empty { padding: 1rem; border: 1px dashed var(--border, #94a3b8); border-radius: 8px; }
+.material-empty p { font-size: .86rem; }
+.order-review .material-order-scroll { max-height: 38rem; overflow: auto; scroll-padding-top: 3.5rem; }
+.order-review .material-order-table { width: 100%; min-width: 64rem; table-layout: auto; font-size: .85rem; }
+.order-review .material-order-table > thead > tr > th { position: sticky; top: 0; z-index: 2; padding: .7rem .65rem; background: #26384f; color: #fff; text-align: left; }
+.order-review .material-order-table > tbody > tr > :is(td, th) { padding: .7rem .65rem; vertical-align: top; color: #172434; border-bottom: 1px solid #aebfd0; }
+.order-review .material-order-table > tbody > tr > th { text-align: left; background: inherit; font-weight: 650; }
+.order-review .material-order-table > tbody > tr > td:nth-child(1) { max-width: 8rem; overflow-wrap: anywhere; font-size: .78rem; }
+.order-review .material-order-table > tbody > tr > th.material-name { min-width: 11rem; }
+.order-review .material-order-table > tbody > tr > td:nth-child(3) { min-width: 8rem; }
+.order-review .material-order-table > tbody > tr > td:nth-child(7) { min-width: 17rem; max-width: 30rem; }
+.order-review .material-order-table > tbody > tr > td:nth-child(8) { min-width: 9rem; }
+.order-review .material-order-table input { width: 100%; min-width: 4.5rem; border: 1px solid #64748b; border-radius: 5px; padding: .5rem; color: #172434; background: #fff; }
+.order-review .material-order-table input[aria-invalid="true"] { border: 2px solid #be3343; }
+.order-review .material-order-table .material-number, .order-review .removed-materials-table .material-number { text-align: right; font-variant-numeric: tabular-nums; }
+.material-number input { text-align: right; }
+.material-calculated { display: block; margin-top: .35rem; min-width: 7.5rem; font-size: .74rem; font-weight: 400; line-height: 1.4; color: #475569; }
+.material-adjustment-badge, .material-custom-badge { display: block; width: fit-content; margin-top: .4rem; padding: .18rem .35rem; border-radius: 4px; background: #fff0d4; border: 1px solid #be924e; color: #614515; font-size: .7rem; font-weight: 600; }
+.material-custom-badge { background: #edf2fa; border-color: #92a4bf; color: #294269; }
+.material-row-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.material-row-actions .small-btn { font-size: .76rem; padding: .4rem .55rem; }
+.material-row-actions > .order-review-error { flex-basis: 100%; }
+.material-saved-note { display: block; flex-basis: 100%; color: #175c40; font-size: .74rem; font-weight: 600; }
+.material-order-notes { display: block; line-height: 1.5; font-size: .8rem; }
+.material-cut-adjustment { margin: .5rem 0; color: #79521c; font-size: .75rem; line-height: 1.4; font-weight: 600; }
+.material-cut-details { margin-top: .6rem; font-size: .76rem; font-weight: 400; }
+.material-cut-details summary { cursor: pointer; font-weight: 650; line-height: 1.5; }
+.material-cut-details p { line-height: 1.45; }
+.material-cut-scroll { max-height: 23rem; overflow: auto; margin-top: .45rem; scroll-padding-top: 2.7rem; }
+.material-cut-details table { width: 100%; min-width: 20rem; border-collapse: collapse; font-size: .74rem; }
+.material-cut-details table th, .material-cut-details table td { padding: .45rem; }
+.material-cut-details table thead th { position: sticky; top: 0; z-index: 1; background: #e6edf5; color: #172434; text-align: left; }
+.material-cut-details table .material-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.material-stock-assignments { margin-top: .7rem; }
+.material-stock-assignments table { min-width: 32rem; }
+.material-piece-references { margin-top: .35rem; overflow-wrap: anywhere; }
+.material-piece-references summary { font-weight: 400; }
+.material-cut-sequence { min-width: 10rem; overflow-wrap: anywhere; }
+.order-review-sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+@media (max-width: 700px) {
+  .construction-cad-panel { padding: .8rem; }
+  .cad-sheet-nav ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cad-page-navigation { flex-wrap: wrap; gap: .4rem; }
+  .cad-sheet-controls > label, .cad-detail-options-body > label { width: 100%; }
+  .cad-sheet-controls select, .cad-detail-options select { width: 100%; }
+  .material-review-filters > label { flex: 1 1 100%; }
+  .material-review-results { display: block; }
+  .material-custom-notes { grid-column: auto; }
+  .material-job-details > summary > span, .material-custom-details > summary > span { display: block; margin: .3rem 0 0 1rem; }
+  .order-review .material-order-scroll { max-height: 70vh; }
+}
+@media print {
+  .cad-sheet-nav, .cad-sheet-controls, .cad-detail-options, .cad-export-scope, .material-review-filters { display: none; }
+  .cad-sheet-preview, .order-review .material-order-scroll, .material-cut-scroll { max-height: none; overflow: visible; }
+}

@@ -5,6 +5,7 @@ Input units are feet; CAD solids are millimetres. Optional STEP output is an
 offline QA example, not an application STEP-export feature.
 """
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -34,9 +35,13 @@ class PlanPolygon:
     def distance(self, point):
         return self.face.distance(point) / 304.8
 
+    def boundary_distance(self, point):
+        return self.face.outerWire().distance(point) / 304.8
+
 
 def check(path: Path, output: Path, step_output: Path | None = None):
-    data = json.loads(path.read_text())
+    input_bytes = path.read_bytes()
+    data = json.loads(input_bytes)
     parts = data['parts']
     assert len({p['id'] for p in parts}) == len(parts), 'Duplicate installed-part ID'
     assert len({c['id'] for c in data['connections']}) == len(data['connections']), 'Duplicate connection ID'
@@ -53,6 +58,8 @@ def check(path: Path, output: Path, step_output: Path | None = None):
         joists = [p for p in same if p['kind'] == 'joist']
         rims = [p for p in same if p['kind'] == 'rim']
         nailers = [p for p in same if p['kind'] == 'flat-nailer']
+        carriers = [p for p in same if p['kind'] == 'support-carrier']
+        beams = [p for p in same if p['kind'] == 'beam']
         finishes = [p for p in same if p['kind'] in ('field-board', 'picture-frame', 'breaker')]
         pairs = [(a, b) for a in joists for b in rims]
         pairs += [(a, b) for a in nailers for b in joists + rims]
@@ -61,20 +68,45 @@ def check(path: Path, output: Path, step_output: Path | None = None):
             area = shapes[a['id']].intersection_area(shapes[b['id']])
             if area > 1e-7:
                 overlaps.append({'a': a['id'], 'b': b['id'], 'area_sq_in': area * 144})
+        # A flat nailer intentionally overlaps its lower carrier in plan. Only
+        # positive three-dimensional intersections are clashes; shared bearing
+        # faces have zero volume. This independently checks the new real support
+        # members against rims, joists, beams, nailers and one another.
+        carrier_pairs = [(a, b) for a in carriers for b in joists + rims + beams + nailers]
+        carrier_pairs += [(a, b) for i, a in enumerate(carriers) for b in carriers[i + 1:]]
+        for a, b in carrier_pairs:
+            height = min(a['zTop'], b['zTop']) - max(a['zBottom'], b['zBottom'])
+            if height <= 1e-8:
+                continue
+            area = shapes[a['id']].intersection_area(shapes[b['id']])
+            if area > 1e-7:
+                overlaps.append({'a': a['id'], 'b': b['id'], 'volume_cu_in': area * height * 1728})
     known = {p['id']: p for p in parts}
     invalid_contacts = []
+    checked_contact_kinds = {'deck-board-bearing', 'joist-to-beam', 'flat-support-bearing', 'support-carrier-end'}
+    contact_counts = {}
     for c in data['connections']:
         assert c['holePattern'] is None, 'Unverified drilling geometry was invented'
         assert all(ref in known for ref in c['partIds']), 'Connection references a missing part'
-        if c['kind'] in ('deck-board-bearing', 'joist-to-beam'):
+        if c['kind'] in checked_contact_kinds:
+            contact_counts[c['kind']] = contact_counts.get(c['kind'], 0) + 1
             point = cq.Vertex.makeVertex(c['point']['x'] * 304.8, c['point']['y'] * 304.8, 0)
             for ref in c['partIds']:
+                part = known[ref]
                 if shapes[ref].distance(point) > 1e-6:
                     invalid_contacts.append({'connection': c['id'], 'part': ref,
                                              'offset_in': shapes[ref].distance(point) * 12})
+                if not part['zBottom'] - 1e-7 <= c['point']['z'] <= part['zTop'] + 1e-7:
+                    invalid_contacts.append({'connection': c['id'], 'part': ref, 'error': 'anchor outside member elevation'})
+                if c['kind'] == 'flat-support-bearing':
+                    seat = part['zTop'] if part['kind'] == 'support-carrier' else part['zBottom']
+                    if abs(c['point']['z'] - seat) > 1e-7:
+                        invalid_contacts.append({'connection': c['id'], 'part': ref, 'error': 'anchor is not on the common bearing face'})
+                if c['kind'] == 'support-carrier-end' and shapes[ref].boundary_distance(point) > 1e-6:
+                    invalid_contacts.append({'connection': c['id'], 'part': ref, 'error': 'end attachment is not on a shared plan boundary'})
     # Orthogonal constant-thickness members have independently constructible
     # solids. Pitched profiles/illustrative kit parts are not replaced by boxes.
-    kinds = {'rim', 'joist', 'beam', 'flat-nailer', 'field-board', 'picture-frame', 'breaker', 'tread', 'riser', 'landing', 'footing'}
+    kinds = {'rim', 'joist', 'beam', 'flat-nailer', 'support-carrier', 'field-board', 'picture-frame', 'breaker', 'tread', 'riser', 'landing', 'footing'}
     solids = []
     checks = []
     mm_per_ft = 304.8
@@ -103,10 +135,17 @@ def check(path: Path, output: Path, step_output: Path | None = None):
         restored = cq.importers.importStep(str(step_output)).val()
         assert restored.isValid() and len(restored.Solids()) == len(solids)
         assert abs(restored.Volume() - compound.Volume()) <= compound.Volume() * 1e-8
-        roundtrip = {'solids': len(restored.Solids()), 'valid': True, 'volume_preserved': True}
-    report = {'source': path.name, 'cadquery_version': cq.__version__, 'parts': len(parts),
+        roundtrip = {'file': step_output.name, 'sha256': hashlib.sha256(step_output.read_bytes()).hexdigest(),
+                     'solids': len(restored.Solids()), 'valid': True, 'volume_preserved': True}
+    report = {'source': path.name, 'input_sha256': hashlib.sha256(input_bytes).hexdigest(),
+              'cadquery_version': cq.__version__, 'parts': len(parts),
               'connections': len(data['connections']), 'valid_polygons': len(shapes),
               'overlap_errors': overlaps, 'contact_errors': invalid_contacts,
+              'checked_contact_kinds': contact_counts,
+              'support_carriers': sum(p['kind'] == 'support-carrier' for p in parts),
+              'checked_overlap_classes': ['joist/rim plan', 'flat-nailer/joist-or-rim plan',
+                                          'finish/finish plan', 'support-carrier/framing-or-flat-nailer volume',
+                                          'support-carrier/support-carrier volume'],
               'validated_solids': len(solids), 'solid_volumes': checks, 'step_roundtrip': roundtrip}
     output.write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps({k: v for k, v in report.items() if k not in ('solid_volumes', 'overlap_errors', 'contact_errors')}, indent=2))

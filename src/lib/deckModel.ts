@@ -789,10 +789,10 @@ export function buildDeckModel(inputs: DeckInputs): DeckModel {
   const blockingRows = Math.max(0, pictureFrameCount) + Math.max(0, breakerBoardCount);
   const finishSupport=planDeckFinishSupport({points,edgeSegments:segments,joistDirection,
     joistPositions:joistAxisPositions,pictureFrameSegments,pictureFrameCount,breakerBoardCount,breakerBoardPositions,
-    pictureFrameFaceFts,breakerFaceFts,fasciaThicknessFt});
-  const blockingLf = round2(finishSupport.totalLinearFt);
-  const blockingCount = finishSupport.pieces.length;
-  const blockingBoardCount = finishSupport.stock.reduce((sum,stock)=>sum+stock.quantity,0);
+    pictureFrameFaceFts,breakerFaceFts,fasciaThicknessFt,joistSize,houseEdgeIndices,pictureFrameHouseSide});
+  const blockingLf = round2(finishSupport.totalLinearFt+finishSupport.carriers.reduce((sum,p)=>sum+p.lengthFt,0));
+  const blockingCount = finishSupport.pieces.length+finishSupport.carriers.length;
+  const blockingBoardCount = [...finishSupport.stock,...finishSupport.carrierStock].reduce((sum,stock)=>sum+stock.quantity,0);
   const joistTapeLf = round2(joistLengthsRaw.reduce((sum, length) => sum + length, 0) + doubleBandLf / 2);
   const joistHangers = joistCount * 2;
   const angledJoistHangers = segments.filter((segment) => segment.orientation === 'angled').reduce((sum, segment) => sum + Math.max(1, Math.ceil(segment.length / JOIST_SPACING)), 0);

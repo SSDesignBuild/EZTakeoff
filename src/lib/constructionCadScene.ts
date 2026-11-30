@@ -28,16 +28,25 @@ export interface CadView { id: string; projection: 'plan' | 'elevation' | 'profi
   axis?: 'x' | 'y' | 'station'; partIds: string[]; connectionIds: string[];
   stationAxis?: { origin: CadPoint; direction: CadPoint };
   clip?: { minX: number; minY: number; maxX: number; maxY: number } }
+export type ConstructionDocumentMode = 'crew' | 'detail';
+export type ConstructionSheetPurpose = 'overview' | 'decking' | 'framing' | 'elevation' | 'footings' | 'stairs' | 'railing';
 export interface ConstructionSheet { id: string; title: string; scale: number;
-  width: number; height: number; entities: CadEntity[]; views?: CadView[] }
+  width: number; height: number; entities: CadEntity[]; views?: CadView[];
+  purpose?: ConstructionSheetPurpose;
+  /** Compact finish cut groups for pieces too small to carry a readable length tag. */
+  cutGroups?: { key: string; partIds: string[]; tierId: string; kind: string; quantity: number; lengthFt: number; maxWidthIn: number; printed: boolean }[];
+  /** Installed connection allowances shown on this sheet, separate from purchase overrides. */
+  hardware?: { key: string; kind: string; connectionIds: string[];
+    items: { name: string; quantity: number; unit: string }[] }[] }
 export interface ConstructionDrawingSet { sheets: ConstructionSheet[]; blocks: CadBlock[];
   title: string; revision: string; issues: string[]; warnings: string[];
+  documentMode?: ConstructionDocumentMode;
   /** Complete user values; title blocks use bounded display copies only. */
   projectMetadata?: { jobName: string; address: string; phone: string; revision: string };
   assemblyPartIds?: string[]; assemblyConnectionIds?: string[];
   modelFacts: { tier: string; postCount: number; footingDiameterIn: number;
     footingDepthIn: number; concreteBags: number; stairCount: number;
-    landings: { widthFt: number; depthFt: number; thicknessIn: number; bags80lb: number }[] }[] }
+    landings: { widthFt: number; depthFt: number; thicknessIn: number; bags80lb: number; volumeCuFt?: number; wasteAdjustedCuFt?: number }[] }[] }
 
 export const CAD_SHEET_WIDTH = 17 * 72;
 export const CAD_SHEET_HEIGHT = 11 * 72;

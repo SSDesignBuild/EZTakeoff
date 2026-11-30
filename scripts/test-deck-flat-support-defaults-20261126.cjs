@@ -98,15 +98,15 @@ for(const boardRun of ['width','projection']){
   const single=verifySupport(singleModel);
   const double=verifySupport(buildDeckModel(values({boardRun,pictureFrameCount:2})));
   const triple=verifySupport(buildDeckModel(values({boardRun,pictureFrameCount:3})));
-  assert.ok(single.pieces.length>0&&single.pieces.every(p=>p.nominalSize==='2x6'));
-  const requiredClearIn=singleModel.pictureFrameFaceFts[0]*12-singleModel.fasciaThicknessFt*12-.75-3+1.5;
-  near(Math.max(...single.pieces.map(p=>p.widthFt))*12,requiredClearIn,'Single-frame clear width uses actual fascia/board faces and double-rim occupancy');
+  assert.ok(single.pieces.length>0&&single.pieces.every(p=>p.nominalSize==='2x10'));
+  near(Math.max(...single.pieces.map(p=>p.widthFt))*12,8.25,'Single-frame flat support fills the actual clear rim-to-first-joist bay');
   near(Math.max(...double.pieces.map(p=>p.widthFt))*12,8.25,'Double-frame clear width before first joist');
   assert.ok(double.pieces.some(p=>p.nominalSize==='2x10'),'Double picture frame orders wider flat lumber');
-  assert.ok(triple.coveredAreaSqFt>double.coveredAreaSqFt&&double.coveredAreaSqFt>single.coveredAreaSqFt);
-  for(const [count,width,size] of [[1,3.5,'2x6'],[2,6.3125,'2x8'],[3,9.125,'2x10']]){
+  assert.ok(triple.coveredAreaSqFt>double.coveredAreaSqFt);
+  near(double.coveredAreaSqFt,single.coveredAreaSqFt,'One full outer bay supports both single and double picture-frame courses');
+  for(const [count,width,size] of [[1,10.5,'2x12'],[2,10.5,'2x12'],[3,10.5,'2x12']]){
     const breaker=verifySupport(buildDeckModel(values({boardRun,breakerBoardCount:count})));
-    near(Math.max(...breaker.pieces.map(p=>p.widthFt))*12,width,'Breaker flat-rip width');
+    near(Math.max(...breaker.pieces.map(p=>p.widthFt))*12,width,'Breaker support fills touched clear joist bays');
     assert.ok(breaker.pieces.some(p=>p.nominalSize===size));
   }
   verifySupport(buildDeckModel(values({boardRun,pictureFrameCount:3,breakerBoardCount:3,

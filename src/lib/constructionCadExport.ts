@@ -1,6 +1,13 @@
 import { CAD_LAYERS, cadFeet, cadText, dimensionGeometry, sheetPrimitives,
   type CadPrimitive, type CadPoint, type ConstructionDrawingSet } from './constructionCadScene';
 
+/** Current-sheet export uses the exact reviewed scene. Source metadata and
+ * original sheet numbers remain intact; no reflow or input mutation occurs. */
+export function selectConstructionSheets(set: ConstructionDrawingSet, sheetIds: readonly string[]): ConstructionDrawingSet {
+  const selected = new Set(sheetIds);
+  return { ...set, sheets: set.sheets.filter(sheet => selected.has(sheet.id)) };
+}
+
 /** Native PDF paths and Standard-14 text: no canvas, image, screenshot or
  * third-party runtime is involved. Courier keeps preview/print line wrapping
  * deterministic. PDF page dimensions are physical 17 x 11 inches. */

@@ -35,9 +35,10 @@ function asCut(id:string,face:readonly P[],direction:DeckPoint,widthFt:number,ex
     lengthFt:end-start,widthFt,...extra};
 }
 /**
- * Square corners use full horizontal bands and butted vertical bands. On an
- * angled/custom corner the following member is scribed to the preceding
- * footprint. Subtraction makes each physical ply disjoint, including notches.
+ * Install one perimeter ply before the next. At square corners this staggers
+ * the adjacent full-depth butt seams by one dressed ply (1.5 in), instead of
+ * butting both side plies against a complete front/back pack. No half-depth
+ * lap or structural notch is cut. Angled/custom ends are scribed in plan.
  * This is a cut/setout convention, not a connection or structural approval.
  */
 export function planRimPlies(points:DeckPoint[],edges:DeckEdgeSegment[]):FramingCut[]{
@@ -46,11 +47,10 @@ export function planRimPlies(points:DeckPoint[],edges:DeckEdgeSegment[]):Framing
   const winding=area(points.map(p=>[p.x,p.y] as P))<0?-1:1;
   const occupied:P[][]=[],result:FramingCut[]=[];
   const sorted=[...edges].sort((a,b)=>(a.orientation==='horizontal'?0:1)-(b.orientation==='horizontal'?0:1)||a.index-b.index);
-  for(const edge of sorted){
+  for(let ply=0;ply<2;ply++)for(const edge of sorted){
     const dx=edge.end.x-edge.start.x,dy=edge.end.y-edge.start.y,length=Math.hypot(dx,dy);
     if(length<eps)continue;
     const direction={x:dx/length,y:dy/length},normal={x:-dy/length*winding,y:dx/length*winding};
-    for(let ply=0;ply<2;ply++){
       const at=(p:DeckPoint,offset:number):P=>[p.x+normal.x*offset,p.y+normal.y*offset];
       const face=[at(edge.start,ply*FRAMING_PLY_FT),at(edge.end,ply*FRAMING_PLY_FT),
         at(edge.end,(ply+1)*FRAMING_PLY_FT),at(edge.start,(ply+1)*FRAMING_PLY_FT)];
@@ -59,9 +59,8 @@ export function planRimPlies(points:DeckPoint[],edges:DeckEdgeSegment[]):Framing
       faces=mergeDeckFaces(faces).filter(p=>deckFaceArea(p)>eps);
       for(const [piece,poly]of faces.entries()){
         const cut=asCut(`R-E${edge.index+1}-P${ply+1}-${piece+1}`,poly,direction,FRAMING_PLY_FT,{edgeIndex:edge.index,ply});
-        if(cut.lengthFt>eps){result.push(cut);occupied.push(poly);}
+        if(cut.lengthFt>eps){result.push(cut);occupied.push(...triangulateDeckFace(poly));}
       }
-    }
   }
   return result.sort((a,b)=>(a.edgeIndex??0)-(b.edgeIndex??0)||(a.ply??0)-(b.ply??0)||a.id.localeCompare(b.id));
 }
@@ -74,7 +73,8 @@ export function planJoistCuts(points:DeckPoint[],edges:DeckEdgeSegment[],directi
   for(const [stationIndex,station]of positions.entries()){
     const from=vertical?{x:station,y:min}:{x:min,y:station},to=vertical?{x:station,y:max}:{x:max,y:station};
     let faces=withinDeck(memberFootprint(from,to,FRAMING_PLY_FT).map(p=>[p.x,p.y] as P),triangles);
-    for(const rim of rims)faces=faces.flatMap(face=>subtractDeckFace(face,rim.footprint.map(p=>[p.x,p.y] as P)));
+    for(const rim of rims)for(const triangle of triangulateDeckFace(rim.footprint.map(p=>[p.x,p.y] as P)))
+      faces=faces.flatMap(face=>subtractDeckFace(face,triangle));
     faces=mergeDeckFaces(faces).filter(p=>deckFaceArea(p)>eps).sort((a,b)=>Math.min(...a.map(p=>p[vertical?1:0]))-Math.min(...b.map(p=>p[vertical?1:0])));
     for(const [index,face]of faces.entries()){
       const cut=asCut(`J${stationIndex+1}-${index+1}`,face,vertical?{x:0,y:1}:{x:1,y:0},FRAMING_PLY_FT,{stationIndex});
@@ -83,7 +83,7 @@ export function planJoistCuts(points:DeckPoint[],edges:DeckEdgeSegment[],directi
   }
   return result;
 }
-export const framingDepthFt=(size:string)=>({ '2x8':7.25,'2x10':9.25,'2x12':11.25,PSL:11.875 }[size]??9.25)/12;
+export const framingDepthFt=(size:string)=>({ '2x4':3.5,'2x6':5.5,'2x8':7.25,'2x10':9.25,'2x12':11.25,PSL:11.875 }[size]??9.25)/12;
 
 /** Representative legacy saddle silhouette, with real beam clearance.
  * Subtract the pack from the square post even at angled beams, so rotated

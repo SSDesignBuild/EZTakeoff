@@ -1,12 +1,13 @@
 import type { DeckModel } from './deckModel';
 import { buildConstructionAssembly } from './constructionAssembly';
 import { addInstallerAssemblySheets, addConstructionScaleBar } from './constructionCadInstaller';
+import { addCrewAssemblySheets } from './constructionCadCrew';
 import type { ConsultationProject } from './consultationProject';
 import { planStairLandings, type StairLandingPlan } from './stairConcreteLanding';
 import type { MaterialItem } from './types';
 import { CAD_SHEET_WIDTH, CAD_SHEET_HEIGHT, cadText, line, poly, rect,
   text, wrapped, dimension, type CadBlock,
-  type ConstructionSheet, type ConstructionDrawingSet } from './constructionCadScene';
+  type ConstructionSheet, type ConstructionDrawingSet, type ConstructionDocumentMode } from './constructionCadScene';
 
 type Values = Record<string, string | number | boolean>;
 interface Tier { label: string; deck: DeckModel; heightFt: number; values: Values; landings: StairLandingPlan[] }
@@ -60,7 +61,7 @@ function symbolFor(deck: DeckModel): CadBlock {
 }
 /** Build from the production model, never from SVG/canvas pixels or a second
  * takeoff. Displayed order rows retain the customer's saved overrides. */
-export function buildConstructionDrawingSet(values: Values, items: MaterialItem[], options: { revision?: string; issues?: string[]; computedItems?: MaterialItem[]; project?: ConsultationProject; extraSheets?: ConstructionSheet[] } = {}): ConstructionDrawingSet {
+export function buildConstructionDrawingSet(values: Values, items: MaterialItem[], options: { mode?: ConstructionDocumentMode; revision?: string; issues?: string[]; computedItems?: MaterialItem[]; project?: ConsultationProject; extraSheets?: ConstructionSheet[] } = {}): ConstructionDrawingSet {
   const assembly = buildConstructionAssembly(values, { project: options.project });
   const tiers: Tier[] = assembly.tiers.map(t => ({ ...t, label: t.label.toUpperCase(),
     landings: planStairLandings(t.deck.stairPlacements.map(p => p.width), t.values) }));
@@ -76,7 +77,7 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
     ...(revisionCaption.shortened ? [['Full revision', projectMetadata.revision]] : []),
   ];
   const set: ConstructionDrawingSet = { sheets: [], blocks: [], title: String(values.poJobName || 'S&S Design Build - Deck construction sheets'), revision,
-    projectMetadata,
+    projectMetadata, documentMode: options.mode ?? 'crew',
     issues: [...(options.issues ?? []), ...assembly.issues, ...tiers.flatMap(t => t.deck.postLayoutIssues)], warnings: [...assembly.notes], modelFacts: tiers.map(t => ({ tier: t.label,
       postCount: t.deck.postCount, footingDiameterIn: t.deck.footingDiameterIn, footingDepthIn: t.deck.footingDepthIn,
       concreteBags: t.deck.concreteBags, stairCount: t.deck.stairCount, landings: t.landings })) };
@@ -144,6 +145,10 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
     }
   };
 
+  if (set.documentMode === 'crew') {
+    for (const tier of tiers) { const block = symbolFor(tier.deck); if (!set.blocks.some(b => b.name === block.name)) set.blocks.push(block); }
+    addCrewAssemblySheets({ set, newSheet }, assembly, items, options.project);
+  } else {
   addInstallerAssemblySheets({ set, newSheet, tablePages }, assembly);
 
   for (const tier of tiers) {
@@ -226,6 +231,7 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
   if (options.extraSheets?.length) set.sheets.push(...options.extraSheets);
   // Physical drawings lead the print set; detailed registers follow as an appendix.
   set.sheets.sort((a, b) => Number(b.scale > 1) - Number(a.scale > 1));
+  }
   set.sheets.forEach((s, index) => {
     addConstructionScaleBar(s);
     rect(s, 24, 24, 1176, 744, 'TITLE');

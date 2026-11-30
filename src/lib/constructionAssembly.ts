@@ -10,6 +10,7 @@ import { resolveBoardDimensions,resolveFasciaDimensions } from './deckProductDim
 import { planDeckFasciaCuts,planSubfloorCuts } from './constructionFinish';
 import { planPhysicalDeckBoards } from './deckPhysicalFinish';
 import { finishFastenerItems } from './deckFinishFasteners';
+import { FINISH_SUPPORT_REFERENCE_URL,FINISH_SUPPORT_SCREW_NAME } from './deckFinishSupportCarriers';
 import { planConstructionStair } from './constructionStairs';
 import { planStairFasciaCoverage } from './stairFasciaGeometry';
 import { planStairLandingForValues,landingSurface } from './stairConcreteLanding';
@@ -19,7 +20,7 @@ import { stairDrinkPostVertices } from './stairRailVisualGeometry';
 
 export type ConstructionValues=Record<string,string|number|boolean>;
 export interface ConstructionPoint3 { x:number;y:number;z:number; }
-export type ConstructionPartKind='post'|'footing'|'beam'|'joist'|'rim'|'flat-nailer'|'field-board'|'picture-frame'|'breaker'|'fascia'|'stair-stringer'|'tread'|'riser'|'stair-fascia'|'landing'|'rail-post'|'rail'|'picket'|'glass'|'cable'|'drink-rail'|'skirt-board'|'skirt-support'|'gate'|'subfloor';
+export type ConstructionPartKind='post'|'footing'|'beam'|'joist'|'rim'|'flat-nailer'|'support-carrier'|'field-board'|'picture-frame'|'breaker'|'fascia'|'stair-stringer'|'tread'|'riser'|'stair-fascia'|'landing'|'rail-post'|'rail'|'picket'|'glass'|'cable'|'drink-rail'|'skirt-board'|'skirt-support'|'gate'|'subfloor';
 export interface ConstructionSource {module:string;authority:string;notes:string[];url?:string;}
 export interface ConstructionPart {
   id:string;tierId:'M'|'L';kind:ConstructionPartKind;assemblyId:string;label:string;
@@ -75,7 +76,7 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
   const addCut=(cut:FramingCut,kind:'rim'|'joist')=>{
     const part=partFor(tier,cut.id,kind,'FR',`Pressure-treated ${deck.joistSize}`,cut.footprint,cut.from,cut.to,
       joistBottom,top,cut.widthFt,cut.lengthFt,source('constructionFraming.ts','Dressed 1.5-in framing; shared polygon cut geometry',
-        kind==='rim'?['Horizontal perimeter members pass square corners; adjoining members butt or are scribed to their exact footprints.']:['End faces terminate at actual double-rim faces.']),
+        kind==='rim'?['Square corner butt seams alternate by one dressed ply (1.5 in); each member remains full depth. Angled/custom ends are scribed to the shared footprint. This setout is not a structural connection approval.']:['End faces terminate at actual double-rim faces.']),
       {nominalSize:deck.joistSize,stockReference:kind==='joist'?`${deck.joistStockLength}-ft joist stock`:'Double-band cut schedule'});
     a.parts.push(part);return part;
   };
@@ -134,17 +135,33 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
       [{name:`${deck.joistSize} ${end.angled?'angled ':''}joist hanger`,quantity:1,unit:'ea'}],'deckHardwareGeometry.ts');
   }
   for(const contact of deck.hardware.beamContacts){
-    const parts=[contact.joistId,`${contact.beamId}-P1`,`${contact.beamId}-P2`].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});
+    const parts=[contact.joistId,...contact.beamPlyIds].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});
     addConnection(a,tier,contact.id,'joist-to-beam',parts,point3(contact.point,joistBottom),
-      [{name:'Rafter/hurricane tie',quantity:1,unit:'ea'}],'deckHardwareGeometry.ts');
+      [{name:'Rafter/hurricane tie',quantity:1,unit:'ea'}],'deckHardwareGeometry.ts',[
+        'One tie allowance per actual joist/beam support. Only the beam ply containing this physical anchor is linked; no extra tie is counted for the second ply.']);
   }
   for(const piece of deck.finishSupport.pieces){
     a.parts.push(partFor(tier,piece.id,'flat-nailer',piece.kind==='breaker'?'BR-SUPPORT':'PF-SUPPORT',`Pressure-treated ${piece.nominalSize}`,
       piece.corners,piece.from,piece.to,top-piece.thicknessFt,top,piece.widthFt,piece.lengthFt,
       source('deckFinishSupport.ts','Shared continuous flat backing and optimized stock cuts',[
         `Stock wide face ${piece.stockWidthFt*12}in; rip to ${piece.widthFt*12}in where shown.`,
-        'Connection hardware and allowable flat-member spans require the selected approved design; no fastener pattern inferred.']),
+        'Lowered carriers support the actual ends, stock splices and intermediate stations. Connection capacity and screw selection require the approved job detail; no fastener-hole pattern inferred.'],FINISH_SUPPORT_REFERENCE_URL),
       {nominalSize:piece.nominalSize,stockReference:deck.finishSupport.stock.filter(s=>s.cutIds.includes(piece.id)).map(s=>`${s.nominalSize}×${s.stockLengthFt}ft [${piece.id}]`).join('; ')}));
+  }
+  for(const carrier of deck.finishSupport.carriers){
+    a.parts.push(partFor(tier,carrier.id,'support-carrier',carrier.kind==='breaker'?'BR-SUPPORT':'PF-SUPPORT',`Pressure-treated ${carrier.nominalSize}`,
+      carrier.corners,carrier.from,carrier.to,top+carrier.topOffsetFt-carrier.depthFt,top+carrier.topOffsetFt,carrier.widthFt,carrier.lengthFt,
+      source('deckFinishSupportCarriers.ts','Shared lowered carrier blocking, fitted to the selected joist cavity',[
+        'Top is 1.5 in below joist top, in contact with the flat nailer underside; bottom stays above the dropped-beam plane.',
+        `Supports ${carrier.supportedPieceIds.join(', ')}. Ends follow actual clear framing faces; confirm custom end cuts and attachment design.`],FINISH_SUPPORT_REFERENCE_URL),
+      {nominalSize:carrier.nominalSize,stockReference:deck.finishSupport.carrierStock.filter(s=>s.cutIds.includes(carrier.id)).map(s=>`${s.nominalSize}×${s.stockLengthFt}ft [${carrier.id}]`).join('; ')}));
+  }
+  const supportParts=new Map(a.parts.filter(p=>p.tierId===tier.id).map(p=>[p.id,p]));
+  for(const connection of deck.finishSupport.connections){
+    const parts=connection.partIds.flatMap(id=>{const p=supportParts.get(`${tier.id}-${id}`);return p?[p]:[];});
+    addConnection(a,tier,connection.id,connection.kind,parts,point3(connection.point,top+connection.elevationOffsetFt),
+      [{name:FINISH_SUPPORT_SCREW_NAME,quantity:connection.screws,unit:'ea',spec:'Two per modeled attachment; exterior-grade screw specification and embedment require the approved job detail.'}],
+      'deckFinishSupportCarriers.ts',['Shared actual contact; two-screw ordering allowance. No nail substitution or unevidenced drilling pattern is specified.']);
   }
 }
 function addFinish(a:ConstructionAssembly,tier:ConstructionTier){
