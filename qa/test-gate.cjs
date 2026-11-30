@@ -15,3 +15,22 @@ test('local static server supports real SPA route and rejects bad asset, non-GET
 test('ordinary non-Netlify invocation fails closed, not a browser bypass',()=>{const r=spawnSync(process.execPath,[path.resolve(__dirname,'../scripts/run-browser-ci.cjs')],{env:{PATH:process.env.PATH},encoding:'utf8'});assert.notEqual(r.status,0);assert.match(r.stderr,/Use Netlify Git-built CI/);});
 test('config handler writes sanitized result, dimensions and no env',t=>{const d=temp(t);process.env.EZ_QA_RESULT_DIR=d;process.env.EZ_QA_BASE_URL='http://127.0.0.1:12345';const config=require('./cypress.config.cjs');const handlers={};config.e2e.setupNodeEvents((n,f)=>handlers[n]=f,{});assert.equal(handlers['before:browser:launch']({name:'electron',isHeadless:true},{preferences:{}}).preferences.width,1920);const r=passed();r.config={env:{SECRET:'never-publish'}};r.runs=[{tests:r.tests.map(x=>({title:['suite',x.name],state:x.state}))}];handlers['after:run'](r);const output=fs.readFileSync(path.join(d,'cypress-result.json'),'utf8');assert.ok(!output.includes('never-publish'));assert.equal(JSON.parse(output).tests.length,6);delete process.env.EZ_QA_RESULT_DIR;delete process.env.EZ_QA_BASE_URL;});
 test('exact six named specs and nine screenshot names are registered',()=>{const names=[];const script=path.resolve(__dirname,'e2e/visual.cy.cjs');global.describe=(n,f)=>f();global.it=(n,f)=>names.push(n);try{require(script);}finally{delete global.describe;delete global.it;}assert.deepEqual(names,contract.cases);const s=fs.readFileSync(script,'utf8');for(const name of contract.screenshots)assert.ok(s.includes("'"+name+"'"),name);assert.doesNotMatch(s,/\.skip\(|\.only\(|uncaught:exception/);});
+
+test('WebGL observer records the actual application context without creating one or changing attributes',()=>{
+ const {observeContexts}=require('./e2e/visual.cy.cjs');let calls=[];const gl={},ctx2d={};
+ class Canvas {getContext(...args){calls.push(args);return args[0]==='webgl2'?gl:ctx2d;}}
+ const seen=observeContexts({HTMLCanvasElement:Canvas}),c=new Canvas();assert.equal(calls.length,0);assert.equal(seen.get(c),undefined);
+ assert.equal(c.getContext('2d'),ctx2d);assert.equal(seen.get(c),undefined);
+ const attrs={alpha:true,preserveDrawingBuffer:true};assert.equal(c.getContext('webgl2',attrs),gl);assert.equal(seen.get(c),gl);assert.equal(calls[1][1],attrs);assert.equal(calls.length,2);
+});
+test('visual comparison requires meaningful visible changed pixels, not transparent or negligible noise',()=>{
+ const {changedPixels}=require('./e2e/visual.cy.cjs');const a=Uint8ClampedArray.from([0,0,0,0,20,30,40,255,10,20,30,255]);
+ const b=Uint8ClampedArray.from([255,255,255,0,23,35,44,255,50,20,30,255]);assert.equal(changedPixels(a,b),1);assert.equal(changedPixels(a,a),0);assert.throws(()=>changedPixels(a,b.slice(0,4)));
+});
+test('touch target uses actual SVG model transform and event carries primary pointer identity',()=>{
+ const {targetPoint,dispatchTouch}=require('./e2e/visual.cy.cjs');const nodes=[{cx:50,cy:50},{cx:770,cy:50}].map(v=>({getAttribute:k=>String(v[k])}));
+ const root={querySelectorAll:()=>nodes,createSVGPoint:()=>({matrixTransform(m){return{x:this.x*m.a+m.e,y:this.y*m.d+m.f};}}),getScreenCTM:()=>({a:.3,d:.3,e:5,f:20})};
+ const p=targetPoint(root,12,8);assert.equal(p.x,164);assert.equal(p.y,131);
+ let event;const el={ownerDocument:{defaultView:{PointerEvent:class{constructor(type,init){Object.assign(this,init,{type});}}}},dispatchEvent:e=>event=e};
+ dispatchTouch(el,'pointermove',p,7);assert.equal(event.pointerId,7);assert.equal(event.pointerType,'touch');assert.equal(event.isPrimary,true);assert.equal(event.clientX,164);assert.equal(event.buttons,1);assert.equal(event.button,-1);dispatchTouch(el,'pointerup',p,7);assert.equal(event.buttons,0);
+});
