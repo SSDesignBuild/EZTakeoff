@@ -1,75 +1,33 @@
-# EZTakeoff current checkpoint
+# EZTakeoff — living source of truth
 
-## November 26, 2026 - R4 crew plans and framing candidate
+Updated: 2026-11-30 01:52 UTC (November 29, 2026 Central). Read with [AGENTS.md](../AGENTS.md). This is the canonical mutable handoff; historical snapshots in release ZIPs or main are not current status. This branch is documentation only.
 
-Repository: `SSDesignBuild/EZTakeoff`. Production: https://eztakeoff.netlify.app.
-Netlify site: `afb809fb-cc3e-4b69-ae1a-1e8d5fd8c764`.
+## Verified production baseline
 
-Verified starting main is `aa611bae18207c92fbdd150f32d9afe45a9d2ed8`, merged
-through PR #41. Published Ready Git deploy `6b08f534a438ce93c2641527` was
-published November 26 at 9:14 p.m. CST. All 243 portable R3 source files matched
-that Git tree. R4 is a new candidate; a ZIP/build does not establish publication.
+- Repository: https://github.com/SSDesignBuild/EZTakeoff
+- Production: https://eztakeoff.netlify.app
+- Netlify site: afb809fb-cc3e-4b69-ae1a-1e8d5fd8c764
+- R4 main and published commit: 509d1f9a0dea0972279a9ccfe245be72c9f2f9c8
+- PR #42 merged; candidate head 97a0580a3d9ed90cda95186ce637479eeab49d14.
+- Published Git-built Ready production: 6b0cd200db6f571faa0aa046, November 29 at 7:34:55 PM Central.
+- GitHub main and Netlify current deploy/detail independently checked in this session; matching commit. Recheck at start of next session.
 
-## Permanent release workflow
+## Portable recovery
 
-Deliver grouped, thoroughly tested changes as a complete source-and-build ZIP
-and one owner-run PowerShell block. `Release-EZTakeoff.py` uses normal Git/GitHub
-CLI synchronization, exact Git-built Netlify preview verification, pinned PR
-merge, then published-main verification. No connector source writes, Create
-Tree, manual deployment, force push or automatic GitHub Actions. Proposed R4
-branch: `release/crew-plans-framing-20261126-r4`. Its expected main is the
-verified R3 commit above. Build/fix requests authorize implementation and testing;
-do not repeat permission questions.
+R4 archive: EZTakeoff_2026-11-26_R4_Source_and_Build.zip, SHA-256 e6d8b632cb9f4fdbc6e1d191de544dc324092e6cf6bb9d36b52e9b3897091637. Owner Downloads or ChatGPT Library by exact filename; verification report EZTakeoff_R4_Verification.md and sample EZTakeoff_R4_Crew_Planbook_Example.pdf. Archive was prepared against R3 main aa611bae18207c92fbdd150f32d9afe45a9d2ed8; now released. Do not rerun old release helper for new changes. Prefer clone of current verified main for fresh work. No private artifact access identifiers in this public file.
 
-Use a fresh native file download link for the release ZIP. The owner previously
-could not download an old sandbox link. Do not change a ZIP after publishing its
-checksum; the helper verifies every packaged file and preserves resumable state.
+## Current product state
 
-## R4 changes
+R4 adds seven default crew views (overview, decking, framing, elevation, footing specifications, stairs, railing), optional detailed registers, per-sheet and whole-set PDF/DXF exports, actual cut lengths and hardware keys. Staggered band plies, flat picture-frame/breaker nailers with lowered carriers, triangular rips and actual beam-ply contacts are shared physical geometry. Takeoff search/filter, calculated vs ordered quantities, row reset and feedback preserve saved overrides and full-order exports.
 
-- Default crew plans follow the requested seven views: overview, deck boards,
-  framing, side elevation, footing specifications, stairs and railing. Omit
-  inapplicable stair/rail views. Hardware keys belong on the relevant sheets.
-  Detailed R3 drawings/registers and the complete source-coordinate CSV remain
-  optional. Many distinct stair flights use readable continuations of that view.
-  Preview and single-sheet/whole-set PDF/DXF export use the same scene.
-- Double-band corners use full-height staggered ply ends. Flat picture-frame
-  and breaker supports occupy the required clear bays, with actual lowered
-  carriers supporting ends, joints and intermediate stations. Shared cut
-  geometry drives 3D, plans, optimized lumber and attachment allowances.
-  Rotated triangular rips retain their real outlines; beam connections reference
-  only the actual touched plies.
-- Crew navigation is visible and keyboard accessible. Export scope is explicit.
-  Material search/category/adjustment filters preserve whole-order exports.
-  Ordered and calculated quantities remain distinguishable. Per-row reset,
-  save feedback and reset undo preserve existing saved keys and model geometry.
-- `docs/CREW_PLANS_R4.md` records the manufacturer blocking reference and the
-  original UI guidance behind these choices. It supplements the inherited
-  source/units/exchange basis in `docs/CAD_ENGINEERING_R3.md`.
+R3 retains physical installer CAD, exact member cuts, product-specific board widths/thickness, enclosure-aware railing, door/receiver and roof clearance corrections, structured cuts and stock assignments. R2 retains reference-guided S-curves, no arbitrary sunroom closure board, concrete defaults, quick-action navigation, user-authorized railing images, symmetric lighting, all enabled lenses glowing, fan lights and stair-post clearance. Preserve existing functionality, not only latest changes.
 
-R3 geometry, manufacturer dimensions, physical stairs/skirting, native CAD and
-enclosure/video fixes remain. R2 S-curve, patch-board removal, concrete defaults,
-quick-action navigation, owner railing photos and lighting improvements remain.
+Relevant files: src/lib/constructionFraming.ts, constructionAssembly.ts, deckFinishSupport.ts, constructionCadInstaller.ts, constructionCadScene.ts, constructionCadExport.ts, constructionProjectCad.ts; src/components/ConstructionCadPanel.tsx, MaterialTable.tsx, visual3d/DeckStructure3D.tsx; inspect current source for exact entry points. Detailed references: docs/CREW_PLANS_R4.md, docs/CAD_ENGINEERING_R3.md, docs/DEVELOPMENT_WORKFLOW.md.
 
-## Verification and continuation
+## Evidence and limits
 
-Read this archive's `VERIFICATION.md` and `CHECKPOINT.json` for completed checks,
-limits and the exact source digest. The canonical gate remains
-`npm run assets:sync && npm test && npm run build`. No later source mutation may
-reuse an earlier successful gate. Independent ezdxf/PDF and CadQuery/OpenCascade
-checks validate synthetic exports and physical solids. Carrier checks include
-positive-volume clashes and actual XY/Z bearing/end-attachment anchors.
+Prior R4 candidate verification reported 54 application suites, production build, 41 offline release-helper tests, 8 drawing cases/56 pages, 314 native dimensions, zero DXF audit errors/fixes or text overflow, 1851 solids and 9152 contact anchors across six fixtures, 396 checksummed payload files. See archived report for scope. These are prior-release results, not a new test run. Live browser/WebGL E2E was unavailable during candidate preparation. Current session verified deployment metadata, not app interactions or byte-level package parity. Post/beam details and unverified connector patterns remain field-verify; structural approval is separate. No application STEP export/browser CAD kernel yet.
 
-UI verification uses actual React components, state/event handlers and real
-export bytes. Local browser end-to-end/WebGL review remains unavailable; it
-must not be described as passed. No browser CAD kernel or application STEP
-exporter is included. Any STEP example is offline QA only. Unverified supplier
-internals, structural spans, foundations and post/beam connection details are
-not converted into approved fabrication or structural drawings.
+## Active work and next action
 
-Resume from this checkpoint and the latest verified ZIP/Git main/published
-deployment. Do not recursively reload prior conversations. Preserve Admin
-Takeoff, Studio, stock optimization, customer data and pricing. Raw customer
-videos and original manufacturer PDFs remain outside source. After owner
-release, verify PR/head/main/published deploy, record `release-result.json` and
-update this checkpoint. Keep this entry below 700 words.
+Current task: establish persistent cross-chat/Codex/Work continuity. No application edits or deployment requested. AGENTS.md created on continuity; this checkpoint replaces the stale status on that branch. No known unpublished application candidate from this conversation. Next session: read both canonical documents from continuity, verify main/deploy, retrieve any newer saved candidate before edits, then implement the owner's next request. Include AGENTS.md and a canonical checkpoint pointer/snapshot on main in the next normal tested code release; do not merge the continuity branch wholesale. Save progress to this branch at milestones and handoff; keep this record below 700 words. Use established source/build ZIP + one PowerShell release workflow.
