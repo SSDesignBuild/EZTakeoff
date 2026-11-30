@@ -1,3 +1,5 @@
+import type { ScreenDoorWall } from './pcaScreenDoorGeometry';
+import { cornerColumnTrim,hasSunroomWalls,wallHasIndependentGuard,isIrregularEnclosureDeck,perimeterWallRuns,planEnclosureCornerFrames,wallIsActive,wallSystem,enclosureRailCoverage,type PerimeterWall } from './enclosurePerimeter';
 import type { DeckModel } from './deckModel';
 import type { ConsultationProject } from './consultationProject';
 import { getCoverVisualProduct } from '../data/visualCatalog';
@@ -8,9 +10,9 @@ import { getRenaissanceExtrusion,makeRenaissanceFramePlan,
 import { renaissanceRoofPanelUndersideAtPost } from './renaissancePostClearance';
 import { ELITE_CATALOG_PROFILES } from './eliteAddARoomExtrusions';
 
-export type CoverWallSide='front'|'left'|'right'|'rear';
+export type CoverWallSide=ScreenDoorWall;
 export type PlanarPoint=[number,number];
-export interface RenaissanceWallRun{
+export interface RenaissanceWallRun extends PerimeterWall{
  id:CoverWallSide;
  from:PlanarPoint;
  to:PlanarPoint;
@@ -84,7 +86,7 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
     (z-(theoreticalBack-plan.rearOverhangFt))/plan.roofProjectionFt-.10;
  const screenRearSoffit=Math.min(soffitAt(frameLeft,back),soffitAt(frameRight,back));
  const screenFrontSoffit=Math.min(soffitAt(frameLeft,frameFront),soffitAt(frameRight,frameFront));
- const elite=project.coverScreenStyle==='elite-add-a-room';
+ const elite=hasSunroomWalls(project);
  const eliteSystem=project.eliteSunroom?.roomSystem==='2-nonthermal'?'2-nonthermal':'3-thermal';
  const wallCapHalfDepth=elite?inchToFoot(ELITE_CATALOG_PROFILES[eliteSystem].topOutsideIn)/2:0;
  // A level cap across the wall thickness must clear the downhill edge of
@@ -93,7 +95,7 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  const sideSoffitAt=(x:number,z:number)=>Math.min(
   soffitAt(x-wallCapHalfDepth,z),soffitAt(x+wallCapHalfDepth,z))-
   (elite?.125/12:0);
- const wallRuns:RenaissanceWallRun[]=[
+ const rectangleRuns:RenaissanceWallRun[]=[
   {id:'front',from:[frameLeft,frameFront],to:[frameRight,frameFront],
    topFrom:screenFrontSoffit,topTo:screenFrontSoffit},
   {id:'left',from:[frameLeft,back],to:[frameLeft,frameFront],
@@ -115,32 +117,54 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  const mainHeaderHeightFt=inchToFoot(profile.headerHeightIn);
  const frontBeamBottomFt=plan.frontTopFt-mainHeaderHeightFt;
  const rearBeamBottomFt=plan.backTopFt-mainHeaderHeightFt;
- const measuredRuns:RenaissanceWallMeasure[]=wallRuns.map(wall=>{
+ const irregular=isIrregularEnclosureDeck(model),columns=[...frontPosts,...rearPosts],postHalf=inchToFoot(profile.postOutsideIn)/2;
+ const legacyEdge=(w:RenaissanceWallRun)=>{
+  const horizontal=w.id==='front'||w.id==='rear';
+  const target=w.id==='front'?model.maxY:w.id==='rear'?model.minY:w.id==='left'?model.minX:model.maxX;
+  return model.edgeSegments.find(e=>horizontal?e.orientation==='horizontal'&&Math.abs(e.start.y-target)<.02:e.orientation==='vertical'&&Math.abs(e.start.x-target)<.02)?.index;
+ };
+ const perimeter=irregular?perimeterWallRuns(model,center,footprint/2+.10,plan.attached,
+  p=>{
+   const y=sideSoffitAt(...p);
+   return Math.abs(p[1]-frameFront)<.08?Math.min(y,frontBeamBottomFt):Math.abs(p[1]-back)<.08&&!plan.attached?Math.min(y,rearBeamBottomFt):y;
+  },p=>p[0]>=xMid-plan.roofWidthFt/2&&p[0]<=xMid+plan.roofWidthFt/2&&p[1]>=theoreticalBack-plan.rearOverhangFt&&p[1]<=theoreticalFront+plan.frontOverhangFt):null;
+ const rawRuns:RenaissanceWallRun[]=perimeter?.runs??rectangleRuns.map(r=>({...r,edgeIndex:legacyEdge(r)}));
+ const {corners,trim}=planEnclosureCornerFrames(rawRuns,project,columns,postHalf,bottomY);
+ const key=(p:PlanarPoint)=>p.map(v=>v.toFixed(5)).join(',');
+ const measuredRuns:RenaissanceWallMeasure[]=rawRuns.map(wall=>{
   const dx=wall.to[0]-wall.from[0],dz=wall.to[1]-wall.from[1];
   const centerSpan=Math.hypot(dx,dz);
-  const postHalf=inchToFoot(profile.postOutsideIn)/2;
-  const columnAt=(point:PlanarPoint)=>[...frontPosts,...rearPosts]
-   .some(post=>Math.hypot(post[0]-point[0],post[1]-point[1])<.025);
-  // Elite receivers mount on the INSIDE face of the existing cover
-  // columns. Center-to-center sections buried both receivers inside the
-  // structural posts and overstated every clear glazing opening.
-  const startTrim=columnAt(wall.from)?postHalf:0;
-  const endTrim=columnAt(wall.to)?postHalf:0;
-  const at=(distance:number):PlanarPoint=>[
-   wall.from[0]+dx*distance/Math.max(.01,centerSpan),
-   wall.from[1]+dz*distance/Math.max(.01,centerSpan),
-  ];
-  const topAt=(distance:number)=>wall.topFrom+
-   (wall.topTo-wall.topFrom)*distance/Math.max(.01,centerSpan);
-  const from=at(startTrim),to=at(centerSpan-endTrim);
-  const cap=wall.id==='front'?frontBeamBottomFt:
-    wall.id==='rear'?rearBeamBottomFt:null;
+  const startTrim=cornerColumnTrim(wall.from,wall.to,columns,postHalf)??trim.get(wall.id+'|'+key(wall.from))??0;
+  const endTrim=cornerColumnTrim(wall.to,wall.from,columns,postHalf)??trim.get(wall.id+'|'+key(wall.to))??0;
+  const at=(distance:number):PlanarPoint=>[wall.from[0]+dx*distance/Math.max(.01,centerSpan),wall.from[1]+dz*distance/Math.max(.01,centerSpan)];
+  const topAt=(distance:number)=>wall.topFrom+(wall.topTo-wall.topFrom)*distance/Math.max(.01,centerSpan);
+  const from=at(startTrim),to=at(Math.max(startTrim,centerSpan-endTrim));
+  const cap=wall.id==='front'?frontBeamBottomFt:wall.id==='rear'?rearBeamBottomFt:null;
   const topFrom=cap===null?topAt(startTrim):Math.min(topAt(startTrim),cap);
   const topTo=cap===null?topAt(centerSpan-endTrim):Math.min(topAt(centerSpan-endTrim),cap);
-  return {...wall,from,to,topFrom,topTo,bottomY,
-    widthFt:Math.hypot(to[0]-from[0],to[1]-from[1])};
+  return {...wall,from,to,topFrom,topTo,bottomY,widthFt:Math.hypot(to[0]-from[0],to[1]-from[1])};
+ }).filter(r=>r.widthFt>.3);
+ // Legacy rectangle screen runs retain seated endpoints for existing projects.
+ const wallRuns=irregular?measuredRuns:rawRuns;
+ const screenRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='screen').map(w=>{
+  if(irregular)return w;
+  const raw=rawRuns.find(r=>r.id===w.id)!;
+  // Preserve legacy screen soffit heights while terminating at physical post faces.
+  const length=Math.max(.01,Math.hypot(raw.to[0]-raw.from[0],raw.to[1]-raw.from[1]));
+  const topAt=(p:PlanarPoint)=>raw.topFrom+(raw.topTo-raw.topFrom)*Math.hypot(p[0]-raw.from[0],p[1]-raw.from[1])/length;
+  return {...w,topFrom:topAt(w.from),topTo:topAt(w.to)};
  });
+ const eliteRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='sunroom');
+ const issues=[...(perimeter?.issues??[])];
+ if(irregular&&screenRuns.some(r=>wallHasIndependentGuard(project,r.id)))issues.push('Irregular independent-guard layouts retain the shared joined screen inset; review guard clearance and selected inside/outside mounting detail.');
+ if(irregular&&rawRuns.some(r=>wallIsActive(project,r.id)))issues.push('Irregular enclosure is a perimeter setout. Confirm engineered roof/header support and corner receiver attachment before ordering.');
  return {plan,profile,xMid,zMid,theoreticalBack,theoreticalFront,
   frontPosts,rearPosts,frameLeft,frameRight,back,frameFront,
-  screenRearSoffit,screenFrontSoffit,wallRuns,measuredRuns,bottomY};
+  screenRearSoffit,screenFrontSoffit,wallRuns,rawRuns,measuredRuns,screenRuns,eliteRuns,corners,issues,irregular,bottomY};
+}
+export function visibleEnclosureRailModel(model:DeckModel,project:ConsultationProject,deckHeight:number):DeckModel{
+ if(project.coverFamily==='none'||!project.coverScreenStyle||project.coverScreenStyle==='none')return model;
+ const cover=planRenaissanceCoverWalls(model,project,[0,0],deckHeight);
+ const railCoverage=enclosureRailCoverage(model,project,cover.rawRuns);
+ return {...model,railCoverage,manualRailingEdges:[...new Set(railCoverage.map(r=>r.edgeIndex))]};
 }

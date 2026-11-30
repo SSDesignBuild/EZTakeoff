@@ -981,7 +981,8 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
                     </g>;
                   })}
                   {beam.postSpecs.map((post, postIndex) => {
-                    const p = pointOnBeam(post.x);
+                    const installed=model.postLocations.find(p=>p.beamIndex===index&&p.id===post.id);
+                    const p = installed?toSvgPoint(installed):pointOnBeam(post.x);
                     const active = selectedPost?.beamIndex === index && selectedPost.id === post.id;
                     return <g key={post.id}>
                       <rect x={p.x - 7} y={p.y - 7} width={14} height={14} rx={2}
@@ -999,7 +1000,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
             {!drawingSequence && model.angledBeamLines?.map((beam, index) => {
               const a = toSvgPoint(beam.start);
               const b = toSvgPoint(beam.end);
-              return <g key={`angled-beam-${index}`}><line x1={a.x} y1={a.y - 3} x2={b.x} y2={b.y - 3} className="beam-line beam-line-editable" /><line x1={a.x} y1={a.y + 3} x2={b.x} y2={b.y + 3} className="beam-line beam-line-secondary" />{beam.postPoints.map((post, postIndex) => { const p = toSvgPoint(post); return <rect key={`angled-post-${index}-${postIndex}`} x={p.x - 4} y={p.y - 4} width={8} height={8} className="post-lock" />; })}</g>;
+              return <g key={`angled-beam-${index}`}><line x1={a.x} y1={a.y - 3} x2={b.x} y2={b.y - 3} className="beam-line beam-line-editable" /><line x1={a.x} y1={a.y + 3} x2={b.x} y2={b.y + 3} className="beam-line beam-line-secondary" />{beam.postPoints.map((post, postIndex) => { const p = toSvgPoint(model.postLocations.find(p=>p.id===`angled-${beam.edgeIndex}-${postIndex}`)??post); return <rect key={`angled-post-${index}-${postIndex}`} x={p.x - 4} y={p.y - 4} width={8} height={8} className="post-lock" />; })}</g>;
             })}
             {points.map((point, index) => { const svgPoint = toSvgPoint(point); const isClosePoint = drawingSequence && index === 0 && points.length >= 3; return <g key={`${point.x}-${point.y}-${index}`}><circle cx={svgPoint.x} cy={svgPoint.y} r={selectedIndex === index ? 9 : 7} className={selectedIndex === index ? 'deck-point active' : isClosePoint ? 'deck-point close-target' : 'deck-point'} pointerEvents={mode === 'points' ? 'auto' : 'none'} onPointerDown={(event) => onPointPointerDown(event, index)} onClick={(event) => { event.stopPropagation(); if (drawingSequence && !isClosePoint) return; if (isClosePoint) { finishDrawing(); return; } setSelectedIndex(index); }} /><text x={svgPoint.x + 10} y={svgPoint.y - 10} className="deck-point-label">P{index + 1}{isClosePoint ? ' · close' : ''}</text></g>; })}
             {!drawingSequence && stairFootprints.map(flight => {

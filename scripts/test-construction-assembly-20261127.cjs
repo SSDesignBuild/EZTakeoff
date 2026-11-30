@@ -111,7 +111,7 @@ assert.ok(mixed.connections.filter(c=>c.kind==='board-fastener-allowance').every
 for(const postSizeChoice of ['6x6','8x8']){
   const d=buildDeckModel(values({postSizeChoice})),width=postSizeChoice==='6x6'?5.5/12:7.5/12,p=d.postLocations[0];
   const cheeks=planPostSaddleCheeks(d,p,width);near(cheeks.reduce((n,f)=>n+area(f),0),width*(width-3/12),'Real saddle leaves a3-in beam slot');
-  const beam=memberFootprint({x:p.x-width,y:p.y},{x:p.x+width,y:p.y},3/12);for(const cheek of cheeks)near(intersection(cheek,beam),0,'No impossible beam/cheek collision');
+  assert.equal(cheeks.length,1,'One retained shoulder, not a center slot');const beam=memberFootprint({x:p.bearingX-p.ux*width,y:p.bearingY-p.uy*width},{x:p.bearingX+p.ux*width,y:p.bearingY+p.uy*width},3/12);for(const cheek of cheeks)near(intersection(cheek,beam),0,'No impossible beam/cheek collision');
 }
 // Quantities from both tiers use actual contact counts; frame allowance stays independent.
 const multi=values({multiTierEnabled:true,lowerDeckShape:JSON.stringify(rect(8,6,0,12)),lowerDeckHeight:3,lowerManualRailingEdges:'[]'});
@@ -162,9 +162,9 @@ for(const [mainRail,lowerRail,custom] of [['wood','wood',true],['aluminum','wood
   const eligible=['wood','vinyl-composite'].includes(String(tier.values.railingType));
   return total+2*assembly.parts.filter(p=>p.tierId===tier.id&&(p.kind==='post'||eligible&&p.kind==='rail-post')).length;
  },0);
- const actualBolts=assembly.connections.flatMap(c=>c.hardware).filter(h=>h.name==='Carriage bolt sets').reduce((total,h)=>total+h.quantity,0);
+ const actualBolts=assembly.connections.flatMap(c=>c.hardware).filter(h=>h.name==='6 in FastenMaster VersaLOK screws').reduce((total,h)=>total+h.quantity,0);
  assert.equal(actualBolts,expectedBolts,'Two-set allowance at each actual eligible post connection on both tiers');
- assert.equal(order.materials.find(m=>m.name==='Carriage bolt sets').quantity,actualBolts,'Carriage bolt order matches main/lower modeled mount allowances');
+ assert.equal(order.materials.find(m=>m.name==='6 in FastenMaster VersaLOK screws').quantity,actualBolts,'VersaLOK allowance order matches main/lower modeled mount allowances');
  const topConnections=assembly.connections.filter(c=>c.kind==='stringer-to-rim');
  assert.ok(topConnections.some(c=>c.tierId==='M')&&topConnections.some(c=>c.tierId==='L'),'Fixture exercises actual stair tops on both tiers');
  assert.equal(topConnections.length,assembly.parts.filter(p=>p.kind==='stair-stringer').length);

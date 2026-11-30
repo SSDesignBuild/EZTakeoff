@@ -157,7 +157,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
   const [announcement,setAnnouncement]=useState('');
   const tabsRef=useRef<HTMLDivElement>(null);
   const addButton=useRef<HTMLButtonElement>(null);
-  const installedTabs=useMemo(()=>getFinishDockTabs(project),[project.values,project.coverFamily,project.coverScreenStyle]);
+  const installedTabs=useMemo(()=>getFinishDockTabs(project),[project.values,project.coverFamily,project.coverScreenStyle,project.coverWallSections]);
   const tabs:FinishDockTab[]=revealed&&!installedTabs.some(tab=>tab.category===revealed)
     ?[...installedTabs,...finishDockCategoryTabs(revealed).slice(0,1)]:installedTabs;
   const active=tabs.find(tab=>tab.id===activeId)??tabs[0];

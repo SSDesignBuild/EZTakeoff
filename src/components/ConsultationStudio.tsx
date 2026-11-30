@@ -1,3 +1,4 @@
+import { hasScreenWalls,hasSunroomWalls } from '../lib/enclosurePerimeter';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
 import { lazy, Suspense, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -265,6 +266,10 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <div className="studio-view-actions">
               <button type="button" className="ghost-btn small-btn" aria-expanded={!!inspectorSection}
                 onClick={()=>setInspectorSection(current=>current?null:'deck')}>Detailed options</button>
+              {hasScreenWalls(project)&&<button type="button" className="ghost-btn small-btn"
+                onClick={()=>{setInspectorSection('cover');setDetailsFocusRequest(value=>value+1);}}>Edit screen room walls</button>}
+              {hasSunroomWalls(project)&&<button type="button" className="ghost-btn small-btn"
+                onClick={()=>{setInspectorSection('sunroom');setDetailsFocusRequest(value=>value+1);}}>Edit sunroom walls</button>}
               <button type="button" className="ghost-btn small-btn" onClick={()=>setFitRequest(current=>current+1)}>Fit design</button>
               <button type="button" className="ghost-btn small-btn" aria-pressed={expandedView}
                 onClick={()=>setExpandedView(current=>!current)}>{expandedView?'Standard size':'Expand view'}</button>

@@ -1,3 +1,4 @@
+import {wallLabel,wallSystem,wallTreatment} from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { createEstimateHandoff } from './estimatingBridge';
 import { calculateEstimate } from './estimate';
@@ -87,6 +88,7 @@ export function consultationTakeoffScopeNotes(project:ConsultationProject):strin
     notes.push('Screen room selection: Dolce '+(project.coverScreenStyle==='dolce-open-view'?'open-view':'standard')+
       '; framing and kick panels '+screenColor+'; railing treatment '+(project.coverScreenRailTreatment??'integrated-kick').replace(/-/g,' ')+'.');
   }
+  for(const id of Object.keys(project.coverWallSections??{}) as (keyof NonNullable<ConsultationProject['coverWallSections']>)[])notes.push(`${wallLabel(id)}: ${wallSystem(project,id)}${wallSystem(project,id)==='screen'?' / '+wallTreatment(project,id):''}.`);
   return notes;
 }
 

@@ -1,0 +1,86 @@
+/* Fail-closed Cypress gate. Runs ONLY on an authorized build host or an explicitly
+ * invoked local development machine. No browser policy changes, no private fixtures. */
+'use strict';
+const fs=require('node:fs'),fsp=fs.promises,path=require('node:path'),os=require('node:os'),http=require('node:http'),crypto=require('node:crypto'),{spawn}=require('node:child_process');
+const contract=require('../qa/contract.cjs');
+const ROOT=path.resolve(__dirname,'..'),DIST=path.join(ROOT,'dist');
+const insist=(condition,message)=>{if(!condition)throw Error(message);};
+const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+function walk(root){return fs.readdirSync(root,{withFileTypes:true}).flatMap(e=>{const p=path.join(root,e.name);insist(!e.isSymbolicLink(),'Unexpected symlink: '+e.name);return e.isDirectory()?walk(p):[p];}).sort();}
+function manifest(root){return Object.fromEntries(walk(root).map(p=>[path.relative(root,p).split(path.sep).join('/'),sha(fs.readFileSync(p))]));}
+const digestManifest=m=>sha(JSON.stringify(Object.entries(m).sort(([a],[b])=>a<b?-1:a>b?1:0)));
+const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.woff2':'font/woff2','.glb':'model/gltf-binary'};
+async function serve(root){
+ root=fs.realpathSync(root);insist(fs.existsSync(path.join(root,'index.html')),'Missing compiled app');
+ const server=http.createServer((req,res)=>{try{
+  if(!['GET','HEAD'].includes(req.method)){res.writeHead(405).end();return;}
+  let raw=decodeURIComponent((req.url||'/').split('?')[0]);
+  if(raw.includes('\\')||raw.includes('\0')||raw.split('/').includes('..')){res.writeHead(400).end();return;}
+  let f=path.resolve(root,'.'+raw);if(f!==root&&!f.startsWith(root+path.sep)){res.writeHead(403).end();return;}
+  if(fs.existsSync(f)&&fs.statSync(f).isDirectory())f=path.join(f,'index.html');
+  if(!fs.existsSync(f)&&!path.extname(raw)&&String(req.headers.accept||'').includes('text/html'))f=path.join(root,'index.html');
+  if(!fs.existsSync(f)||!fs.statSync(f).isFile()){res.writeHead(404).end();return;}
+  f=fs.realpathSync(f);if(!f.startsWith(root+path.sep)){res.writeHead(403).end();return;}
+  res.writeHead(200,{'Content-Type':TYPES[path.extname(f)]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+  if(req.method==='HEAD')res.end();else fs.createReadStream(f).pipe(res);
+ }catch{res.writeHead(400).end();}});
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ return {url:`http://127.0.0.1:${server.address().port}`,close:()=>new Promise(r=>server.close(r))};
+}
+function validateResult(result,screenshots){
+ insist(result&&result.cypressVersion===contract.cypressVersion&&typeof result.browserVersion==='string'&&result.browserName==='electron','Unexpected/missing Cypress browser version');
+ for(const key of ['totalFailed','totalPending','totalSkipped'])insist(result[key]===0,'Browser run has failures, pending or skipped cases: '+key);
+ insist(result.totalTests===contract.cases.length&&result.totalPassed===contract.cases.length,'Incomplete browser run');
+ insist(Array.isArray(result.tests)&&result.tests.length===contract.cases.length,'Missing exact test results');
+ insist(new Set(result.tests.map(t=>t.name)).size===contract.cases.length&&contract.cases.every(name=>result.tests.some(t=>t.name===name&&t.state==='passed')),'Required browser cases were not all passed');
+ const files=walk(screenshots);return contract.screenshots.map(name=>{const matches=files.filter(p=>path.basename(p)===name+'.png');insist(matches.length===1,'Missing/duplicate screenshot '+name);const b=fs.readFileSync(matches[0]);insist(b.length>100&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&b.readUInt32BE(16)>100&&b.readUInt32BE(20)>100,'Invalid screenshot '+name);return {name:name+'.png',path:matches[0],sha256:sha(b),width:b.readUInt32BE(16),height:b.readUInt32BE(20)};});
+}
+function execute(command,args,{cwd,env,timeout,label}){return new Promise((resolve,reject)=>{console.log('[browser-ci] '+label);const child=spawn(command,args,{cwd,env,stdio:'inherit',shell:false,detached:process.platform!=='win32'});let done=false;const timer=setTimeout(()=>{if(done)return;done=true;try{if(process.platform!=='win32')process.kill(-child.pid,'SIGTERM');else child.kill();}catch{}reject(Error(label+' timed out'));},timeout);child.once('error',e=>{clearTimeout(timer);if(!done){done=true;reject(e);}});child.once('exit',(code,signal)=>{clearTimeout(timer);if(!done){done=true;code===0?resolve():reject(Error(label+' failed (exit '+code+', signal '+signal+')'));}});});}
+function publicLock(lock){
+ insist(lock?.packages?.['node_modules/cypress']?.version===contract.cypressVersion,'Toolchain lock does not match Cypress pin');
+ for(const item of Object.values(lock.packages)){if(item.resolved){let u=new URL(item.resolved);insist(u.protocol==='https:'&&u.hostname==='registry.npmjs.org'&&!u.username&&!u.password&&!u.search&&!u.hash,'Unexpected tool dependency source');}}
+ return lock;
+}
+async function main(){
+ insist(process.platform==='linux','Browser CI is designed for the authorized Linux Netlify build host.');
+ insist(process.env.NETLIFY==='true'&&['deploy-preview','branch-deploy','production'].includes(process.env.CONTEXT),'Use Netlify Git-built CI for this gate.');
+ const commit=process.env.COMMIT_REF||'';insist(/^[a-f0-9]{40}$/.test(commit),'Missing exact Git commit');
+ const artifactDir=path.join(DIST,'__qa');insist(!fs.existsSync(artifactDir),'Unexpected stale QA artifacts in compiled app');
+ const build=manifest(DIST),buildDigest=digestManifest(build);
+ const work=await fsp.mkdtemp(path.join(os.tmpdir(),'eztakeoff-cypress-'));
+ const resultDir=path.join(work,'results');fs.mkdirSync(resultDir);
+ let server;try{
+  const toolDir=path.join(work,'toolchain');fs.mkdirSync(toolDir);
+  fs.copyFileSync(path.join(ROOT,'qa/toolchain/package.json'),path.join(toolDir,'package.json'));
+  const committedLock=path.join(ROOT,'qa/toolchain/package-lock.json');const lockFile=path.join(toolDir,'package-lock.json');
+  if(fs.existsSync(committedLock)){publicLock(JSON.parse(fs.readFileSync(committedLock,'utf8')));fs.copyFileSync(committedLock,lockFile);}
+  // App lock is untouched. The first preview bootstraps a separate exact top-level
+  // Cypress pin and returns its resolved lock for committing after review.
+  const env={...process.env,CYPRESS_INSTALL_BINARY:contract.cypressVersion,npm_config_registry:'https://registry.npmjs.org',ELECTRON_EXTRA_LAUNCH_ARGS:'--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader'};
+  // Do not record to an external Cypress Cloud account or expose project secrets.
+  delete env.CYPRESS_RECORD_KEY;delete env.CYPRESS_PROJECT_ID;
+  const npm=process.env.npm_execpath;insist(npm&&fs.existsSync(npm),'Use npm run browser:ci');
+  await execute(process.execPath,[npm,fs.existsSync(lockFile)?'ci':'install','--no-audit','--no-fund','--foreground-scripts'],{cwd:toolDir,env,timeout:600000,label:'Install isolated pinned Cypress toolchain'});
+  const lock=publicLock(JSON.parse(fs.readFileSync(lockFile,'utf8'))),lockHash=sha(fs.readFileSync(lockFile));
+  const bin=path.join(toolDir,'node_modules/cypress/bin/cypress');
+  await execute(process.execPath,[bin,'verify'],{cwd:ROOT,env,timeout:120000,label:'Verify Cypress binary'});
+  server=await serve(DIST);Object.assign(env,{EZ_QA_RESULT_DIR:resultDir,EZ_QA_BASE_URL:server.url});
+  await execute(process.execPath,[bin,'run','--browser','electron','--headless','--posix-exit-codes','--config-file','qa/cypress.config.cjs'],{cwd:ROOT,env,timeout:480000,label:'Real browser tests against compiled app'});
+  const results=JSON.parse(fs.readFileSync(path.join(resultDir,'cypress-result.json'),'utf8'));
+  const images=validateResult(results,path.join(resultDir,'screenshots'));
+  insist(digestManifest(manifest(DIST))===buildDigest,'Compiled app changed during browser run');
+  const report={status:'BROWSER_GATE_PASSED_VISUAL_REVIEW_REQUIRED',commit,context:process.env.CONTEXT,buildManifestSha256:buildDigest,buildFileCount:Object.keys(build).length,cypress:results,toolchainLockSha256:lockHash,screenshots:images.map(({path,...p})=>p),limitations:['Synthetic project only.','Software GPU may differ from client hardware.','Viewport emulation and synthetic touch are not a native phone test.','Canvas change and screenshots do not certify manufacturer color fidelity or structural design.']};
+  // Only successful non-production previews expose synthetic evidence. No test
+  // fixture, driver, credentials, local paths or full environment is published.
+  if(process.env.CONTEXT==='deploy-preview'){
+   fs.mkdirSync(artifactDir);for(const image of images)fs.copyFileSync(image.path,path.join(artifactDir,image.name));
+   fs.writeFileSync(path.join(artifactDir,'report.json'),JSON.stringify(report,null,2)+'\n');
+   fs.writeFileSync(path.join(artifactDir,'build-manifest.json'),JSON.stringify(build,null,2)+'\n');
+   fs.copyFileSync(lockFile,path.join(artifactDir,'toolchain-lock.json'));
+   console.log('[browser-ci] Preview evidence: /__qa/report.json and nine PNG screenshots');
+  }
+  console.log('EZ_QA_GATE_PASSED '+JSON.stringify({commit,tests:results.totalPassed,buildDigest,cypress:results.cypressVersion}));
+ }finally{if(server)await server.close();await fsp.rm(work,{recursive:true,force:true});}
+}
+if(require.main===module)main().catch(e=>{console.error('EZ_QA_GATE_FAILED: '+e.message);process.exitCode=1;});
+module.exports={serve,validateResult,manifest,digestManifest,publicLock,contract};

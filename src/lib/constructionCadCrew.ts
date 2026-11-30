@@ -1,3 +1,6 @@
+import { screenDoorWallId,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
+import { wallTreatment,wallUprights,wallOpenView } from './enclosurePerimeter';
+import { postPrismProjection } from './postBearing';
 /** Compact field drawings. Every installed outline and contact anchor is a
  * projection of ConstructionAssembly; this module does not plan physical work. */
 import type { ConstructionAssembly, ConstructionPart, ConstructionConnection, ConstructionTier } from './constructionAssembly';
@@ -201,9 +204,9 @@ function projectContext(assembly: ConstructionAssembly, source?: ConsultationPro
   const half = cover.profile.postOutsideIn / 24;
   [...cover.frontPosts, ...cover.rearPosts].forEach(([x, y], i) => shapes.push({ id: `E-CP${String(i + 1).padStart(2, '0')}`, label: `CP${i + 1}`,
     points: [{ x: x - half, y: y - half }, { x: x + half, y: y - half }, { x: x + half, y: y + half }, { x: x - half, y: y + half }], layer: 'POSTS', closed: true }));
-  if (project.coverScreenStyle === 'elite-add-a-room') {
+  if (cover.eliteRuns.length) {
     const settings = currentEliteSunroomSettings(project), depth = ELITE_CATALOG_PROFILES[settings.roomSystem].depthIn / 24;
-    for (const run of cover.measuredRuns) {
+    for (const run of cover.eliteRuns) {
       const dx = (run.to[0] - run.from[0]) / run.widthFt, dy = (run.to[1] - run.from[1]) / run.widthFt, nx = -dy * depth, ny = dx * depth;
       const id = 'E-WALL-' + run.id.toUpperCase();
       shapes.push({ id, layer: 'RIMS', closed: true, width: 1.4, points: [{ x: run.from[0] + nx, y: run.from[1] + ny }, { x: run.to[0] + nx, y: run.to[1] + ny }, { x: run.to[0] - nx, y: run.to[1] - ny }, { x: run.from[0] - nx, y: run.from[1] - ny }] });
@@ -215,6 +218,18 @@ function projectContext(assembly: ConstructionAssembly, source?: ConsultationPro
     }
     notes.push('Heavy wall lines show configured Elite clear-wall envelopes and saved entries. Proprietary cuts remain in optional detailed mode.');
   }
+  issues.push(...cover.issues);
+  const doorWall=screenDoorWallId(project,cover.screenRuns);
+  for(const run of cover.screenRuns){
+    const [ox,oy]=screenWallClearanceOffset(run,[cover.xMid,(cover.back+cover.frameFront)/2],wallTreatment(project,run.id));
+    const pt=(p:[number,number])=>({x:p[0]+ox,y:p[1]+oy});
+    const layout=screenRunPieces(run,tier.heightFt,wallOpenView(project,run.id),wallUprights(project,run.id),project.coverDoorEnabled!==false&&doorWall===run.id?project.coverDoorPositionPercent??50:null);
+    layout.pieces.forEach((piece,i)=>shapes.push({id:`E-SCREEN-${run.id}-${i+1}`,points:[pt(piece.from),pt(piece.to)],layer:'RIMS',width:1.6}));
+    if(layout.opening&&layout.jambs.length===2)shapes.push({id:`E-ENTRY-${run.id}`,points:layout.jambs.map(j=>pt(j.point)),layer:'STAIRS',width:2,label:'ENTRY'});
+    if(layout.doorBlocked)issues.push(run.id+': screen door does not fit.');
+  }
+  for(const corner of cover.corners)shapes.push({id:corner.id,points:corner.footprint.map(([x,y])=>({x,y})),layer:'POSTS',closed:true});
+  if(cover.screenRuns.length)notes.push('Screen runs follow selected deck edges. Paired 2 x 2-7/8 corner framing at unposted turns; confirm receivers and guard approval.');
   planLightingAddons(project).fixtures.filter(f => f.mounting === 'ceiling').forEach((fixture, i) => {
     const [x, , y] = fixture.position, r = Math.max(.02, fixture.sizeFt[0] / 2);
     shapes.push({ id: `E-L${String(i + 1).padStart(2, '0')}`, label: `L${i + 1}`, layer: 'HARDWARE', closed: true,
@@ -376,6 +391,12 @@ function elevationView(sheet: ConstructionSheet, id: string, parts: Part[], box:
   return { view, at, extent };
 }
 function elevationPart(sheet: ConstructionSheet, p: Part, at: (s: number, z: number) => CadPoint, station: (p: CadPoint) => number, hidden = false) {
+  if (p.postNotch) {
+    for (const [fp,lo,hi] of [[p.footprint,p.zBottom,p.postNotch.seatZ],[p.postNotch.upperFootprint,p.postNotch.seatZ,p.zTop]] as const) {
+      if(hi<=lo)continue;
+      sheet.entities.push({type:'polyline',points:postPrismProjection(fp,lo,hi,station).map(([s,z])=>at(s,z)),closed:true,layer:layerFor(p),sourcePartId:p.id,graphicRole:'part-outline'});
+    } return;
+  }
   if (isSkirt(p) && p.profile && p.vertices?.length === p.profile.length * 2) {
     // Ordered skirt profile keeps real gate and stair-top concavities intact.
     const n = p.profile.length;
@@ -436,7 +457,7 @@ function sideElevation(ctx: CrewContext, assembly: ConstructionAssembly, materia
     'Orthographic projection through the selected deck. Members at different plan depths can coincide; match post locations to C101.',
     ...assembly.tiers.map(t => `${t.label}: finished top ${ft(t.heightFt)} above grade. Footing bottom ${ft(-t.deck.footingDepthIn / 12)}. All member tops/bottoms are from the shared assembly.`),
     'Concrete is hatched. Solid lumber and board faces show actual thickness. Dashed skirting is context so footings, posts and beams stay visible.',
-    'Post ends/notches are representative, FIELD VERIFY. Confirm approved post/beam bearing before cutting; this view does not authorize the retained visual saddle.',
+    'One-sided post notch follows the dressed beam depth and full beam pack. FIELD VERIFY structural bearing, fasteners and remaining shoulder before cutting.',
   ]), materials);
   descriptors.forEach(({ tier, parts, axis }, i) => {
     const box = boxes[i], station = (p: CadPoint) => p[axis], { at, extent, view } = elevationView(sheet, `${sheet.id}-${tier.id}`, parts, box, station, axis);

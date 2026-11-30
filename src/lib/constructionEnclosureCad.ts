@@ -1,3 +1,5 @@
+import { screenDoorWallId,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
+import { wallTreatment,wallUprights,wallOpenView } from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { buildDeckModel } from './deckModel';
 import { planRenaissanceCoverWalls } from './renaissanceCoverWallLayout';
@@ -33,9 +35,10 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   if (!eligible) return { sheets, issues, warnings: ['This cover family has no verified enclosure drawing model.'], partIds };
   const height = Number(values.deckHeight ?? 0);
   const cover = planRenaissanceCoverWalls(deck, project, [0, 0], height), plan = cover.plan;
-  const elite = project.coverScreenStyle === 'elite-add-a-room';
+  const elite = cover.eliteRuns.length>0;
   const settings = currentEliteSunroomSettings(project), profile = ELITE_CATALOG_PROFILES[settings.roomSystem];
-  const wallRuns = elite ? cover.measuredRuns : [];
+  const wallRuns = cover.eliteRuns;
+  issues.push(...cover.issues);
   const newSheet = (id: string, title: string, scale: number): ConstructionSheet => {
     const sheet: ConstructionSheet = { id, title, scale, width: CAD_SHEET_WIDTH, height: CAD_SHEET_HEIGHT, entities: [] };
     sheets.push(sheet); return sheet;
@@ -89,6 +92,17 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
       cursor += section.width;
     }
   });
+  const screenEntries=screenDoorWallId(project,cover.screenRuns);
+  for(const run of cover.screenRuns){
+    const [ox,oy]=screenWallClearanceOffset(run,[cover.xMid,(cover.back+cover.frameFront)/2],wallTreatment(project,run.id));
+    const pt=(p:[number,number])=>at(p[0]+ox,p[1]+oy);
+    const layout=screenRunPieces(run,height,wallOpenView(project,run.id),wallUprights(project,run.id),project.coverDoorEnabled!==false&&screenEntries===run.id?project.coverDoorPositionPercent??50:null);
+    const id='E-SCREEN-'+run.id.toUpperCase();partIds.push(id);
+    layout.pieces.forEach(piece=>line(overview,pt(piece.from),pt(piece.to),'RIMS',2));
+    if(layout.jambs.length===2)line(overview,pt(layout.jambs[0].point),pt(layout.jambs[1].point),'STAIRS',2);
+    if(layout.doorBlocked)issues.push(id+': screen entry does not fit.');
+  }
+  for(const corner of cover.corners){partIds.push(corner.id);outline(overview,corner.footprint.map(p=>at(...p)),corner.id,'POSTS');}
   const lighting = planLightingAddons(project), ceiling = lighting.fixtures.filter(f => f.mounting === 'ceiling');
   ceiling.forEach((fixture, i) => {
     const [x, , y] = fixture.position, p = at(x, y), id = 'E-L' + String(i + 1).padStart(2, '0'); partIds.push(id);
@@ -98,12 +112,14 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   notes(overview, 'SETOUT BASIS', [
     product.name + ' / ' + (plan.gable ? 'gable' : 'studio') + ' / ' + (plan.attached ? 'wall attached' : 'freestanding'),
     'Coordinates use the deck model origin. Post squares show the selected outside envelope; center marks locate the anchors.',
-    elite ? 'Elite wall extents follow the clear opening between seated post faces. Door position follows the saved wall section.' : 'Cover setout only. Screen openings and proprietary frame details require the selected wall drawings.',
+    elite ? 'Elite wall extents follow the clear opening between seated post faces. Door position follows the saved wall section.' : 'Screen lines follow the selected physical perimeter; highlighted entries use the saved opening. Confirm proprietary frame/receiver cuts.',
     'CP = cover post. L = ceiling fixture. Exact X/Y/Z coordinates are in the enclosure register.',
     'Roof outline is the outside roof envelope. Cover spans, fastener models and structural attachment remain manufacturer design items.',
   ]);
   const register: string[][] = columns.map(([x, y], i) => ['E-CP' + String(i + 1).padStart(2, '0'),
     'Cover post / base center', 'X ' + ft(x) + ' / Y ' + ft(y), cover.profile.postOutsideIn + ' in outside', 'Base at finished deck; use approved base/anchor detail.']);
+  for(const c of cover.corners)register.push([c.id,c.kind==='screen'?'2 x 2-7/8 corner frame':'Elite corner review envelope','X '+ft(c.center[0])+' / Y '+ft(c.center[1]),ft(c.topY-c.bottomY),'One of two corner members; verify receiver details.']);
+  for(const r of cover.screenRuns)register.push(['E-SCREEN-'+r.id.toUpperCase(),'Screen wall / '+wallTreatment(project,r.id),ft(Math.hypot(r.to[0]-r.from[0],r.to[1]-r.from[1]))+' clear run',ft(r.topFrom-height)+' / '+ft(r.topTo-height),'Modeled setout; confirm manufacturer deductions.']);
   ceiling.forEach((f, i) => register.push(['E-L' + String(i + 1).padStart(2, '0'), f.category + (f.hasLight ? ' + light' : ''),
     'X ' + ft(f.position[0]) + ' / Y ' + ft(f.position[2]), 'Z ' + ft(f.position[1]), f.label]));
   wallRuns.forEach((run, wallIndex) => {

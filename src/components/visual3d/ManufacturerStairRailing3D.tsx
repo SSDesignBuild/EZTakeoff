@@ -164,6 +164,7 @@ export function ManufacturerStairRailing3D({model,center,deckHeight,style,color,
          position={[p[0],(base+postTop)/2,p[2]]}
          size={[postWidth,Math.max(.1,postTop-base),postWidth]} color={color}
          metalness={metal}/>}
+       {!metallic&&[.055,.12].map(y=><mesh key={y} name="stair-post-VersaLOK-allowance-symbol" position={[p[0]+postWidth/2+.006,base+y,p[2]]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[.028,.028,.012,12]}/><meshStandardMaterial color="#686d70" metalness={.7}/></mesh>)}
        {!hideCap&&!lightCapPostKeys?.has(railPointKey(p))&&<Block name="selected-stair-post-cap"
          position={at(p,height+.06)}
          size={[postWidth+.045,.085,postWidth+.045]} color={color}

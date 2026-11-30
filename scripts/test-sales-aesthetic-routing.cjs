@@ -88,8 +88,8 @@ assert.ok(stairFascia,'Contrasting side fascia needs separate material quantity'
 assert.ok(stairFascia.notes.includes(styles[1]));
 const fasciaParts=buildConstructionAssembly(swatch).parts.filter(part=>part.kind==='stair-fascia');
 const fasciaCutIds=new Set(stairFascia.cutPlan?.boards.flatMap(board=>board.cuts.map(cut=>cut.id))??[]);
-assert.ok(fasciaParts.length>0&&fasciaParts.every(part=>part.material===styles[1]&&part.profile.length===4),
-  'Selected straight fascia retains independent material and actual four-corner diagonal cut profiles');
+assert.ok(fasciaParts.length>0&&fasciaParts.every(part=>part.material===styles[1]&&part.profile.length>=3),
+  'Selected straight fascia retains independent material and actual grade-clipped diagonal cut profiles');
 assert.ok(fasciaParts.every(part=>fasciaCutIds.has(part.id)),
   'Every independently selected stair-fascia profile is preserved in the purchase cutting list');
 const stairs=e.materials.find(x=>x.name==='2x12 stringers');

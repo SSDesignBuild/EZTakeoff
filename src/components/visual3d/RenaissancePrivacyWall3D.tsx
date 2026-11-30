@@ -1,4 +1,5 @@
 import type { P2 } from './Primitives';
+import type { ScreenDoorWall } from '../../lib/pcaScreenDoorGeometry';
 import { Block } from './Primitives';
 import { RenaissanceShadeTube } from './RenaissanceExtrusions';
 import {
@@ -9,7 +10,7 @@ import {
 
 /** Measured 2026 Renaissance privacy assembly, *not* a structural takeoff. */
 export function RenaissancePrivacyWall3D({id,from,to,bottom,topFrom,topTo,gapIn,color}:{
-  id:'front'|'rear'|'left'|'right';from:P2;to:P2;
+  id:ScreenDoorWall;from:P2;to:P2;
   bottom:number;topFrom:number;topTo:number;
   gapIn:PrivacyWallClearGapIn;color:string;
 }){

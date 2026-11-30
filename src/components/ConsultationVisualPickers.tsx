@@ -1,3 +1,7 @@
+import { buildDeckModel } from '../lib/deckModel';
+import { planRenaissanceCoverWalls } from '../lib/renaissanceCoverWallLayout';
+import { wallLabel,wallSystem,wallTreatment,wallUprights,wallChairRail,wallOpenView,isSolidEnclosureRoof,hasScreenWalls,hasSunroomWalls,type WallSectionChoice } from '../lib/enclosurePerimeter';
+import { screenDoorWallId } from '../lib/screenWallScope';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { railingPhotos, coverPhotos, type PhotoReference } from '../data/consultationPhotos';
 import { hasRenaissanceReferenceChart, maxReferenceOverhangFt } from '../lib/renaissanceGuidance';
@@ -225,6 +229,8 @@ export function ManufacturerCoverPicker({project,onChange}:{
   project:ConsultationProject;onChange:(changes:Partial<ConsultationProject>)=>void;
 }){
   const selected=getCoverVisualProduct(project.coverFamily);
+  const wallPlan=useMemo(()=>{const model=buildDeckModel(project.values);return planRenaissanceCoverWalls(model,project,[0,0],Math.max(.35,Math.min(26,Number(project.values.deckHeight??5))));},[project]);
+  const setWall=(id:typeof wallPlan.rawRuns[number]['id'],patch:WallSectionChoice)=>onChange({coverWallSections:{...project.coverWallSections,[id]:{...project.coverWallSections?.[id],...patch}}});
   const referenceCharted=hasRenaissanceReferenceChart(project.coverFamily);
   const maxOverhang=maxReferenceOverhangFt(project.coverFamily);
   // Fresco translucent panels, Aria shade tubes and Solé louvers do not use
@@ -340,12 +346,34 @@ export function ManufacturerCoverPicker({project,onChange}:{
             {['Moderno','Contempo','Classico'].includes(project.coverFamily)&&
               <option value="elite-add-a-room">Elite Add-A-Room · manufacturer-calculated sunroom</option>}
           </select></label>
+        {project.coverScreenStyle!=='none'&&project.coverScreenStyle&&<div className="renaissance-screen-options">
+          <strong>Enclosure sections · actual deck edges</strong>
+          <p className="consultation-visual-note">Choose open, screen or sunroom per wall. Uncovered railing remains. Each unposted screen corner shared by adjoining walls uses two 2 × 2⅞ framing members.</p>
+          {wallPlan.issues.map(issue=><p key={issue} className="consultation-visual-note" role="alert">{issue}</p>)}
+          <div className="consultation-skirting-finish">
+            {wallPlan.rawRuns.map(run=><div key={run.id} className="renaissance-screen-options">
+              <strong>{wallLabel(run.id)} · {Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]).toFixed(2)} ft</strong>
+              <label>Wall system<select value={project.coverWallSections?.[run.id]?.system??'inherit'} onChange={e=>setWall(run.id,{system:e.target.value as WallSectionChoice['system']})}>
+                <option value="inherit">Use room default</option><option value="open">Leave open</option><option value="screen">Screen room</option>
+                {isSolidEnclosureRoof(project)&&<option value="sunroom">Elite sunroom</option>}
+              </select></label>
+              {wallSystem(project,run.id)==='screen'&&<>
+                <label>Kick panel / guard<select value={wallTreatment(project,run.id)} onChange={e=>setWall(run.id,{treatment:e.target.value as WallSectionChoice['treatment']})}>
+                  <option value="integrated-kick">24″ kick panel + chair rail</option><option value="integrated-picket">Integrated picket railing</option><option value="screens-only">Screen only</option><option value="inside">Screen inside independent guard</option><option value="outside">Screen outside independent guard</option>
+                </select></label>
+                <label>Intermediate uprights<input type="number" min={0} max={24} value={wallOpenView(project,run.id)?0:wallUprights(project,run.id)} onChange={e=>setWall(run.id,{uprights:Math.max(0,Math.min(24,Math.round(Number(e.target.value)||0)))})}/></label>
+                <label className="consultation-checkbox"><input type="checkbox" checked={wallChairRail(project,run.id)??!wallOpenView(project,run.id)} disabled={['integrated-kick','integrated-picket'].includes(wallTreatment(project,run.id))} onChange={e=>setWall(run.id,{chairRail:e.target.checked})}/> Intermediate chair rail</label>
+              </>}
+              {wallSystem(project,run.id)==='sunroom'&&<small>Configure windows, transom, kick and entry in Sunroom details.</small>}
+            </div>)}
+          </div>
+        </div>}
         <div className="renaissance-screen-options">
           <strong>Renaissance 2026 shade-tube privacy walls</strong>
           <p className="consultation-visual-note">Choose individual sides. Each privacy wall REPLACES the Dolce screen on that side; no mesh overlap. Manufacturer 2″ shade tubes, 2.1″ receiver channels and spacers use 2″, 4″ or 6″ clear gaps. Structural spans and full stock cuts require review.</p>
           <div className="consultation-skirting-finish">
-            {(['front','left','right',...(project.coverMount==='freestanding'?['rear'] as const:[])] as const).map(side=>
-              <label key={'privacy-gap-'+side}>{side.charAt(0).toUpperCase()+side.slice(1)} privacy wall
+            {wallPlan.rawRuns.map(({id:side})=>
+              <label key={'privacy-gap-'+side}>{wallLabel(side)} privacy
                 <select value={project.coverPrivacyWallGaps?.[side]??0}
                   onChange={e=>onChange({coverPrivacyWallGaps:{
                     ...project.coverPrivacyWallGaps,[side]:Number(e.target.value) as 0|2|4|6,
@@ -363,7 +391,7 @@ export function ManufacturerCoverPicker({project,onChange}:{
               The PCA door shares a privacy-wall side. Move the entry door to another side or remove the privacy wall; we will not cut an unapproved opening through shade tubes.
             </p>}
         </div>
-        {project.coverScreenStyle==='elite-add-a-room'&&<div className="renaissance-screen-options">
+        {hasSunroomWalls(project)&&<div className="renaissance-screen-options">
           <strong>Elite Add-A-Room · insulated glass windows and Prime entry</strong>
           <p className="consultation-visual-note">The full Elite Sunroom section editor, finishes, doors and per-wall measurements appear below the cover options. This replaces Dolce mesh and uses the original Admin Sunrooms material engine.</p>
         </div>}
@@ -372,8 +400,8 @@ export function ManufacturerCoverPicker({project,onChange}:{
           <strong>Standard screen wall uprights</strong>
           <p className="consultation-visual-note">Set INTERMEDIATE uprights only. Structural corner columns remain; bays are even on either side of the screen door.</p>
           <div className="consultation-skirting-finish">
-            {(['front','left','right',...(project.coverMount==='freestanding'?['rear'] as const:[])] as const).map(side=>
-              <label key={'uprights-'+side}>{side.charAt(0).toUpperCase()+side.slice(1)} wall uprights
+            {wallPlan.rawRuns.map(({id:side})=>
+              <label key={'uprights-'+side}>{wallLabel(side)} uprights
                 <input type="number" min={0} max={12} step={1}
                   value={project.coverScreenUprights?.[side]??(side==='front'||side==='rear'?2:1)}
                   onChange={e=>onChange({coverScreenUprights:{
@@ -384,7 +412,7 @@ export function ManufacturerCoverPicker({project,onChange}:{
         </div>}
         {project.coverScreenStyle==='dolce-open-view'&&
           <p className="consultation-visual-note">Open-view has no intermediate vertical mullions. Structural corner posts remain.</p>}
-        {(project.coverScreenStyle??'none')!=='none'&&!['lumino-sunroom','elite-add-a-room'].includes(project.coverScreenStyle??'none')&&<div className="renaissance-screen-options">
+        {hasScreenWalls(project)&&<div className="renaissance-screen-options">
           <strong>Dolce screen integration & PCA access door</strong>
           <label>Screen / railing arrangement
             <select value={project.coverScreenRailTreatment??'integrated-kick'}
@@ -403,13 +431,11 @@ export function ManufacturerCoverPicker({project,onChange}:{
           </label>
           {project.coverDoorEnabled!==false&&<div className="renaissance-door-config">
             <label>Door placement side
-              <select value={project.coverDoorSide??'front'}
+              <select value={screenDoorWallId(project,wallPlan.screenRuns)??''}
                 onChange={e=>onChange({coverDoorSide:e.target.value as
                   NonNullable<ConsultationProject['coverDoorSide']>})}>
-                <option value="front">Front screen wall</option>
-                <option value="left">Left screen wall</option>
-                <option value="right">Right screen wall</option>
-                {project.coverMount==='freestanding'&&<option value="rear">Rear screen wall</option>}
+                <option value="" disabled>Choose an active screen wall</option>
+                {wallPlan.screenRuns.map(run=><option key={run.id} value={run.id}>{wallLabel(run.id)}</option>)}
               </select></label>
             <label>Position along wall · {project.coverDoorPositionPercent??50}%
               <input type="range" min={10} max={90} step={5}

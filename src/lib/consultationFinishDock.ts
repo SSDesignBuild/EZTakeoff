@@ -1,3 +1,4 @@
+import { hasScreenWalls,hasSunroomWalls } from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { buildDeckModel, buildLowerTierDeckModel } from './deckModel';
 import {
@@ -29,7 +30,7 @@ export type BoardFinishTarget = 'deck'|'picture-frame'|'breaker'|'stairs'|
  * exists once the compatible room has actually been added to the design. */
 export function finishDockDetailSection(project:ConsultationProject,section:string):
   'deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates' {
-  if(section==='sunroom')return project.coverScreenStyle==='elite-add-a-room'?'sunroom':'cover';
+  if(section==='sunroom')return hasSunroomWalls(project)?'sunroom':'cover';
   if(['stairs','risers','stair-fascia'].includes(section))return 'stairs';
   if(['railing','drink-rail'].includes(section))return 'railing';
   if(['cover','screen'].includes(section))return 'cover';
@@ -108,8 +109,8 @@ export function getFinishDockTabs(project:ConsultationProject):FinishDockTab[] {
   if(railing)result.push(...finishDockCategoryTabs('railing'));
   if(project.coverFamily!=='none'){
     result.push(...finishDockCategoryTabs('cover'));
-    if(['dolce-open-view','dolce-standard'].includes(project.coverScreenStyle??''))result.push(tab('screen'));
-    if(project.coverScreenStyle==='elite-add-a-room')result.push(tab('sunroom'));
+    if(hasScreenWalls(project))result.push(tab('screen'));
+    if(hasSunroomWalls(project))result.push(tab('sunroom'));
   }
   if(readSiteConcreteAreas(project.values.siteConcreteAreas).length)result.push(...finishDockCategoryTabs('concrete'));
   const fixtureFields=['lightingPostFixture','lightingPostCapFixture','lightingStairFixture','lightingDeckFixture'];
@@ -238,7 +239,7 @@ export function getOverheadAddonFinish(values:FinishDockValues,kind:'fan'|'can-l
 }
 
 export function coverFinishStyleIssue(project:ConsultationProject,id:CoverFamily):string|undefined {
-  if(project.coverScreenStyle==='elite-add-a-room'&&!['Moderno','Contempo','Classico'].includes(id))
+  if(hasSunroomWalls(project)&&!['Moderno','Contempo','Classico'].includes(id))
     return 'The selected Elite sunroom needs a solid patio cover. Change the room type in details first.';
   return undefined;
 }

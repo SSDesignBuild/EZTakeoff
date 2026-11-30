@@ -1,3 +1,7 @@
+import { planConstructionRailing } from './constructionRailing';
+import { parseDeckGates } from './deckGates';
+import { screenWallMaterials } from './screenWallScope';
+import { hasSunroomWalls,hasScreenWalls } from './enclosurePerimeter';
 import { calculateEstimate } from './estimate';
 import { buildDeckModel, buildLowerTierDeckModel } from './deckModel';
 import type { ConsultationProject, EstimateResponse, EstimateTier } from './consultationProject';
@@ -5,7 +9,7 @@ import type { MaterialItem } from './types';
 import { renaissanceReferenceIssues } from './renaissanceGuidance';
 import { effectivePcaKickPlateIn } from './pcaScreenDoorGeometry';
 import { planStairLandingForValues, landingSurface } from './stairConcreteLanding';
-import { planRenaissanceCoverWalls } from './renaissanceCoverWallLayout';
+import { planRenaissanceCoverWalls,visibleEnclosureRailModel } from './renaissanceCoverWallLayout';
 import { eliteSunroomTakeoff,currentEliteSunroomSettings,
  eliteWallSections } from './eliteSunroomStudio';
 import { planSiteConcrete, type SiteConcreteAreaPlan } from './siteConcrete';
@@ -34,7 +38,12 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const stairCount=deck.stairCount+(lowerDeck?.stairCount??0);
   const siteConcrete=planSiteConcrete(project.values);
   const takeoffValues=lightingEstimateValues(project.values);
-  const estimate=calculateEstimate('decks',takeoffValues);
+  const deckY=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
+  const visibleRailModel=visibleEnclosureRailModel(deck,project,deckY);
+  const activeGateIds=new Set(planConstructionRailing(deck,project.values,deckY,{project}).gates.map(g=>g.id));
+  const activeGates=parseDeckGates(project.values.deckGateEntries).filter(g=>g.edgeIndex===undefined||activeGateIds.has(g.id));
+  const orderValues={...takeoffValues,deckGateEntries:JSON.stringify(activeGates),railCoverage:JSON.stringify(visibleRailModel.railCoverage),manualRailingEdges:JSON.stringify(visibleRailModel.manualRailingEdges)};
+  const estimate=calculateEstimate('decks',orderValues);
   // World plan coordinates (center [0,0]) match the exported footprint.
   const lighting=planLightingAddons(project);
   // Cover removal keeps the room configuration saved for restoration, but
@@ -45,15 +54,12 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const privacyWallGaps=hasCover?project.coverPrivacyWallGaps??{}:{};
   const screenColor=project.coverScreenColor&&project.coverScreenColor!=='match'?project.coverScreenColor:project.coverColor;
   const center:[number,number]=[(deck.minX+deck.maxX)/2,(deck.minY+deck.maxY)/2];
-  const deckY=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
-  const actualCoverWalls=screenStyle==='elite-add-a-room'
-    ?planRenaissanceCoverWalls(deck,project,center,deckY).measuredRuns:[];
-  const eliteWalls=actualCoverWalls.filter(wall=>
-    ![2,4,6].includes(Number(privacyWallGaps[wall.id]??0)));
-  const elite=screenStyle==='elite-add-a-room'
-    ?eliteSunroomTakeoff(project,eliteWalls):null;
+  const cover=hasCover?planRenaissanceCoverWalls(deck,project,center,deckY):null;
+  const eliteWalls=cover?.eliteRuns??[];
+  const elite=eliteWalls.length?eliteSunroomTakeoff(project,eliteWalls):null;
+  const screens=screenWallMaterials(project,cover?.screenRuns??[],cover?.corners??[],deckY);
   const eliteSettings=currentEliteSunroomSettings(project);
-  const eliteWindowSelections=Object.fromEntries(actualCoverWalls.map(wall=>[
+  const eliteWindowSelections=Object.fromEntries(eliteWalls.map(wall=>[
     'elite'+wall.id.charAt(0).toUpperCase()+wall.id.slice(1)+'SectionsJson',
     JSON.stringify(eliteWallSections(project,wall)),
   ])) as Record<string,string>;
@@ -64,7 +70,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
         placement.end!.y-placement.start!.y),project.values)):[];
   const validLandings=stairLandings.filter((p):p is NonNullable<typeof p>=>p!==null);
   const landingBags=validLandings.reduce((sum,p)=>sum+p.bags80lb,0);
-  const blockers=[...(estimate.validationIssues??[]),...siteConcrete.validationIssues,...siteConcrete.finishWarnings,...lighting.issues];
+  const blockers=[...(estimate.validationIssues??[]),...siteConcrete.validationIssues,...siteConcrete.finishWarnings,...lighting.issues,...(cover?.issues??[]),...screens.issues];
   if(landingSurface(project.values.stairLandingSurface)==='unknown'&&stairCount>0)
     blockers.push('Confirm existing grade-level landing for each stair flight before closing the project scope.');
   if(landingSurface(project.values.stairLandingSurface)==='bare-ground'&&stairCount>0){
@@ -89,14 +95,13 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       blockers.push('PCA screen entry side conflicts with selected privacy shade-tube wall. Do not cut the privacy tubes or quote an access opening without an engineered manufacturer design.');
     blockers.push('Privacy shade-tube wall is not an independently certified code-required deck guardrail; review open deck edges and guard details.');
   }
-  if(screenStyle==='elite-add-a-room'){
+  if(hasSunroomWalls(project)){
     blockers.push('Elite Add-A-Room wall panels reuse Admin Sunrooms 24-foot extrusion cut takeoff, but factory sash daylight dimensions, final glass spec, corner-to-Renaissance-post attachments, wind load and the Elite Prime Full View jamb/door require supplier and licensed design review.');
     if(!['Moderno','Contempo','Classico'].includes(project.coverFamily))
       blockers.push('Elite Add-A-Room is selected without an approved insulated solid Renaissance roof. Select an appropriate solid cover or obtain engineering approval.');
     if(!eliteWalls.length)
       blockers.push('No usable Renaissance wall bays were found for the selected Elite Add-A-Room enclosure.');
-    if(actualCoverWalls.length!==eliteWalls.length)
-      blockers.push('A Renaissance privacy shade-tube wall conflicts with the Elite glass sunroom. The conflicting wall is excluded from glass quantity and 3D; select one complete enclosure system.');
+    if(cover?.corners.some(c=>c.kind==='sunroom'))blockers.push('Unposted Elite corners use a provisional framing envelope; confirm Elite corner profile and attachment before supplier ordering.');
     blockers.push(...(elite?.dimensionWarnings??[]));
     blockers.push('The Elite Add-A-Room glass and panels are not independently certified as a code-required deck guard. Review enclosure/egress guard and entry-stair landing design.');
     if(eliteSettings.roomSystem==='2-nonthermal')
@@ -110,8 +115,8 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       blockers.push('Lumino window-wall concept is not offered with this non-insulated roof family; select an approved solid roof assembly.');
     blockers.push('PCA screen doors are not certified Lumino sunroom entry doors. Specify and approve a separate sunroom door, safe egress and deck guard details.');
   }
-  if(['dolce-open-view','dolce-standard'].includes(screenStyle)){
-    blockers.push('Dolce screen style is a visual selection, not a supplier-verified screen room extrusion/cut BOM; approve separate screen-room takeoff.');
+  if(hasScreenWalls(project)){
+    blockers.push('Dolce screen quantities use modeled sloped wall cuts, net areas and owner corner framing. Confirm receiver/channel details, net deductions, stock, clips and approved guard/door details before ordering.');
     if(project.coverDoorEnabled!==false){
       blockers.push('PCA 3068 entry door, hinges, pet door and site-specific rough opening are visualization choices only; supplier ordering and egress/landing requirements must be verified.');
       if(['inside','outside'].includes(project.coverScreenRailTreatment??'integrated-kick'))
@@ -141,6 +146,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverFraming:project.coverFraming??'standard',coverMount:project.coverMount??'wall-attached',
       coverTrussMount:project.coverTrussMount??'flush',
       coverScreenStyle:screenStyle,
+      coverWallSectionsJson:JSON.stringify(project.coverWallSections??{}),
       ...(elite?{
         eliteSunroomSystem:eliteSettings.roomSystem,
         eliteSunroomFramingColor:eliteSettings.framingColor,
@@ -175,7 +181,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverHeightFt:project.coverHeightFt??9,coverSideOverhangFt:project.coverSideOverhangFt??1,
       coverFrontOverhangFt:project.coverFrontOverhangFt??1},
     addOns:{settings:lighting.settings,fixtures:lighting.fixtures,requestedCounts:lighting.requestedCounts,placedCounts:lighting.placedCounts},
-    materials:[...estimate.materials,...(elite?.estimate.materials??[]),...lighting.materials,
+    materials:[...estimate.materials,...(elite?.estimate.materials??[]),...screens.materials,...lighting.materials,
       ...(siteConcrete.canQuantify&&siteConcrete.orderVolumeCuYd>0?[{
         name:'Concrete — drawn site areas',category:'Site concrete',
         quantity:siteConcrete.orderVolumeCuYd,unit:'cu yd',

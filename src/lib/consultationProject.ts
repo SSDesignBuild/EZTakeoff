@@ -1,3 +1,4 @@
+import type { WallSectionChoice } from './enclosurePerimeter';
 import { SERVICES } from '../data/services';
 import { deckVisualProducts, coverVisualProducts, type CoverColor, type CoverFamily, type CoverRoofColor, type CoverCeilingFinish } from '../data/visualCatalog';
 import type { PcaDoorModel,PcaPetDoor,ScreenDoorWall } from './pcaScreenDoorGeometry';
@@ -36,6 +37,7 @@ export interface ConsultationProject {
   eliteSunroom?:EliteSunroomSettings;
   coverAccentEnd?: 'straight'|'curved'; // Truss/tail end finish on Fresco, Classico, Aria and Contempo.
   coverTrussMount?: 'flush'|'raised'; // Fresco/Aria manufacturer connection, not cover-to-house mount.
+  coverWallSections?: Partial<Record<ScreenDoorWall,WallSectionChoice>>;
   coverScreenUprights?: Partial<Record<ScreenDoorWall,number>>; // Interior upright count per wall, excluding corner posts and doors.
   coverScreenRailTreatment?: 'integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
   /** 2026 Renaissance privacy wall tube clear gap; 0 disables the chosen side. */

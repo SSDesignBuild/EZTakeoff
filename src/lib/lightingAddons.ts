@@ -10,7 +10,7 @@ import {stairEnclosureClearanceWalls} from './stairEnclosureClearance';
 import {parseDeckGates} from './deckGates';
 import {resolveFasciaMaterial} from './deckTrimSelection';
 import {surfaceStrips} from './visualGeometry';
-import {planRenaissanceCoverWalls} from './renaissanceCoverWallLayout';
+import {planRenaissanceCoverWalls,visibleEnclosureRailModel} from './renaissanceCoverWallLayout';
 import {RENAISSANCE_INSULATED_ROOF,RENAISSANCE_TRUSS} from './renaissanceManufacturer';
 
 type Values=ConsultationProject['values'];
@@ -362,7 +362,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
   const requestedCounts=blankCounts(),placedCounts=blankCounts();
   const main=buildDeckModel(values),lower=buildLowerTierDeckModel(values);
   const tiers:Array<{model:DeckModel;tier:LightingTier;height:number;integrated:boolean}>=[
-    {model:main,tier:'main',height:height(values),integrated:lightingScreenIntegrated(project)},
+    {model:visibleEnclosureRailModel(main,project,height(values)),tier:'main',height:height(values),integrated:false},
     ...(lower?[{model:lower,tier:'lower' as const,height:height(values,true),integrated:false}]:[]),
   ];
   const selected=(id:string,category:LightingCategory):LightingProduct|null=>{

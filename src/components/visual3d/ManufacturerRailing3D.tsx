@@ -5,7 +5,7 @@ import { parseDeckGates } from '../../lib/deckGates';
 import { ManufacturerStairRailing3D } from './ManufacturerStairRailing3D';
 import { planLevelRailingRuns,planDrinkRailPieces,railingEdgePoint,railingSurfaceInsetFt,railPointKey,resolveDrinkRailMaterial } from '../../lib/railingLayout';
 import { planStairRailingRuns,type StairRailClearanceWall } from '../../lib/stairRailVisualGeometry';
-import { resolveConstructionRailStyle,constructionLevelRailBays } from '../../lib/constructionRailing';
+import { resolveConstructionRailStyle,constructionLevelRailBays,structuralScrewAllowancePerRailPost } from '../../lib/constructionRailing';
 import { resolveBoardDimensions } from '../../lib/deckProductDimensions';
 import { DrinkRailBoards3D } from './DrinkRailBoards3D';
 
@@ -43,7 +43,7 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
     const stair=gate.placement==='stairs'?model.stairPlacements.find(s=>s.edgeIndex===edge.index):undefined;
     const width=Math.min(edge.length,Math.max(.5,stair?.width??gate.widthFt));
     const start=Math.min(Math.max(0,edge.length-width),Math.max(0,stair?.offset??gate.offsetFt??0));
-    return [{...gate,edgeIndex:edge.index,start,end:start+width}];
+    return gate.placement==='stairs'||model.railCoverage.some(r=>r.edgeIndex===edge.index&&r.start<=start+.05&&r.end>=start+width-.05)?[{...gate,edgeIndex:edge.index,start,end:start+width}]:[];
   });
   const gateOpenings=gatePlacements.map(g=>({edgeIndex:g.edgeIndex,startFt:g.start,endFt:g.end}));
   // A PCA screen entry does not authorize a gap in a required deck guardrail.
@@ -89,6 +89,7 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
           return <group key={'railing-post-'+i}>
             <Block position={[p[0],deckHeight+(height+.0285)/2,p[1]]}
               size={[postWidth,height+.0285,postWidth]} color={color} metalness={metallic ? .65 : .025}/>
+            {structuralScrewAllowancePerRailPost(values)>0&&[.055,.12].map(y=><mesh key={y} name="rail-post-VersaLOK-allowance-symbol" position={[p[0]+postWidth/2+.006,deckHeight+y,p[1]]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[.028,.028,.012,12]}/><meshStandardMaterial color="#686d70" metalness={.7}/></mesh>)}
             {!hideCap&&!lightCapPostKeys?.has(key)&&<Block position={[p[0],yTop+.06,p[1]]}
               size={[postWidth+.045,.085,postWidth+.045]} color={color} metalness={metallic ? .66 : 0}/>}
             {!wooden&&<Block position={[p[0],deckHeight+.13,p[1]]}

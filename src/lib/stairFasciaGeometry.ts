@@ -128,31 +128,37 @@ export function planStairFasciaCoverage(input:{
  };
  if(!main.length)return empty;
  const {treadDepthFt,riseFt,heightFt}=input;
- const run=input.treads*treadDepthFt;
- const boardLowerStart=main[main.length-1].riseFt,boardLowerEnd=main[main.length-2].riseFt;
  const slope=riseFt/treadDepthFt;
- const structuralStart=heightFt-(input.treadThicknessFt??1/12)-(11.25/12)*Math.sqrt(1+slope*slope);
- const structuralEnd=structuralStart-slope*run;
- const desiredStart=Math.max(0,structuralStart-.03);
- const desiredEnd=Math.max(0,structuralEnd-.03);
- const diffStart=boardLowerStart-desiredStart;
- const diffEnd=boardLowerEnd-desiredEnd;
- if(Math.max(diffStart,diffEnd)<=.012)return empty;
- const crossing=(Math.abs(diffStart-diffEnd)<1e-8)?run:
-   Math.max(0,Math.min(run,run*diffStart/(diffStart-diffEnd)));
- const startsPositive=diffStart>.012;
- const ripRunFt=(diffStart>0&&diffEnd>0)?run:startsPositive?crossing:run-crossing;
- if(ripRunFt<=.02)return empty;
- const from=startsPositive?0:crossing,to=startsPositive?crossing:run;
- const lerp=(a:number,b:number,x:number)=>a+(b-a)*x/run;
- const topAt=(x:number)=>lerp(boardLowerStart,boardLowerEnd,x);
- const bottomAt=(x:number)=>lerp(desiredStart,desiredEnd,x);
- const corners=[
-  {runFt:from,riseFt:topAt(from)},
-  {runFt:to,riseFt:topAt(to)},
-  {runFt:to,riseFt:Math.min(topAt(to),bottomAt(to))},
-  {runFt:from,riseFt:Math.min(topAt(from),bottomAt(from))},
- ];
- return {...empty,lowerRip:corners,ripRunFt:to-from,
-  ripMaxWidthIn:Math.max(0,diffStart,diffEnd)*12};
+ const run=input.treads*treadDepthFt;
+ const boardEnd=main[main.length-2].runFt;
+ const boardLowerStart=main[main.length-1].riseFt,boardLowerEnd=main[main.length-2].riseFt;
+ if(boardEnd<=0)return empty;
+ // The stringer is a diagonal chord clipped at grade, not the chord
+ // between its already clipped end elevations. Include the grade crossing
+ // and the actual end of structural stock (the profiled nose can extend).
+ const structuralStart=heightFt-(input.treadThicknessFt??1/12)-(11.25/12)*Math.hypot(1,slope);
+ const desiredStart=structuralStart-.03;
+ const topAt=(x:number)=>boardLowerStart+(boardLowerEnd-boardLowerStart)*x/boardEnd;
+ const bottomAt=(x:number)=>Math.max(0,desiredStart-slope*Math.min(x,run));
+ const diff=(x:number)=>topAt(x)-bottomAt(x);
+ const stations=[0,Math.max(0,Math.min(boardEnd,desiredStart/slope)),Math.min(run,boardEnd),boardEnd]
+  .sort((a,b)=>a-b).filter((x,i,all)=>i===0||x-all[i-1]>1e-9);
+ const breaks:number[]=[stations[0]];
+ for(let i=1;i<stations.length;i++){
+  const a=stations[i-1],b=stations[i],da=diff(a),db=diff(b);
+  if(da*db<0)breaks.push(a+(b-a)*da/(da-db));
+  breaks.push(b);
+ }
+ const active=breaks.filter((x,i)=>diff(x)>1e-9||
+  (i>0&&diff((x+breaks[i-1])/2)>1e-9)||
+  (i<breaks.length-1&&diff((x+breaks[i+1])/2)>1e-9));
+ if(active.length<2)return empty;
+ const maxDiff=Math.max(...active.map(diff));
+ if(maxDiff<=1e-8)return empty;
+ const from=active[0],to=active[active.length-1];
+ const corners=[...active.map(x=>({runFt:x,riseFt:topAt(x)})),
+  ...active.slice().reverse().map(x=>({runFt:x,riseFt:Math.min(topAt(x),bottomAt(x))}))]
+  .filter((point,i,all)=>i===0||Math.hypot(point.runFt-all[i-1].runFt,point.riseFt-all[i-1].riseFt)>1e-9);
+ if(corners.length>2&&Math.hypot(corners[0].runFt-corners[corners.length-1].runFt,corners[0].riseFt-corners[corners.length-1].riseFt)<1e-9)corners.pop();
+ return {...empty,lowerRip:corners,ripRunFt:to-from,ripMaxWidthIn:maxDiff*12};
 }

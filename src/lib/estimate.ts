@@ -1,9 +1,10 @@
+import { VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planConstructionFasciaPurchase} from './constructionFasciaPurchase';
 import { planConstructionStair } from './constructionStairs';
 import { planPhysicalDeckBoards } from './deckPhysicalFinish';
 import { isWoodDeckFinish } from './deckFinishFasteners';
 import { FINISH_SUPPORT_SCREW_NAME } from './deckFinishSupportCarriers';
-import { planConstructionRailing,constructionRailPostCount,carriageBoltSetsPerRailPost } from './constructionRailing';
+import { planConstructionRailing,constructionRailPostCount,structuralScrewAllowancePerRailPost } from './constructionRailing';
 import { resolvePictureFrameMaterials, resolveBreakerBoardMaterials } from './deckTrimSelection';
 import { stockBoardSegments } from './finishStockGeometry';
 import { parseGableSections, parseSections, parseSunroomSections } from './sectioning';
@@ -716,7 +717,7 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
     addBoardGroups(materials, 'Framing', `${lowerDeck.beamMemberSize} beam ply`, lowerDeck.beamBoardGroups, 'Lower tier doubled beam members.', false, framingWoodGrade);
     addBoardGroups(materials, 'Framing', `${lowerDeck.joistSize} double band / rim board`, lowerDeck.doubleBandGroups, 'Lower tier double band applied to full perimeter.', false, framingWoodGrade);
     const lowerHeightFt = Math.max(0, Number(inputs.lowerDeckHeight ?? inputs.deckHeight ?? 0));
-    const lowerPostCutFt = Math.max(0.5, (lowerHeightFt * 12 - joistActualHeightInches(lowerDeck.joistSize)) / 12);
+    const lowerPostCutFt = Math.max(0.5, lowerHeightFt - lowerDeck.deckBoardThicknessFt - joistActualHeightInches(lowerDeck.joistSize)/12);
     const lowerPostStock = optimizeRepeatedCuts(lowerDeck.postCount, lowerPostCutFt, [8, 10, 12, 16]);
     materials.push(
       toMaterial(`${lowerDeck.postSize} wood posts`, 'Structure', lowerPostStock.stockCount, 'boards', `${lowerPostStock.stockLength} ft stock`, framingWoodGrade, `Lower tier: ${lowerDeck.postCount} post(s) cut to about ${feetAndInches(lowerPostStock.cutLength)} each`),
@@ -749,14 +750,14 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
   const railingBreakdown = classifyRailing(deck);
 
   const railingPosts = railingBreakdown.endLevelPosts + railingBreakdown.inlineLevelPosts + railingBreakdown.cornerLevelPosts + railingBreakdown.stairsLevelToAngledCornerPosts + railingBreakdown.stairsInlinePosts + railingBreakdown.stairsEndPosts;
-  const carriageBoltSets=fastenerTiers.reduce((total,tier)=>{
-    const perRailPost=carriageBoltSetsPerRailPost(tier.values);
+  const versaLokScrews=fastenerTiers.reduce((total,tier)=>{
+    const perRailPost=structuralScrewAllowancePerRailPost(tier.values);
     const railPosts=perRailPost?constructionRailPostCount(planConstructionRailing(tier.model,tier.values,tier.height)):0;
     return total+tier.model.postCount*2+railPosts*perRailPost;
   },0);
   const stringerTopConnections=fastenerTiers.reduce((total,tier)=>total+tier.model.stairStringers,0);
   const deckHeightFt = Math.max(0, Number(inputs.deckHeight ?? 0));
-  const structuralPostCutFt = Math.max(0.5, (deckHeightFt * 12 - joistActualHeightInches(deck.joistSize)) / 12);
+  const structuralPostCutFt = Math.max(0.5, deckHeightFt - deck.deckBoardThicknessFt - joistActualHeightInches(deck.joistSize)/12);
   const structuralPostStock = optimizeRepeatedCuts(deck.postCount, structuralPostCutFt, [8, 10, 12, 16]);
 
   materials.push(
@@ -768,8 +769,8 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
     toMaterial('Joist hangers', 'Hardware', deck.joistHangers, 'ea', 'Match joist size', undefined, 'One hanger at each end of every joist'),
     ...(deck.angledJoistHangers > 0 ? [toMaterial('Angled joist hangers', 'Hardware', deck.angledJoistHangers, 'ea', 'Match joist size', undefined, 'Joists landing against angled deck edges') ] : []),
     toMaterial('Hurricane ties', 'Hardware', deck.rafterTies, 'ea', '1 per joist to beam condition', undefined, 'One hurricane tie where each joist bears on each beam'),
-    toMaterial('Carriage bolt sets', 'Hardware', carriageBoltSets, 'sets', 'Bolt + washer + nut; approved detail required', undefined,
-      'Main and lower tiers: two sets per support-post connection plus two per actual selected wood/composite rail-post mount. Shared posts count once. This is a connection allowance; approved post detail governs specification and drilling.'),
+    toMaterial(VERSALOK_ORDER_NAME, 'Hardware', versaLokScrews, 'ea', '6 in; approved connection required', undefined,
+      'Main and lower tiers: two per support-post connection plus two per selected wood/composite rail-post mount. Shared posts count once. '+VERSALOK_ORDER_NOTE),
     ...(stringerTopConnections?[toMaterial('Stringer top connection allowance','Hardware',stringerTopConnections,'connections',
       'Approved connector selection required',undefined,'One top connection per actual main/lower stair stringer. Select the approved connector and its required fasteners for the job; no manufacturer SKU, capacity or hole pattern is inferred.')]:[]),
     toMaterial('Ledger lateral load brackets', 'Hardware', deck.lateralLoadBrackets, 'ea', 'Every 2 ft on ledger', undefined),

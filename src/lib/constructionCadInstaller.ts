@@ -1,3 +1,4 @@
+import { postPrismProjection } from './postBearing';
 /** Installer sheets consume physical parts from the authoritative assembly.
  * No board, member, stair or connector placement is reconstructed here. */
 import type { buildConstructionAssembly } from './constructionAssembly';
@@ -281,6 +282,12 @@ function elevation(ctx: InstallerSheetContext, tier: Tier, parts: Part[], axis: 
   s.views = [{ id: `${s.id}-ELEVATION`, projection: 'elevation', axis, originPaper: origin, modelOrigin: { x: min, y: 0 }, pointsPerFt: f, partIds: selected.map(p => p.id), connectionIds: [] }];
   const rank = (p: Part) => ['footing', 'post', 'beam', 'joist', 'flat-nailer', 'support-carrier', 'rim', 'field-board', 'fascia'].indexOf(p.kind);
   selected.sort((a, b) => rank(a) - rank(b)).forEach(p => {
+    if(p.postNotch){
+      for(const [fp,lo,hi] of [[p.footprint,p.zBottom,p.postNotch.seatZ],[p.postNotch.upperFootprint,p.postNotch.seatZ,p.zTop]] as const){
+        if(hi<=lo)continue;
+        s.entities.push({type:'polyline',points:postPrismProjection(fp,lo,hi,q=>q[axis]).map(([t,z])=>at(t,z)),closed:true,layer:layerFor(p),sourcePartId:p.id,graphicRole:'part-outline'});
+      } return;
+    }
     if (skirt && p.profile?.length && p.vertices?.length === p.profile.length * 2) {
       // Ordered profile faces preserve every step, notch and grade cut. A
       // convex hull would incorrectly fill a concave stair-top cutout.

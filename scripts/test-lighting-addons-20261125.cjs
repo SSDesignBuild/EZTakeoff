@@ -15,7 +15,7 @@ const {planLightingAddons,getLightingOptions,getOverheadAddonAvailability,readLi
  lightingCapPostKeys,lightingRailStations,planDeckLightStations}=load('src/lib/lightingAddons');
 const {lightingProducts}=load('src/data/lightingCatalog');
 const {surfaceStrips}=load('src/lib/visualGeometry');
-const {planRenaissanceCoverWalls}=load('src/lib/renaissanceCoverWallLayout');
+const {planRenaissanceCoverWalls,visibleEnclosureRailModel}=load('src/lib/renaissanceCoverWallLayout');
 const {stairFlightFrame}=load('src/lib/stairRailVisualGeometry');
 const {createEstimateHandoff}=load('src/lib/estimatingBridge');
 const initial=makeConsultationProject('lighting-geometry-regression');
@@ -145,8 +145,9 @@ assert.equal(planLightingAddons(savedScreenWithoutCover).placedCounts['post-cap'
 assert.equal(planLightingAddons({...savedScreenWithoutCover,coverFamily:'Moderno'}).placedCounts.post,screen.placedCounts.post,
  'Restoring the cover restores the retained integrated-screen treatment');
 
-// Cover removal is a saved-state transition, including projects with no stairs
-// (where an active integrated enclosure legitimately has zero railing lights).
+// Cover removal is a saved-state transition for both complete and partial
+// enclosures. A wall-attached cover on a freestanding deck leaves its rear
+// edge open; only a fully enclosed four-sided room suppresses every level guard.
 // Compare complete fixture placements and material rows, not just quantities.
 const enclosedTreatments=[
  ['elite-add-a-room','integrated-kick',true],
@@ -155,8 +156,8 @@ const enclosedTreatments=[
   [style,'inside',false],[style,'outside',false],
  ]),
 ];
-for(const stairCount of [0,1])for(const [coverScreenStyle,coverScreenRailTreatment,integrated] of enclosedTreatments){
- const enclosed=mutate(base,{stairCount},{coverFamily:'Moderno',coverScreenStyle,coverScreenRailTreatment});
+for(const coverMount of ['wall-attached','freestanding'])for(const stairCount of [0,1])for(const [coverScreenStyle,coverScreenRailTreatment,integrated] of enclosedTreatments){
+ const enclosed=mutate(base,{stairCount},{coverFamily:'Moderno',coverMount,coverScreenStyle,coverScreenRailTreatment});
  const before=JSON.stringify(enclosed),coveredPlan=planLightingAddons(enclosed);
  const uncovered={...enclosed,coverFamily:'none'};
  const removedPlan=planLightingAddons(uncovered);
@@ -169,7 +170,25 @@ for(const stairCount of [0,1])for(const [coverScreenStyle,coverScreenRailTreatme
  assert.ok(removedPlan.placedCounts.post>0&&removedPlan.placedCounts['post-cap']>0);
  if(integrated){
   assert.ok(coveredPlan.placedCounts.post<removedPlan.placedCounts.post);
-  if(stairCount===0)assert.equal(coveredPlan.placedCounts.post+coveredPlan.placedCounts['post-cap'],0);
+  const visibleModel=visibleEnclosureRailModel(buildDeckModel(enclosed.values),enclosed,4);
+  assert.deepEqual(visibleModel.railCoverage.map(r=>r.edgeIndex),coverMount==='wall-attached'?[0]:[],
+   'Retain the actual uncovered rear edge, and only that edge, for this rectangular fixture');
+  if(stairCount===0){
+   const expectedPosts=coverMount==='wall-attached'?4:0; // 20ft rear edge, three spans at <=7.1ft
+   assert.equal(coveredPlan.placedCounts.post,expectedPosts,'One face light per surviving guard post');
+   assert.equal(coveredPlan.placedCounts['post-cap'],expectedPosts,'One cap light per surviving guard post');
+   const expectedStations=lightingRailStations(visibleModel,enclosed.values,[0,0],4);
+   assert.equal(expectedStations.length,expectedPosts);
+   assert.ok(expectedStations.every(s=>s.point[2]>0&&s.point[2]<0.5),
+    'All retained level guard posts physically sit at the uncovered rear edge');
+   for(const category of ['post','post-cap']){
+    const fixtures=coveredPlan.fixtures.filter(f=>f.category===category);
+    assert.deepEqual(fixtures.map(f=>f.postKey).sort(),expectedStations.map(s=>s.key).sort(),
+     'No fixture remains on a suppressed wall or is omitted on a real guard post');
+   }
+   assert.equal(coveredPlan.materials.filter(m=>[lightingProducts.find(p=>p.id==='tt-small-accent').label,lightingProducts.find(p=>p.id==='tt-ire-post-cap').label].includes(m.name)).reduce((n,m)=>n+m.quantity,0),2*expectedPosts,
+    'Purchasing counts track the surviving post and cap lights');
+  }
  }else {
   assert.ok(removedPlan.fixtures.every(f=>coveredPlan.fixtures.some(c=>c.id===f.id&&JSON.stringify(c)===JSON.stringify(f))),
    'Independent inside/outside screens retain every deck railing fixture while separate stair posts clear the wall');

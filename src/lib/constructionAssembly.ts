@@ -1,9 +1,10 @@
+import { oneSidedPostFootprints, bearingGroup, bearingIntersectionArea, VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planStairFasciaStockPieces} from './stairFasciaCuts';
 import {buildConstructionSkirting} from './constructionSkirting';
 import { buildDeckModel,buildLowerTierDeckModel,type DeckModel } from './deckModel';
 import type { DeckPoint } from './types';
 import type { ConsultationProject } from './consultationProject';
-import { planRimPlies,planJoistCuts,planPostSaddleCheeks,framingDepthFt,memberFootprint,FRAMING_PLY_FT,type FramingCut } from './constructionFraming';
+import { planRimPlies,planJoistCuts,framingDepthFt,memberFootprint,FRAMING_PLY_FT,type FramingCut } from './constructionFraming';
 import { actualPostWidthFt } from './visualStructure';
 import { resolvePictureFrameMaterials,resolveBreakerBoardMaterials,resolveFasciaMaterial,resolveStairSideFasciaMaterial,hasDecorativeStairFascia,stairFasciaDimensionOverrides } from './deckTrimSelection';
 import { resolveBoardDimensions,resolveFasciaDimensions } from './deckProductDimensions';
@@ -14,7 +15,7 @@ import { FINISH_SUPPORT_REFERENCE_URL,FINISH_SUPPORT_SCREW_NAME } from './deckFi
 import { planConstructionStair } from './constructionStairs';
 import { planStairFasciaCoverage } from './stairFasciaGeometry';
 import { planStairLandingForValues,landingSurface } from './stairConcreteLanding';
-import { planConstructionRailing,constructionStairRailBay,carriageBoltSetsPerRailPost } from './constructionRailing';
+import { planConstructionRailing,constructionStairRailBay,structuralScrewAllowancePerRailPost } from './constructionRailing';
 import { railPointKey,resolveDrinkRailMaterial,railingEdgePoint } from './railingLayout';
 import { stairDrinkPostVertices } from './stairRailVisualGeometry';
 
@@ -33,6 +34,7 @@ export interface ConstructionPart {
   profile?:{stationFt:number;elevationFt:number}[];
   /** End cuts and pitched rails can have varying heights at their footprint vertices. */
   vertices?:ConstructionPoint3[];
+  postNotch?:{seatZ:number;upperFootprint:DeckPoint[]};
 }
 export interface ConstructionConnection {
   id:string;tierId:'M'|'L';kind:string;partIds:string[];point:ConstructionPoint3;
@@ -102,13 +104,13 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
   deck.angledBeamLines.forEach(line=>addBeam(`BA${line.edgeIndex+1}`,line.start,line.end));
   for(const post of deck.postLocations){
     const p={x:post.x,y:post.y},w=actualPostWidthFt(deck.postSize),baseZ=0;
-    const cheekRiseFt=.36,topZ=Math.max(baseZ,beamBottom+cheekRiseFt);
-    const part=partFor(tier,`P-${post.reference}`,'post','FR',`Pressure-treated ${deck.postSize}`,rect(p,w),p,p,baseZ,topZ,w,topZ-baseZ,
-      source('deckModel.ts / visualStructure.ts','Shared support-post setout; representative legacy saddle-notch envelope',[
-        'Post-to-beam connection detail is unresolved; final post end/notch cuts and drilling require the approved job detail.',
-        'Visual saddle slot is corrected to the actual3-in beam pack. The retained4.32-in cheek rise is not a verified cut dimension.']),
+    const shape=oneSidedPostFootprints(post,w),topZ=Math.max(baseZ+.01,joistBottom),seatZ=Math.max(baseZ,Math.min(topZ,beamBottom));
+    const part=partFor(tier,`P-${post.reference}`,'post','FR',`Pressure-treated ${deck.postSize}`,shape.base,p,p,baseZ,topZ,w,topZ-baseZ,
+      source('postBearing.ts','Owner-selected full-depth one-sided 3-in bearing notch in dressed post',[
+        'Beam station is unchanged; post and footing share the shifted center. Shoulder height equals dressed beam depth.',VERSALOK_ORDER_NOTE]),
       {nominalSize:deck.postSize,dressed:{widthIn:w*12,depthIn:w*12},stockReference:`${deck.postLength}-ft post stock`,axis:{from:point3(p,baseZ),to:point3(p,topZ)},geometryStatus:'representative',
-        vertices:[...rect(p,w).flatMap(q=>[point3(q,baseZ),point3(q,beamBottom)]),...planPostSaddleCheeks(deck,post,w).flatMap(poly=>poly.flatMap(q=>[point3(q,beamBottom),point3(q,topZ)]))]});
+        postNotch:{seatZ,upperFootprint:shape.shoulder},
+        vertices:[...shape.base.flatMap(q=>[point3(q,baseZ),point3(q,seatZ)]),...shape.shoulder.flatMap(q=>[point3(q,seatZ),point3(q,topZ)])]});
     a.parts.push(part);
     const radius=deck.footingDiameterIn/24,footprint=Array.from({length:48},(_,i)=>({x:p.x+radius*Math.cos(i*Math.PI/24),y:p.y+radius*Math.sin(i*Math.PI/24)}));
     const footer=partFor(tier,`F-${post.reference}`,'footing','FOUNDATION','Concrete',footprint,p,p,-deck.footingDepthIn/12,0,deck.footingDiameterIn/12,deck.footingDepthIn/12,
@@ -118,13 +120,13 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
     a.parts.push(footer);
     addConnection(a,tier,`BASE-${post.reference}`,'post-base',[part,footer],point3(p,0),[
       {name:`${deck.postSize} post base`,quantity:1,unit:'ea'},{name:'Concrete anchor',quantity:1,unit:'ea'}],'deckModel.ts');
-    const supporting=beamParts.filter(b=>{
-      const dx=b.axis.to.x-b.axis.from.x,dy=b.axis.to.y-b.axis.from.y,l2=dx*dx+dy*dy;
-      const t=l2?Math.max(0,Math.min(1,((p.x-b.axis.from.x)*dx+(p.y-b.axis.from.y)*dy)/l2)):0;
-      return Math.hypot(p.x-b.axis.from.x-t*dx,p.y-b.axis.from.y-t*dy)<=FRAMING_PLY_FT/2+1e-6;
-    });
-    addConnection(a,tier,`BEARING-${post.reference}`,'post-to-beam',[part,...supporting],point3(p,beamBottom+cheekRiseFt/2),
-      [{name:'Carriage bolt sets',quantity:2,unit:'sets'}],'deckModel.ts',['Two sets are the existing post-to-beam connection allowance; approved post detail determines hardware and drilling. No individual bolt hole centers are shown.']);
+    const bearing={x:post.bearingX,y:post.bearingY};
+    const group=bearingGroup(post.reference);
+    const owningPrefix=group.startsWith('A')?`${tier.id}-B${group}-P`:`${tier.id}-${group}-S`;
+    const supporting=beamParts.filter(b=>b.id.startsWith(owningPrefix)&&bearingIntersectionArea(shape.seat,b.footprint)>1e-7);
+    if(supporting.length<2)a.issues.push(`${tier.label}: ${post.reference} does not intersect both beam plies. Review full bearing and beam-end setout.`);
+    addConnection(a,tier,`BEARING-${post.reference}`,'post-to-beam',[part,...supporting],point3(bearing,beamBottom),
+      [{name:VERSALOK_ORDER_NAME,quantity:2,unit:'ea'}],'postBearing.ts',[VERSALOK_ORDER_NOTE]);
     if(beamBottom<=0)a.issues.push(`${tier.label}: selected deck elevation leaves no positive support-post length beneath the dropped beam.`);
   }
   if(deck.postLocations.length)a.notes.push('Post-to-beam connection detail is unresolved; final post end/notch cuts and drilling require the approved job detail.');
@@ -299,11 +301,11 @@ function addRailing(a:ConstructionAssembly,tier:ConstructionTier,options:Constru
         dressed:{widthIn:postWidthFt*12,depthIn:postWidthFt*12},
         axis:{from:point3(p,bottom),to:point3(p,top)},...(vertices?{vertices}:{}),stockReference:'Selected railing post kit'});
     a.parts.push(existing);postMap.set(key,existing);
-    const bolts=carriageBoltSetsPerRailPost(tier.values);
+    const screws=structuralScrewAllowancePerRailPost(tier.values);
     addConnection(a,tier,`${id}-BASE`,'rail-post-mount',[existing],point3(p,bottom),
-      bolts?[{name:'Carriage bolt sets',quantity:bolts,unit:'sets'}]:[{name:'Selected railing post mounting hardware',quantity:1,unit:'set'}],
+      screws?[{name:VERSALOK_ORDER_NAME,quantity:screws,unit:'ea'}]:[{name:'Selected railing post mounting hardware',quantity:1,unit:'set'}],
       'constructionRailing.ts',['Mounting holes are not provided by the local catalog.',
-        ...(bolts?['Two-bolt purchasing allowance retained for selected wood/composite posts; approved mounting detail governs bolt specification and placement.']:[])]);
+        ...(screws?[VERSALOK_ORDER_NOTE]:[])]);
     return existing;
   };
   const addRail=(id:string,assemblyId:string,kind:ConstructionPartKind,from:ConstructionPoint3,to:ConstructionPoint3,width:number,depth:number,
