@@ -56,7 +56,12 @@ async function main(){
   if(fs.existsSync(committedLock)){publicLock(JSON.parse(fs.readFileSync(committedLock,'utf8')));fs.copyFileSync(committedLock,lockFile);}
   // App lock is untouched. The first preview bootstraps a separate exact top-level
   // Cypress pin and returns its resolved lock for committing after review.
-  const env={...process.env,CYPRESS_INSTALL_BINARY:contract.cypressVersion,npm_config_registry:'https://registry.npmjs.org',ELECTRON_EXTRA_LAUNCH_ARGS:'--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader'};
+  // Netlify may supply a relative Cypress cache path. npm installs from toolDir,
+  // but verify/run execute from ROOT. Bind all stages to one absolute private cache.
+  const cacheDir=path.resolve(work,'CypressBinary');
+  fs.mkdirSync(cacheDir);
+  const env={...process.env,CYPRESS_CACHE_FOLDER:cacheDir,npm_config_cypress_cache_folder:cacheDir,CYPRESS_INSTALL_BINARY:contract.cypressVersion,npm_config_registry:'https://registry.npmjs.org',ELECTRON_EXTRA_LAUNCH_ARGS:'--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader'};
+  console.log('[browser-ci] Absolute Cypress binary cache: '+cacheDir);
   // Do not record to an external Cypress Cloud account or expose project secrets.
   delete env.CYPRESS_RECORD_KEY;delete env.CYPRESS_PROJECT_ID;
   const npm=process.env.npm_execpath;insist(npm&&fs.existsSync(npm),'Use npm run browser:ci');
