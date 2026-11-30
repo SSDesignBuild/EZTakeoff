@@ -5,7 +5,7 @@ import { planPhysicalDeckBoards } from './deckPhysicalFinish';
 import { triangulateDeckFace,clipDeckFace,mergeDeckFaces,deckFaceArea,type DeckFacePoint } from './deckSurfaceClipping';
 
 export interface DeckBoardContact {id:string;boardId:string;boardKind:'field-board'|'picture-frame'|'breaker';supportIds:string[];point:DeckPoint;fasteners:2;verticalOffsetFt:number;}
-export interface DeckBeamContact {id:string;joistId:string;beamId:string;point:DeckPoint;}
+export interface DeckBeamContact {id:string;joistId:string;beamId:string;beamPlyIds:string[];point:DeckPoint;}
 export interface DeckJoistEnd {id:string;joistId:string;rimIds:string[];point:DeckPoint;angled:boolean;}
 export interface DeckHardwarePlan {
   boardContacts:DeckBoardContact[];beamContacts:DeckBeamContact[];joistEnds:DeckJoistEnd[];
@@ -96,8 +96,21 @@ export function planDeckHardware(deck:DeckModel,knownJoists?:FramingCut[],knownR
   deck.angledBeamLines.forEach(line=>beams.push({id:`BA${line.edgeIndex+1}`,from:line.start,to:line.end}));
   const beamContacts:DeckBeamContact[]=[];
   for(const joist of joists)for(const beam of beams){
-    const face=memberFootprint(beam.from,beam.to,3/12).map(xy),regions=triangulateDeckFace(joist.footprint.map(xy)).map(p=>intersect(p,face)).filter(p=>p.length>=3&&deckFaceArea(p)>1e-7);
-    if(regions.length){const merged=mergeDeckFaces(regions);beamContacts.push({id:`${joist.id}-${beam.id}`,joistId:joist.id,beamId:beam.id,point:insideCentroid(merged[0])});}
+    const dx=beam.to.x-beam.from.x,dy=beam.to.y-beam.from.y,l=Math.hypot(dx,dy);
+    if(l<1e-8)continue;
+    const plies=[-1,1].map((sign,i)=>{
+      const ox=-dy/l*sign*.75/12,oy=dx/l*sign*.75/12;
+      return {id:`${beam.id}-P${i+1}`,face:memberFootprint({x:beam.from.x+ox,y:beam.from.y+oy},{x:beam.to.x+ox,y:beam.to.y+oy},1.5/12)};
+    });
+    const regions=plies.flatMap(ply=>mergeDeckFaces(triangulateDeckFace(joist.footprint.map(xy))
+      .map(p=>intersect(p,ply.face.map(xy))).filter(p=>p.length>=3&&deckFaceArea(p)>1e-7)));
+    if(regions.length){
+      const point=insideCentroid(regions.sort((a,b)=>deckFaceArea(b)-deckFaceArea(a))[0]);
+      // One tie allowance per actual joist/beam pack contact. An anchor within
+      // one ply must not claim that it also touches its neighboring ply.
+      beamContacts.push({id:`${joist.id}-${beam.id}`,joistId:joist.id,beamId:beam.id,
+        beamPlyIds:plies.filter(p=>within(point,p.face)).map(p=>p.id),point});
+    }
   }
   const fieldFasteners=boardContacts.filter(c=>c.boardKind==='field-board').length*2,trimFasteners=boardContacts.filter(c=>c.boardKind!=='field-board').length*2;
   const angledHangers=joistEnds.filter(end=>end.angled).length;

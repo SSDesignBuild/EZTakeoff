@@ -55,7 +55,7 @@ const modelPoint = (p, view) => ({ x: (p.x - view.originPaper.x) / view.pointsPe
 const report = [];
 for (const [name, values] of fixtures) {
   const materials = calculateEstimate('decks', values).materials, unchanged = JSON.stringify([values, materials]);
-  const assembly = buildConstructionAssembly(values), drawing = buildConstructionDrawingSet(values, materials, { computedItems: materials, revision: name === 'long-fields' ? values.drawingRevision : 'QA' });
+  const assembly = buildConstructionAssembly(values), drawing = buildConstructionDrawingSet(values, materials, { mode: 'detail', computedItems: materials, revision: name === 'long-fields' ? values.drawingRevision : 'QA' });
   assert.equal(JSON.stringify([values, materials]), unchanged, `${name}: export mutated saved data`);
   assert.equal(new Set(assembly.parts.map(p => p.id)).size, assembly.parts.length, 'Unique physical piece IDs');
   assert.deepEqual(drawing.assemblyPartIds, assembly.parts.map(p => p.id));
@@ -154,7 +154,11 @@ for (const [name, values] of fixtures) {
     }
   }
   if (name === 'baseline') {
-    assert.ok(drawing.sheets.length <= 26, 'Ordinary contacts must not inflate the small-deck print set');
+    const supportContacts = assembly.connections.filter(c => ['flat-support-bearing', 'support-carrier-end'].includes(c.kind)).length;
+    // Explicit detail mode retains one row per real structural contact.
+    // R4 adds physically modeled carriers and their attachments; ordinary
+    // deck-board intersections remain in the compact matrix as before.
+    assert.ok(drawing.sheets.length <= 26 + Math.ceil(supportContacts / 30), 'Detailed sheets grow only with the new physical carrier/contact inventory');
     assert.ok(drawing.sheets.filter(s => s.id.startsWith('QM')).length <= 4, 'Compact per-part index');
     const joist = assembly.parts.find(p => p.kind === 'joist');
     approx(joist.cutLengthFt, 11.5, 'Joist ends clear the two 1.5-in rim plies at both ends');

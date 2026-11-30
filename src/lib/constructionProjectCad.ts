@@ -8,6 +8,9 @@ export function buildProjectConstructionDrawingSet(
   values: Parameters<typeof buildConstructionDrawingSet>[0], items: MaterialItem[],
   options: Parameters<typeof buildConstructionDrawingSet>[2] = {},
 ) {
+  // Crew mode includes lightweight cover/wall context on its overview. The
+  // enclosure booklet and engineering registers are an explicit detail option.
+  if ((options.mode ?? 'crew') === 'crew') return buildConstructionDrawingSet(values, items, options);
   const enclosure = buildEnclosureConstructionSheets(values, options.project);
   const drawing = buildConstructionDrawingSet(values, items, { ...options,
     issues: [...(options.issues ?? []), ...enclosure.issues],

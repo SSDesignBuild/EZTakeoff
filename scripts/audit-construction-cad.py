@@ -6,6 +6,7 @@ Uses installed ezdxf, pypdf and PyMuPDF; never installs packages. Output stays
 in the requested QA folder and contains only the synthetic fixture's data.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -32,6 +33,8 @@ def audit(directory: Path, render: bool):
     report = {"ezdxf_version": ezdxf.__version__, "cases": []}
     for stem, expected_pages, expected_sheets in cases:
         source = directory / (stem + ".dxf")
+        fixture_paths = [source, directory / (stem + '.pdf')]
+        fixture_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in fixture_paths}
         drawing = ezdxf.readfile(source)
         check = drawing.audit()
         assert not check.errors and not check.fixes, "DXF requires repair: " + stem
@@ -99,7 +102,8 @@ def audit(directory: Path, render: bool):
             if render:
                 page.get_pixmap(matrix=fitz.Matrix(1.25, 1.25), alpha=False).save(directory / f"{stem}-{page_number:02}.png")
         assert not overflow, f"Text outside printable border: {overflow}"
-        report["cases"].append({"fixture": stem, "pages": expected_pages, "native_dimensions": len(measures),
+        assert fixture_hashes == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in fixture_paths}, "Fixture changed during independent audit"
+        report["cases"].append({"fixture": stem, "artifact_sha256": fixture_hashes, "pages": expected_pages, "native_dimensions": len(measures),
             "support_inserts": len(post_symbols), "dxf_errors": 0, "dxf_fixes": 0,
             "roundtrip": "passed", "units": "inches", "pdf_images": 0, "text_overflow": 0,
             "named_print_layouts": len(layouts), "locked_viewports": len(layouts),

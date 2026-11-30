@@ -27,7 +27,7 @@ const values = { ...defaults, deckShape: rectangle(16, 12), deckHeight: 5, board
   pictureFrameCount: 2, breakerBoardCount: 1, poJobName: 'Construction QA Sample', jobAddress: 'Sample address', customerPhone: '' };
 const estimate = calculateEstimate('decks', values);
 const model = buildDeckModel(values);
-const drawing = buildConstructionDrawingSet(values, estimate.materials, { computedItems: estimate.materials, revision: 'QA' });
+const drawing = buildConstructionDrawingSet(values, estimate.materials, { mode: 'detail', computedItems: estimate.materials, revision: 'QA' });
 assert.equal(drawing.issues.length, 0);
 assert.equal(drawing.modelFacts[0].postCount, model.postCount);
 assert.equal(drawing.modelFacts[0].footingDiameterIn, 18);
@@ -49,17 +49,17 @@ for (const sheet of drawing.sheets) {
   assert.ok(points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)), 'Finite page geometry');
 }
 const edited = estimate.materials.map(row => row.name === 'Post brackets' ? { ...row, quantity: 77, notes: 'Saved order edit retained.' } : row);
-const modified = buildConstructionDrawingSet(values, edited, { computedItems: estimate.materials });
+const modified = buildConstructionDrawingSet(values, edited, { mode: 'detail', computedItems: estimate.materials });
 assert.equal(modified.modelFacts[0].postCount, model.postCount, 'Order edits cannot move or multiply structural posts');
 assert.ok(modified.warnings.some(w => w.includes('saved edits')));
 assert.ok(modified.sheets.filter(s => s.id.startsWith('H')).some(s => s.entities.some(e => e.type === 'text' && e.text === '77')));
-const noLanding = buildConstructionDrawingSet({ ...values, stairLandingSurface: 'existing' }, estimate.materials);
+const noLanding = buildConstructionDrawingSet({ ...values, stairLandingSurface: 'existing' }, estimate.materials, { mode: 'detail' });
 assert.equal(noLanding.modelFacts[0].landings.length, 0, 'Existing landing is not duplicated');
 assert.ok(!noLanding.sheets.some(s => s.title.includes('LANDING DETAIL')));
 const shifted = { ...values, deckShape: JSON.stringify([{x:4,y:3},{x:4,y:15},{x:12,y:15},{x:12,y:11},{x:20,y:11},{x:20,y:3}]),
   stairEdgeIndex: 1, stairOffset: 2, additionalStairs: JSON.stringify([{edgeIndex: 4, offset: 2, width: 4, left: false, right: true}]),
   multiTierEnabled: true, lowerDeckShape: rectangle(10, 8), lowerDeckHeight: 2, lowerStairEdgeIndex: -1, lowerAdditionalStairs: '[]' };
-const complex = buildConstructionDrawingSet(shifted, calculateEstimate('decks', shifted).materials);
+const complex = buildConstructionDrawingSet(shifted, calculateEstimate('decks', shifted).materials, { mode: 'detail' });
 assert.equal(complex.modelFacts.length, 2, 'Lower tier retained');
 assert.ok(!/NaN|Infinity/.test(constructionDxf(complex)), 'Concave/reversed/shifted and multiple flights retain valid coordinates');
 if (process.env.CAD_QA_DIR) {

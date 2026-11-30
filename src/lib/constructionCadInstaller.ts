@@ -25,7 +25,7 @@ const inside = (p: DeckPoint, b: Bounds) => p.x >= b.minX - 1e-7 && p.x <= b.max
 const overlaps = (a: Bounds, b: Bounds) => a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
 const kindLabel = (kind: string) => kind.replace(/-/g, ' ').toUpperCase();
 const inches = (n: number) => Number(n.toFixed(4));
-const layerFor = (part: Part): CadLayer => ({ footing: 'FOOTINGS', post: 'POSTS', beam: 'BEAMS', joist: 'JOISTS', rim: 'RIMS', 'flat-nailer': 'FINISH_SUPPORT',
+const layerFor = (part: Part): CadLayer => ({ footing: 'FOOTINGS', post: 'POSTS', beam: 'BEAMS', joist: 'JOISTS', rim: 'RIMS', 'flat-nailer': 'FINISH_SUPPORT', 'support-carrier': 'JOISTS',
   'field-board': 'DECKING', subfloor: 'DECKING', 'picture-frame': 'DECK_JOINT', breaker: 'DECK_JOINT', fascia: 'RIMS', 'stair-stringer': 'STAIRS', tread: 'DECKING', riser: 'RIMS',
   'stair-fascia': 'RIMS', landing: 'LANDING', 'rail-post': 'RAILING', rail: 'RAILING', picket: 'RAILING', glass: 'RAILING', cable: 'RAILING',
   'drink-rail': 'RAILING', 'skirt-board': 'DECKING', 'skirt-support': 'RIMS', gate: 'RAILING' }[part.kind] as CadLayer | undefined) ?? 'OUTLINE';
@@ -120,7 +120,7 @@ function partOutline(s: ConstructionSheet, p: Part, at: (p: DeckPoint) => CadPoi
 
 /** Collision-aware tags never shrink below 8 pt. Small/crowded pieces are
  * resolved by a keyed enlarged detail; every ID also appears in the cut index. */
-function tagParts(s: ConstructionSheet, parts: Part[], at: (p: DeckPoint) => CadPoint, box: PaperBox, withLength: boolean, clip?: Bounds): Set<string> {
+export function tagConstructionParts(s: ConstructionSheet, parts: Part[], at: (p: DeckPoint) => CadPoint, box: PaperBox, withLength: boolean, clip?: Bounds, options: { avoidFootprints?: boolean; containFootprint?: boolean; offsets?: number[] } = {}): Set<string> {
   const placed: Bounds[] = [], tagged = new Set<string>();
   const faces = parts.map(p => (clip ? clipConstructionPolygon(p.footprint, clip) : p.footprint).map(at)).filter(p => p.length >= 3);
   const fixedAnnotations: CadPoint[][] = s.entities.filter(e => e.type === 'dimension').flatMap(dimensionGeometry).flatMap(e => {
@@ -142,17 +142,34 @@ function tagParts(s: ConstructionSheet, parts: Part[], at: (p: DeckPoint) => Cad
     // source ID on a clear leader; finished cuts remain in the piece index.
     const fascia = p.kind === 'fascia';
     const label = p.id + (withLength && !fascia && p.cutLengthFt > .1 ? ` / ${cadFeet(p.cutLengthFt * 12)}` : '');
-    const tw = label.length * 4.8, th = 9, c = Math.cos(angle), sn = Math.sin(angle);
+    const contained = options.containFootprint && !fascia, tw = label.length * 4.8, th = contained ? 11.2 : 9, padding = contained ? .4 : 2;
+    const c = Math.cos(angle), sn = Math.sin(angle), baseline = contained ? 2.45 : 2;
     const bw = Math.abs(c) * tw + Math.abs(sn) * th, bh = Math.abs(sn) * tw + Math.abs(c) * th;
     if (Math.max(length, Math.max(...footprint.map(q => at(q).x)) - Math.min(...footprint.map(q => at(q).x))) < tw * .45 && p.kind !== 'post' && p.kind !== 'footing' && p.kind !== 'rail-post') continue;
     let found = false;
     for (const fraction of [.5, .25, .75]) {
       const target = length > 1 && !clip ? { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction } : center;
-      for (const offset of fascia ? [18, -18, 40, -40] : [0, 11, -11, 22, -22]) {
+      for (const offset of options.offsets ?? (fascia ? [18, -18, 40, -40] : [0, 11, -11, 22, -22])) {
         const anchor = { x: target.x - sn * offset, y: target.y + c * offset };
-        const bounds = { minX: anchor.x - bw / 2 - 2, maxX: anchor.x + bw / 2 + 2, minY: anchor.y - bh / 2 - 2, maxY: anchor.y + bh / 2 + 2 };
+        const bounds = { minX: anchor.x - bw / 2 - padding, maxX: anchor.x + bw / 2 + padding, minY: anchor.y - bh / 2 - padding, maxY: anchor.y + bh / 2 + padding };
         if (bounds.minX < Math.max(40, box.x - (fascia ? 26 : 0)) || bounds.maxX > Math.min(1180, box.x + box.width + (fascia ? 26 : 0)) || bounds.minY < box.y || bounds.maxY > box.y + box.height || placed.some(v => overlaps(v, bounds))) continue;
-        if (fascia) {
+        if (options.containFootprint && !fascia) {
+          // Courier's actual printed ascent/descent, plus a small clear gap.
+          // A tapered or triangular cut cannot use its bounding rectangle as
+          // a label area; keep this selected tag wholly on the actual face.
+          const face = footprint.map(at), contains = (q: CadPoint) => {
+            let included = false;
+            for (let i = 0, j = face.length - 1; i < face.length; j = i++) {
+              const u = face[i], v = face[j];
+              if ((u.y > q.y) !== (v.y > q.y) && q.x < (v.x - u.x) * (q.y - u.y) / (v.y - u.y) + u.x) included = !included;
+            }
+            return included;
+          };
+          const labelFace = [[-tw / 2 - .4, baseline - 8.5], [tw / 2 + .4, baseline - 8.5], [tw / 2 + .4, baseline + 3.6], [-tw / 2 - .4, baseline + 3.6]]
+            .map(([x, y]) => ({ x: anchor.x + c * x - sn * y, y: anchor.y + sn * x + c * y }));
+          if (!labelFace.every((q, i) => contains(q) && contains({ x: (q.x + labelFace[(i + 1) % 4].x) / 2, y: (q.y + labelFace[(i + 1) % 4].y) / 2 }))) continue;
+        }
+        if (fascia || options.avoidFootprints) {
           const labelFace = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => ({
             x: anchor.x + c * u * (tw / 2 + 2) - sn * v * (th / 2 + 2),
             y: anchor.y + sn * u * (tw / 2 + 2) + c * v * (th / 2 + 2),
@@ -161,7 +178,7 @@ function tagParts(s: ConstructionSheet, parts: Part[], at: (p: DeckPoint) => Cad
           const gap = Math.sign(offset) * (th / 2 + 3);
           s.entities.push({ type: 'line', a: target, b: { x: anchor.x + sn * gap, y: anchor.y - c * gap }, layer: 'TAGS', width: .25, sourcePartId: p.id, graphicRole: 'part-tag' });
         } else if (Math.abs(offset) > 5) line(s, target, anchor, 'TAGS', .25);
-        annotation(s, p, { x: anchor.x - sn * 2, y: anchor.y + c * 2 }, label, angle * 180 / Math.PI);
+        annotation(s, p, { x: anchor.x - sn * baseline, y: anchor.y + c * baseline }, label, angle * 180 / Math.PI);
         placed.push(bounds); tagged.add(p.id); found = true; break;
       }
       if (found) break;
@@ -193,7 +210,7 @@ function planSheet(ctx: InstallerSheetContext, tier: Tier, title: string, parts:
   opts.context?.forEach(p => partOutline(s, p, at, opts.clip ?? bounds, true));
   parts.forEach(p => partOutline(s, p, at, opts.clip));
   if (opts.dimensions !== false) overallDimensions(s, bounds, at);
-  const tagged = tagParts(s, opts.tagKinds ? parts.filter(p => opts.tagKinds!.includes(p.kind)) : parts, at, { x: box.x - 10, y: 126, width: box.width + 20, height: 492 }, opts.lengths ?? true, opts.clip);
+  const tagged = tagConstructionParts(s, opts.tagKinds ? parts.filter(p => opts.tagKinds!.includes(p.kind)) : parts, at, { x: box.x - 10, y: 126, width: box.width + 20, height: 492 }, opts.lengths ?? true, opts.clip);
   if (!opts.fullWidth) sidePanel(s, 'PARTS / SETOUT', [
     `${parts.length} physical pieces in this view. ID = cut index reference. Lengths are finished model lengths.`,
     'Solid outlines show dressed faces. Overall dimensions are to the shown outside faces. Broken lines are context; the heavy edge is the saved house attachment.',
@@ -253,7 +270,7 @@ function setout(ctx: InstallerSheetContext, tier: Tier, parts: Part[]) {
   } else ctx.tablePages(`P${tier.id}`, `${tier.label} / SUPPORT + VERTEX COORDINATES`, ['REFERENCE', 'X (ft)', 'Y (ft)', 'BASE / TOP Z (ft)', 'PHYSICAL SIZE / SETOUT'], [180, 155, 155, 220, 428], rows);
 }
 function elevation(ctx: InstallerSheetContext, tier: Tier, parts: Part[], axis: 'x' | 'y', skirt = false, forcedScale?: number) {
-  const selected = parts.filter(p => (skirt ? ['skirt-board', 'skirt-support'] : ['footing', 'post', 'beam', 'joist', 'rim', 'field-board', 'picture-frame', 'breaker', 'subfloor', 'flat-nailer', 'fascia']).includes(p.kind));
+  const selected = parts.filter(p => (skirt ? ['skirt-board', 'skirt-support'] : ['footing', 'post', 'beam', 'joist', 'rim', 'field-board', 'picture-frame', 'breaker', 'subfloor', 'flat-nailer', 'support-carrier', 'fascia']).includes(p.kind));
   if (!selected.length) return;
   const stations = selected.flatMap(p => p.footprint.map(q => q[axis]));
   const min = Math.min(...stations), max = Math.max(...stations), zmin = Math.min(0, ...selected.map(p => p.zBottom)), zmax = Math.max(...selected.map(p => p.zTop));
@@ -262,7 +279,7 @@ function elevation(ctx: InstallerSheetContext, tier: Tier, parts: Part[], axis: 
   const origin = { x: 96 + (770 - (max - min) * f) / 2, y: 565 - (-zmin) * f };
   const at = (station: number, z: number): CadPoint => ({ x: origin.x + (station - min) * f, y: origin.y - z * f });
   s.views = [{ id: `${s.id}-ELEVATION`, projection: 'elevation', axis, originPaper: origin, modelOrigin: { x: min, y: 0 }, pointsPerFt: f, partIds: selected.map(p => p.id), connectionIds: [] }];
-  const rank = (p: Part) => ['footing', 'post', 'beam', 'joist', 'flat-nailer', 'rim', 'field-board', 'fascia'].indexOf(p.kind);
+  const rank = (p: Part) => ['footing', 'post', 'beam', 'joist', 'flat-nailer', 'support-carrier', 'rim', 'field-board', 'fascia'].indexOf(p.kind);
   selected.sort((a, b) => rank(a) - rank(b)).forEach(p => {
     if (skirt && p.profile?.length && p.vertices?.length === p.profile.length * 2) {
       // Ordered profile faces preserve every step, notch and grade cut. A
@@ -298,7 +315,7 @@ function elevation(ctx: InstallerSheetContext, tier: Tier, parts: Part[], axis: 
   ], [...new Set(selected.filter(p => p.kind === 'beam' || p.kind === 'joist').map(p => `${p.kind.toUpperCase()}: ${p.nominalSize}, ${p.dressed.widthIn} x ${p.dressed.depthIn} in`))]);
 }
 function pairedElevations(ctx: InstallerSheetContext, tier: Tier, parts: Part[], skirt = false) {
-  const selected = parts.filter(p => (skirt ? ['skirt-board', 'skirt-support'] : ['footing', 'post', 'beam', 'joist', 'rim', 'field-board', 'picture-frame', 'breaker', 'subfloor', 'flat-nailer', 'fascia']).includes(p.kind));
+  const selected = parts.filter(p => (skirt ? ['skirt-board', 'skirt-support'] : ['footing', 'post', 'beam', 'joist', 'rim', 'field-board', 'picture-frame', 'breaker', 'subfloor', 'flat-nailer', 'support-carrier', 'fascia']).includes(p.kind));
   if (!selected.length) return;
   const b = pointsBounds(selected.flatMap(p => p.footprint));
   const height = Math.max(...selected.map(p => p.zTop)) - Math.min(0, ...selected.map(p => p.zBottom));
@@ -479,7 +496,7 @@ function railSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[], conne
 }
 function connectionSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[], connections: Connection[]) {
   if (!connections.length) return;
-  const supportParts = parts.filter(p => ['post', 'beam', 'joist', 'rim', 'flat-nailer', 'stair-stringer', 'rail-post', 'landing'].includes(p.kind));
+  const supportParts = parts.filter(p => ['post', 'beam', 'joist', 'rim', 'flat-nailer', 'support-carrier', 'stair-stringer', 'rail-post', 'landing'].includes(p.kind));
   const bounds = pointsBounds([...tier.deck.points, ...connections.map(c => c.point), ...supportParts.filter(p => p.kind === 'landing').flatMap(p => p.footprint)]);
   const { sheet: s, at } = planSheet(ctx, tier, 'CONNECTION LOCATION REGISTER', [], { bounds, context: supportParts, connections, lengths: false,
     notes: ['Each small diamond is a connection anchor at its saved X/Y location. Use the location register for connected part IDs; Deck parts CSV gives 6-decimal-inch X/Y/Z coordinates.',
@@ -505,7 +522,7 @@ function connectionSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[],
       view.clip = window;
       deckContext(page, tier, detailAt, window);
       linked.forEach(p => partOutline(page, p, detailAt, window));
-      tagParts(page, linked, detailAt, { x: left, y: 232, width: 505, height: 375 }, false, window);
+      tagConstructionParts(page, linked, detailAt, { x: left, y: 232, width: 505, height: 375 }, false, window);
       text(page, left, 114, `${offset + column + 1} / ${kindLabel(c.kind)}`, 10, 'NOTES', true);
       wrapped(page, left, 136, `Occurrence ${c.id}; parts ${c.partIds.join(' + ')}.`, 500, 8, 11);
       wrapped(page, left, 172, c.hardware.map(h => `${h.quantity} ${h.unit} ${h.name}${h.spec ? ` / ${h.spec}` : ''}`).join('; '), 500, 8, 11);
@@ -519,10 +536,17 @@ function connectionSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[],
   }
   const repeated = connections.filter(c => c.kind === 'deck-board-bearing' || c.kind === 'tread-to-stringer');
   const unique = connections.filter(c => c.kind !== 'deck-board-bearing' && c.kind !== 'tread-to-stringer');
+  // A shared specification is printed once in the drawing basis. Repeating
+  // the same installation paragraph on every carrier row adds pages without
+  // adding placement information; CSV still retains each complete record.
+  for (const h of unique.flatMap(c => c.hardware).filter(h => h.spec)) {
+    const note = `Connection hardware specification / ${h.name}: ${h.spec}`;
+    if (!ctx.set.warnings.includes(note)) ctx.set.warnings.push(note);
+  }
   if (unique.length) ctx.tablePages(`K${tier.id}`, `${tier.label} / STRUCTURAL CONNECTION REGISTER`,
     ['CONNECTION ID', 'CONNECTED PART IDS', 'ANCHOR X, Y, Z (ft)', 'HARDWARE / QTY'], [230, 350, 240, 318], unique.map(c => [
       c.id, c.partIds.join(' / '), `${c.point.x.toFixed(5)}, ${c.point.y.toFixed(5)}, ${c.point.z.toFixed(5)}`,
-      c.hardware.map(h => `${h.quantity} ${h.unit} ${h.name}${h.spec ? ` (${h.spec})` : ''}`).join('; ') || 'Per selected system',
+      c.hardware.map(h => `${h.quantity} ${h.unit} ${h.name}`).join('; ') || 'Per selected system',
     ]));
   contactMatrix(ctx, tier, parts, repeated);
 }
@@ -624,11 +648,11 @@ export function addInstallerAssemblySheets(ctx: InstallerSheetContext, assembly:
       }
       detailWindows(ctx, tier, 'FRAMING', joists, new Set(joists.filter(p => !framing.tagged.has(p.id)).map(p => p.id)), beams);
     }
-    const nailers = parts.filter(p => p.kind === 'flat-nailer');
+    const nailers = parts.filter(p => p.kind === 'flat-nailer' || p.kind === 'support-carrier');
     if (nailers.length) {
       const nailer = planSheet(ctx, tier, 'FLAT FINISH NAILER PLACEMENT', nailers, { context: joists, lengths: false,
-        notes: ['Nailer wide face is horizontal. Exact clipped footprints fit between upright joist/rim faces under picture frames and breakers.', 'Every longitudinal strip/cut is identified in the flat-nailer index. Shared supports are counted once.'] });
-      detailWindows(ctx, tier, 'FLAT NAILERS', nailers, new Set(nailers.filter(p => !nailer.tagged.has(p.id)).map(p => p.id)), joists);
+        notes: ['Nailer wide face is horizontal. Full clear-bay footprints sit on lowered transverse carriers under picture frames and breakers.', 'Every longitudinal strip and carrier cut is identified in the piece index. Shared supports are counted once.'] });
+      detailWindows(ctx, tier, 'FLAT NAILERS', nailers, new Set(nailers.filter(p => p.kind === 'flat-nailer' && !nailer.tagged.has(p.id)).map(p => p.id)), joists);
     }
     const finish = parts.filter(p => ['field-board', 'picture-frame', 'breaker', 'subfloor', 'fascia'].includes(p.kind));
     if (finish.length) {

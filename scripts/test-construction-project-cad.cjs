@@ -19,7 +19,7 @@ const values = { ...initial.values, deckShape: JSON.stringify([{x:0,y:0},{x:16,y
 const project = { ...initial, kind: 'covered-deck', values, coverFamily: 'Moderno', coverScreenStyle: 'elite-add-a-room',
   coverWidthFt: 16, coverProjectionFt: 12, coverHeightFt: 9 };
 const items = createEstimateHandoff(project).materials;
-const set = buildProjectConstructionDrawingSet(values, items, { project, computedItems: items, revision: 'R3-QA' });
+const set = buildProjectConstructionDrawingSet(values, items, { mode: 'detail', project, computedItems: items, revision: 'R3-QA' });
 assert.deepEqual(set.issues, [], 'Default measured enclosure exports without mismatched saved sections');
 const wall = planRenaissanceCoverWalls(buildDeckModel(values), project, [0,0], 5);
 for (const run of wall.measuredRuns) {

@@ -2,6 +2,7 @@ import {planConstructionFasciaPurchase} from './constructionFasciaPurchase';
 import { planConstructionStair } from './constructionStairs';
 import { planPhysicalDeckBoards } from './deckPhysicalFinish';
 import { isWoodDeckFinish } from './deckFinishFasteners';
+import { FINISH_SUPPORT_SCREW_NAME } from './deckFinishSupportCarriers';
 import { planConstructionRailing,constructionRailPostCount,carriageBoltSetsPerRailPost } from './constructionRailing';
 import { resolvePictureFrameMaterials, resolveBreakerBoardMaterials } from './deckTrimSelection';
 import { stockBoardSegments } from './finishStockGeometry';
@@ -1011,10 +1012,28 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
         boards.length,'boards',length+' ft stock',undefined,
         'Wide face horizontal; 1.5 in vertical thickness. Continuous side picture-frame / breaker backing, clear of upright joists and double rims. '+
         scheduled.length+' support cuts; individual rip widths in cutting list. '+
-        'Includes 1/8 in saw kerf and 1/4 in end trim. Attachment and splice detail by selected framing design.',
+        'Includes 1/8 in saw kerf and 1/4 in end trim. Ends, stock splices and intermediate stations bear on separately scheduled lowered carriers.',
         scheduled.map(cut=>cut.id).join(', ')), boards, 'Flat picture-frame / breaker backing'));
     }
   }
+  const carrierPieces=supportModels.flatMap(tier=>tier.model.finishSupport.carriers.map(piece=>({...piece,id:tier.id+'-'+piece.id})));
+  for(const size of [...new Set(carrierPieces.map(piece=>piece.nominalSize))]){
+    const cuts=carrierPieces.filter(piece=>piece.nominalSize===size).map(piece=>({id:piece.id,edgeIndex:-1,
+      material:size,lengthFt:piece.lengthFt,location:piece.bayId+'; carrier top 1.5 in below joist top; supports '+piece.supportedPieceIds.join(', ')}));
+    const optimized=packSkirtCuts(cuts,[8,12,16,20]);finishSupportIssues.push(...optimized.issues);
+    for(const length of [...new Set(optimized.stock.map(board=>board.stockLengthFt))]){
+      const boards=optimized.stock.filter(board=>board.stockLengthFt===length),scheduled=boards.flatMap(board=>board.cuts);
+      materials.push(withMaterialCutPlan(toMaterial(size+' pressure-treated lowered finish-support carriers','Structure',
+        boards.length,'boards',length+' ft stock',undefined,
+        'Transverse blocks beneath continuous flat nailers. Actual ends and stock splices supported; intermediate stations at most 12 in along nailers. '+
+        'Dressed depth fits selected joist cavity above dropped beams. '+scheduled.length+' cuts; 1/8 in kerf and 1/4 in end trim. Connection design requires approved job detail.',
+        scheduled.map(cut=>cut.id).join(', ')),boards,'Lowered flat-support carriers'));
+    }
+  }
+  const supportAttachmentScrews=supportModels.reduce((sum,tier)=>sum+tier.model.finishSupport.attachmentScrews,0);
+  if(supportAttachmentScrews)materials.push(toMaterial(FINISH_SUPPORT_SCREW_NAME,'Hardware',supportAttachmentScrews,'ea',
+    'Approved exterior-grade screw selection',undefined,
+    'Two screws per modeled carrier-end or flat-nailer/carrier attachment. Count is a connection allowance; final diameter, length, embedment and hole layout require the approved detail. Do not substitute nails.'));
   materials.push(...gatePlan.materials);
   return {
     summary: [

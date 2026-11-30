@@ -43,6 +43,11 @@ export function DeckStructure3D({model,center,height}:{
       {model.finishSupport.pieces.map(piece=><FlatFinishNailer key={piece.id}
         piece={piece} center={center} top={joistTop}/>)}
     </group>
+    <group name="lowered-flat-support-carrier-blocking">
+      {model.finishSupport.carriers.map(carrier=><InstalledFramingCut key={carrier.id}
+        cut={{...carrier,footprint:carrier.corners}} center={center}
+        bottom={joistTop+carrier.topOffsetFt-carrier.depthFt} depth={carrier.depthFt} color="#8c694a"/>)}
+    </group>
     {joists.map(cut=><InstalledFramingCut key={cut.id} cut={cut} center={center} bottom={joistBottom} depth={joistD} color="#aa8560"/>)}
     {rims.map(cut=><InstalledFramingCut key={cut.id} cut={cut} center={center} bottom={joistBottom} depth={joistD} color={cut.ply===0?'#957356':'#b28b61'}/>)}
     {model.beamLines.flatMap((line,index)=>line.segments.map((segment,i)=>{

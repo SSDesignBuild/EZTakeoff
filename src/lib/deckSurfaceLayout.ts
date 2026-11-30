@@ -157,7 +157,9 @@ function clipSurfaceStrips<T extends SurfaceStrip>(result:T[],frames:ReturnType<
       const startFt=strip.axis==='x'?x0:y0,endFt=strip.axis==='x'?x1:y1;
       const widthFt=strip.axis==='x'?y1-y0:x1-x0;
       if(endFt-startFt<=.04||widthFt<=.001||deckFaceArea(poly)<.0001)return [];
-      const rectangle=poly.every(([x,y])=>(Math.abs(x-x0)<1e-7||Math.abs(x-x1)<1e-7)&&
+      // A triangular rip also has every vertex at a bounding-box corner.
+      // Only a complete four-corner face may use the rectangular mesh path.
+      const rectangle=poly.length===4&&poly.every(([x,y])=>(Math.abs(x-x0)<1e-7||Math.abs(x-x1)<1e-7)&&
         (Math.abs(y-y0)<1e-7||Math.abs(y-y1)<1e-7));
       return [{...strip,startFt,endFt,lengthFt:endFt-startFt,widthFt,
         x:(x0+x1)/2,z:(y0+y1)/2,...(rectangle?{}:{outline:poly})}];
