@@ -58,3 +58,7 @@ Change AGENTS.md only when durable project rules/workflow change; update the liv
 ## Connector availability and release readiness
 
 Before declaring GitHub or Netlify access unavailable, discover and execute a bounded authorized read against the known repository/site. A local Git DNS or shell restriction is not evidence that the connected tools are unavailable. Continue implementation and local QA from the latest verified checkpoint if direct source transport fails. Use normal authenticated Git transport, with one owner-run PowerShell transfer only for a complete release-ready candidate whose source cannot be transferred directly. Do not ask the owner to run partial development checkpoints or repeat a successful transfer. Previews are verification gates, not the release destination.
+
+## Engineering submissions precede project approval
+
+Owner clarification: project-specific approval follows submission of accurate CAD to the engineer. Do not block valid engineering-review PDF/DXF because an engineering decision is open. Provide measured proposed geometry, member and connection IDs, footing/fastener/quantity schedules, assumptions, and all open review items; mark every sheet as not for construction or purchase. Reject invalid geometry and never invent structural capacities, unknown receiving structures or manufacturer details. Keep installer/purchase authorization separate. Software release tests are independent of individual project approval.
