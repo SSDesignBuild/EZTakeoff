@@ -42,6 +42,11 @@ export interface ConsultationProject {
   coverScreenRailTreatment?: 'integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
   /** 2026 Renaissance privacy wall tube clear gap; 0 disables the chosen side. */
   coverPrivacyWallGaps?: Partial<Record<ScreenDoorWall,0|2|4|6>>;
+  coverPrivacyMaterial?: Partial<Record<ScreenDoorWall,'aluminum'|'wood-1x6'>>;
+  coverPrivacyWoodPostSize?: Partial<Record<ScreenDoorWall,'4x4'|'6x6'>>;
+  coverPrivacyWoodBayFt?: Partial<Record<ScreenDoorWall,number>>;
+  /** Candidate guard transition reference, bound to exact panel dimensions. */
+  coverPrivacyGuardProposal?: Partial<Record<ScreenDoorWall,{reference:string;geometryKey:string}>>;
   /** Concept privacy panel extent relative to its measured opening. */
   coverPrivacyWallExtents?: Partial<Record<ScreenDoorWall,{startPct?:number;endPct?:number;bottomFt?:number;topFt?:number}>>;
   /** Indices of selected actual front cover columns; absent defaults to both ends. */

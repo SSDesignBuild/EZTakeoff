@@ -8,6 +8,9 @@ import { Block, type P2 } from './Primitives';
 import { planStairFasciaCoverage,type StairSideFasciaPoint } from '../../lib/stairFasciaGeometry';
 import { planStairLandingForValues,landingSurface } from '../../lib/stairConcreteLanding';
 import { stairFlightFrame } from '../../lib/stairRailVisualGeometry';
+import { WoodParts3D } from './WoodParts3D';
+import { planIntermediateStairProposal } from '../../lib/stairIntermediateProposal';
+import { planDeckStairSupport } from '../../lib/deckStairSupport';
 import { planConstructionStair,type StairProfilePoint } from '../../lib/constructionStairs';
 import { resolveFasciaDimensions } from '../../lib/deckProductDimensions';
 import { resolveStairSideFasciaMaterial,hasDecorativeStairFascia,stairFasciaDimensionOverrides } from '../../lib/deckTrimSelection';
@@ -19,7 +22,7 @@ function makeStringer(profile:readonly StairProfilePoint[]){
 /** Selected manufacturer/configured finish cut from 12ft fascia stock.
  * Both primary and optional ripped lower strip use the SAME silhouette
  * orientation and selected finish texture, never the structural stringer. */
-function makeStairFinishGeometry(outline:readonly StairSideFasciaPoint[],thickFt:number){
+export function makeStairFinishGeometry(outline:readonly StairSideFasciaPoint[],thickFt:number,flightSlope?:number,faceFt=11.25/12){
  if(outline.length<3)return null;
  const shape=new THREE.Shape();
  outline.forEach((p,i)=>i===0?
@@ -29,6 +32,14 @@ function makeStairFinishGeometry(outline:readonly StairSideFasciaPoint[],thickFt
  const g=new THREE.ExtrudeGeometry(shape,{
   depth:thickFt,bevelEnabled:false,curveSegments:1,steps:1,
  });
+ // All cuts in one flight use a common grain axis; no square texture per cut.
+ const p=g.getAttribute('position'),uv=g.getAttribute('uv');
+ const minRun=Math.min(...outline.map(v=>v.runFt)),maxRun=Math.max(...outline.map(v=>v.runFt));
+ const left=outline.filter(v=>Math.abs(v.runFt-minRun)<1e-6),right=outline.filter(v=>Math.abs(v.runFt-maxRun)<1e-6);
+ const slope=flightSlope??((Math.min(...right.map(v=>v.riseFt))-Math.min(...left.map(v=>v.riseFt)))/Math.max(.01,maxRun-minRun));
+ const len=Math.hypot(1,slope);
+ for(let i=0;i<p.count;i++){const along=(p.getX(i)+slope*p.getY(i))/len,across=(p.getY(i)-slope*p.getX(i))/len;uv.setXY(i,along/20,across/faceFt);}
+ uv.needsUpdate=true;
  g.translate(0,0,-thickFt/2);
  g.rotateY(-Math.PI/2);
  g.computeVertexNormals();
@@ -56,6 +67,8 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
   const nosingFt=physical?.nosingFt??1/12;
   const stringerStations=physical?.stringerStations??[];
   const profile=physical?.stringerProfile??[];
+  const support=physical?planDeckStairSupport(model,placement,physical,height):null;
+  const proposal=useMemo(()=>physical&&support?.stations.length&&values.stairProposalVisible!==false?planIntermediateStairProposal(model,placement,physical,height,values):null,[model,placement,physical,height,values,support?.stations.length]);
   const geo=useMemo(()=>makeStringer(profile),[profile]);
   const fasciaDimensions=resolveFasciaDimensions(resolveStairSideFasciaMaterial(values),stairFasciaDimensionOverrides(values));
   const fasciaThicknessFt=fasciaDimensions.thicknessIn/12;
@@ -79,6 +92,8 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
         size={[landing.widthFt,landing.thicknessIn/12,landing.depthFt]}
         color="#aaa9a5"/>
     </group>}
+    {support?.header.map(h=><mesh name={'stair-drop-header-'+h.id} key={h.id} position={[0,(h.zBottom+h.zTop)/2,h.stationFt]} castShadow receiveShadow><boxGeometry args={[h.lengthFt,h.zTop-h.zBottom,h.widthFt]}/><meshStandardMaterial color="#997951" roughness={.84}/></mesh>)}
+    {proposal?.parts.length? <group name="proposed-stair-support-not-for-construction" userData={{status:"engineering-review"}}><WoodParts3D parts={proposal.parts}/></group>:null}
     {stringerStations.map((x,i)=>{
       return <mesh key={'2x12-stringer-'+i} geometry={geo} position={[x,0,0]}
         rotation={[0,-Math.PI/2,0]} castShadow receiveShadow>
@@ -96,7 +111,7 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
       color={riserTexture?'#ffffff':'#ac9885'} texture={riserTexture}/>)}
     {[-1,1].map(sign=><group key={'stair-side-'+sign}>
       {fascia&&fasciaCuts.map(cut=><StairFasciaCut key={cut.kind+'-'+cut.index} cut={cut}
-        x={sign*(width/2+fasciaThicknessFt/2)} thickness={fasciaThicknessFt} texture={fasciaTexture} color={fasciaColor}/>)}
+        x={sign*(width/2+fasciaThicknessFt/2)} thickness={fasciaThicknessFt} texture={fasciaTexture} color={fasciaColor} slope={-rise/treadDepth} faceFt={fasciaDimensions.faceIn/12}/>)}
     </group>)}
   </group>;
 }
@@ -117,8 +132,8 @@ export function DeckStairAssembly3D({model,center,height,values,texture,fasciaTe
   </group>;
 }
 
-function StairFasciaCut({cut,x,thickness,texture,color}:{cut:StairFasciaStockPiece;x:number;thickness:number;texture:THREE.Texture|null;color?:string}){
-  const geometry=useMemo(()=>makeStairFinishGeometry(cut.outline,thickness),[cut,thickness]);
+function StairFasciaCut({cut,x,thickness,texture,color,slope,faceFt}:{cut:StairFasciaStockPiece;x:number;thickness:number;texture:THREE.Texture|null;color?:string;slope:number;faceFt:number}){
+  const geometry=useMemo(()=>makeStairFinishGeometry(cut.outline,thickness,slope,faceFt),[cut,thickness,slope,faceFt]);
   useEffect(()=>()=>geometry?.dispose(),[geometry]);
   if(!geometry)return null;
   return <mesh name={cut.kind==='main'?'actual-selected-stair-side-fascia-cut':'lower-ripped-fascia-strip-conceals-structural-stringer'} geometry={geometry} position={[x,0,0]} castShadow receiveShadow>

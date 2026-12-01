@@ -154,11 +154,14 @@ for (const [name, values] of fixtures) {
     }
   }
   if (name === 'baseline') {
-    const supportContacts = assembly.connections.filter(c => ['flat-support-bearing', 'support-carrier-end'].includes(c.kind)).length;
+    const supportContacts = assembly.connections.filter(c => ['flat-support-bearing', 'support-carrier-end', 'flat-nailer-direct'].includes(c.kind)).length;
     // Explicit detail mode retains one row per real structural contact.
     // R4 adds physically modeled carriers and their attachments; ordinary
     // deck-board intersections remain in the compact matrix as before.
-    assert.ok(drawing.sheets.length <= 26 + Math.ceil(supportContacts / 30), 'Detailed sheets grow only with the new physical carrier/contact inventory');
+    const headerParts=assembly.parts.filter(p=>p.kind==='stair-header');
+    assert.equal(headerParts.length,2,'Actual double stair header adds exactly two physical parts');
+    assert.ok(drawing.issues.some(s=>s.includes('intermediate support/landing review')),'Long flight remains blocked');
+    assert.ok(drawing.sheets.length <= 26 + Math.ceil(supportContacts / 30) + 1, 'Bounded detail register growth for actual attachment stations and stair-header review');
     assert.ok(drawing.sheets.filter(s => s.id.startsWith('QM')).length <= 4, 'Compact per-part index');
     const joist = assembly.parts.find(p => p.kind === 'joist');
     approx(joist.cutLengthFt, 11.5, 'Joist ends clear the two 1.5-in rim plies at both ends');

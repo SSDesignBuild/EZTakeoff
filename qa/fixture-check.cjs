@@ -23,6 +23,11 @@ const stairs={...fixture,kind:'deck',coverFamily:'none',coverScreenStyle:'none',
 const tabs=getFinishDockTabs(stairs);assert.ok(tabs.some(t=>t.label==='Stairs'));assert.ok(tabs.some(t=>t.label==='Fascia'));
 const finish=render(ConsultationFinishDock,{project:stairs,onChange:noop,onRequestDetails:noop});assert.match(finish,/finish-dock-choice/);assert.match(finish,/>Stairs</);assert.match(finish,/>Fascia</);
 assert.equal(buildDeckModel(stairs.values).stairCount,1);
+const {WoodRoofControls}=load('src/components/WoodRoofControls');
+const {planWoodRoof}=load('src/lib/woodRoofModel');
+const woodValues={woodRoofEnabled:true,woodRoofShape:'gable',woodRoofMount:'freestanding',woodWidthFt:16,woodDepthFt:12,woodClearHeightFt:10,woodPitch:4,woodRakeFt:0,woodCeiling:'tongue-groove',woodEnclosure:'screen',woodFans:2,woodLights:4,woodOutlets:2};
+const woodModel=planWoodRoof(woodValues),woodHTML=render(WoodRoofControls,{values:woodValues,model:woodModel,onValuesChange:noop});
+assert.match(woodHTML,/Screen room \/ Elite sunroom/);assert.match(woodHTML,/Electrical fixtures and measured placement/);assert.match(woodHTML,/front:bay-1/);assert.match(woodHTML,/Fan 1[^<]*placed/);assert.match(woodHTML,/data-wood-field="woodEnclosure"/);assert.equal(woodModel.coordination.fixtures.length,6);
 console.log(JSON.stringify({status:'PASS_COMPONENT_FIXTURE',checks:['six SVG points and square viewBox','six independent wall selectors','mixed sunroom editor','stairs fixture and finish tabs','real React rendered finish choices'],limitations:'Server-rendered component markup/model only; no browser, CSS layout, touch, WebGL or visual pass.'},null,2));
 
 // Exercise the actual DeckDesigner event closures with controlled hook/DOM

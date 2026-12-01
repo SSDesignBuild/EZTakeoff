@@ -1,3 +1,5 @@
+import {planStudioWoodRoof} from './studioWoodRoof';
+import {planWoodSlatPrivacy} from './renaissancePrivacyWallGeometry';
 import { planConstructionRailing } from './constructionRailing';
 import { parseDeckGates } from './deckGates';
 import { screenWallMaterials } from './screenWallScope';
@@ -9,7 +11,7 @@ import type { MaterialItem } from './types';
 import { renaissanceReferenceIssues } from './renaissanceGuidance';
 import { effectivePcaKickPlateIn } from './pcaScreenDoorGeometry';
 import { planStairLandingForValues, landingSurface } from './stairConcreteLanding';
-import { planRenaissanceCoverWalls,visibleEnclosureRailModel } from './renaissanceCoverWallLayout';
+import { planRenaissanceCoverWalls,visibleEnclosureRailModel,privacyGuardTransitions } from './renaissanceCoverWallLayout';
 import { eliteSunroomTakeoff,currentEliteSunroomSettings,
  eliteWallSections } from './eliteSunroomStudio';
 import { planSiteConcrete, type SiteConcreteAreaPlan } from './siteConcrete';
@@ -70,7 +72,8 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
         placement.end!.y-placement.start!.y),project.values)):[];
   const validLandings=stairLandings.filter((p):p is NonNullable<typeof p>=>p!==null);
   const landingBags=validLandings.reduce((sum,p)=>sum+p.bags80lb,0);
-  const blockers=[...(estimate.validationIssues??[]),...siteConcrete.validationIssues,...siteConcrete.finishWarnings,...lighting.issues,...(cover?.issues??[]),...screens.issues];
+  const wood=planStudioWoodRoof(project);
+  const blockers=[...(wood?.issues??[]),...(estimate.validationIssues??[]),...siteConcrete.validationIssues,...siteConcrete.finishWarnings,...lighting.issues,...(cover?.issues??[]),...screens.issues];
   if(landingSurface(project.values.stairLandingSurface)==='unknown'&&stairCount>0)
     blockers.push('Confirm existing grade-level landing for each stair flight before closing the project scope.');
   if(landingSurface(project.values.stairLandingSurface)==='bare-ground'&&stairCount>0){
@@ -86,6 +89,9 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
     frontOverhangFt:Number(project.coverFrontOverhangFt??1),
     postHeightFt:Number(project.coverHeightFt??9),
   }));
+  if(cover){const transition=privacyGuardTransitions(deck,project,deckY,cover);blockers.push(...transition.issues);if(transition.result.length)blockers.push('Proposed privacy wall guard transitions are included in design quantities. Verify structural guard capacity, end gaps, post anchorage and transitions before purchasing.');}
+  const woodPrivacyMaterials:MaterialItem[]=[];
+  for(const wall of cover?.wallRuns??[]){if(project.coverPrivacyMaterial?.[wall.id]!=='wood-1x6'||!(project.coverPrivacyWallGaps?.[wall.id]))continue;const p=planWoodSlatPrivacy(wall,deckY,project.coverPrivacyWallGaps?.[wall.id]??0,project.coverPrivacyWallExtents?.[wall.id],project.coverPrivacyWoodPostSize?.[wall.id],project.coverPrivacyWoodBayFt?.[wall.id]);if(!p){blockers.push('Wood privacy wall '+wall.id+': invalid or incomplete measured layout.');continue;}for(const s of p.posts)woodPrivacyMaterials.push({name:p.postSize+' wood privacy support',category:'Privacy / measured cuts',quantity:1,unit:'ea',stockRecommendation:(s.heightFt*12).toFixed(3)+' in cut',notes:wall.id+' / '+s.id+'; anchor and framing approval required.'});const grouped=new Map<string,number>();for(const s of p.slats){const k=(s.lengthFt*12).toFixed(3);grouped.set(k,(grouped.get(k)??0)+1);}for(const [length,quantity] of grouped)woodPrivacyMaterials.push({name:'1 x 6 wood privacy slat (3/4 x 5-1/2 in actual)',category:'Privacy / measured cuts',quantity,unit:'ea',stockRecommendation:length+' in cut',notes:wall.id+'; species, finish, stock and fastener schedule required.'});blockers.push('Wood privacy slats require project-specific span, wind, full-height support, anchor and guard review; no connection fasteners assumed.');}
   const privacyWalls=Object.entries(privacyWallGaps)
     .filter(([,gap])=>[2,4,6].includes(Number(gap)));
   if(privacyWalls.length){
@@ -157,6 +163,10 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
         eliteUsesRenaissanceCoverPosts:true,
         ...eliteWindowSelections,
       }:{}),
+      coverPrivacyMaterialJson:JSON.stringify(project.coverPrivacyMaterial??{}),
+      coverPrivacyGuardProposalJson:JSON.stringify(project.coverPrivacyGuardProposal??{}),
+      coverPrivacyWoodPostSizeJson:JSON.stringify(project.coverPrivacyWoodPostSize??{}),
+      coverPrivacyWoodBayFtJson:JSON.stringify(project.coverPrivacyWoodBayFt??{}),
       coverPrivacyWallExtentsJson:JSON.stringify(project.coverPrivacyWallExtents??{}),
       coverDownspoutPostsJson:JSON.stringify(project.coverDownspoutPosts??null),
       coverPrivacyFrontGapIn:privacyWallGaps.front??0,
@@ -184,7 +194,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverHeightFt:project.coverHeightFt??9,coverSideOverhangFt:project.coverSideOverhangFt??1,
       coverFrontOverhangFt:project.coverFrontOverhangFt??1},
     addOns:{settings:lighting.settings,fixtures:lighting.fixtures,requestedCounts:lighting.requestedCounts,placedCounts:lighting.placedCounts},
-    materials:[...estimate.materials,...(elite?.estimate.materials??[]),...screens.materials,...lighting.materials,
+    materials:[...estimate.materials,...(elite?.estimate.materials??[]),...screens.materials,...woodPrivacyMaterials,...lighting.materials,...(wood?.model?.materials??[]),
       ...(siteConcrete.canQuantify&&siteConcrete.orderVolumeCuYd>0?[{
         name:'Concrete — drawn site areas',category:'Site concrete',
         quantity:siteConcrete.orderVolumeCuYd,unit:'cu yd',
@@ -204,7 +214,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
         ' bags incl. '+p.orderAllowancePercent+'% S&S ordering allowance').join(' | ')+
         '. Review subbase, reinforcement, disposal, forms and local specifications separately.',
     }]:[])],blockers,
-    assumptions:[...estimate.orderNotes,...(elite?.estimate.orderNotes??[]),...lighting.notes,
+    assumptions:[...(wood?.model?.notes??[]),...estimate.orderNotes,...(elite?.estimate.orderNotes??[]),...lighting.notes,
       ...(siteConcrete.areas.length?['Site concrete quantities use the saved polygon boundaries and selected slab thicknesses. The volume includes a 5% allowance; reinforcement, subbase, excavation and drainage are separate scope.']:[]),
       ...(siteConcrete.areas.some(area=>area.finish.stampId!=='plain'||area.finish.colorId!=='natural'||area.borderFinishAreaSqFt>0)
         ?['Decorative concrete field and border surface quantities partition the existing slab. Pattern references are SikaStamp / Butterfield; selected colors are SikaColor-200 surface hardener. Screen color, stamp relief and layout are approximations; physical samples, release/sealer system and installer tool requirements remain to be specified.']:[])],

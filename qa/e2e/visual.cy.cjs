@@ -26,10 +26,11 @@ function changedPixels(a,b){
   if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]))>14)changed++;
  }return changed;
 }
-function seed(mode){const data=clone(fixture);if(mode==='stairs'||mode==='lighting'||mode==='house'){
+function seed(mode){const data=clone(fixture);if(mode==='stairs'||mode==='lighting'||mode==='house'||mode==='wood'){
  Object.assign(data[0],{kind:'deck',coverFamily:'none',coverScreenStyle:'none',coverWallSections:{}});
  Object.assign(data[0].values,{stairCount:1,stairEdgeIndex:4,stairOffset:2,stairWidth:4,stairFasciaStyle:'straight',stairRailingLeft:true,stairRailingRight:true});
  if(mode==='lighting')Object.assign(data[0].values,{stairRiserStyle:'fascia',railingVisualId:'tt-ire-modern',railingPostSize:'3x3',lightingPostFixture:'none',lightingPostCapFixture:'none',lightingStairFixture:'none',lightingDeckFixture:'none',lightingPostPattern:'all',lightingPostCapPattern:'all',lightingStairPattern:'all',lightingStairPerRiser:1});
+ if(mode==='wood')Object.assign(data[0].values,{stairCount:0,woodRoofEnabled:true,woodBase:'ground',woodOriginX:20,woodOriginZ:0,woodBaseY:0,woodWidthFt:16,woodDepthFt:12,woodClearHeightFt:10,woodRakeFt:0,woodRoofShape:'gable',woodRoofMount:'freestanding',woodRoofCover:'metal',woodPitch:4,woodCeiling:'tongue-groove',woodGableEnd:'queen-king-post',woodEnclosure:'none',woodFans:2,woodLights:4,woodOutlets:2});
  if(mode==='house')Object.assign(data[0].values,{attachment:'siding',houseEdgeIndices:'[0,5]',houseWallHeightFt:14,houseContextEnabled:true,houseSiding:'brick',houseRoofMaterial:'metal',houseOpenings:JSON.stringify({0:[{kind:'door',stationFt:7,widthFt:3,bottomFt:5,heightFt:6.5}]})});
  }return data;}
 function open(stage,w,h,mode='room'){
@@ -127,6 +128,25 @@ describe('EZTakeoff browser release gate',()=>{
   chooseFinish('deckingMaterial','Foggy Wharf','Trex Enhance Naturals - Foggy Wharf');
   cy.contains('.finish-dock-choice strong','Foggy Wharf').parents('button').should('contain.text','approximate 3D');
   render('trex-catalog');
+ });
+ it(cases[8],()=>{
+  open('options',1440,950,'wood');render('wood-frame','woodFrame');
+  exactButton('Detailed options');cy.get('#studio-detail-options').contains('button','Wood roof').scrollIntoView().click();
+  cy.get('#studio-detail-options').contains('summary','Screen room / Elite sunroom').scrollIntoView().click();
+  const enclosure=()=>cy.get('#studio-detail-options select[data-wood-field="woodEnclosure"]');
+  enclosure().select('screen');readSaved(p=>expect(p.values.woodEnclosure).eq('screen'));
+  render('wood-screen','woodScreen','woodFrame');
+  enclosure().scrollIntoView().select('sunroom');readSaved(p=>expect(p.values.woodEnclosure).eq('sunroom'));
+  render('wood-elite','woodElite','woodScreen');
+  exactButton('Evening');render('wood-evening',null,'woodElite');
+ });
+ it(cases[9],()=>{
+  open('options',1440,950,'wood');render('wood-services-before','woodBare');
+  exactButton('Detailed options');cy.get('#studio-detail-options').contains('button','Wood roof').scrollIntoView().click();
+  const field=id=>cy.get(`#studio-detail-options [data-wood-field="${id}"]`).scrollIntoView();
+  field('woodKneeBraces').check();field('woodGutter').check();field('woodGutterDownspouts').select('both');field('woodCeilingBacking').check();
+  readSaved(p=>{expect(p.values.woodKneeBraces).eq(true);expect(p.values.woodGutter).eq(true);expect(p.values.woodGutterDownspouts).eq('both');expect(p.values.woodCeilingBacking).eq(true);});
+  render('wood-services-after',null,'woodBare');
  });
 });
 

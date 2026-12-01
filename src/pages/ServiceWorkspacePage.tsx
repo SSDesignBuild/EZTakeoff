@@ -1,4 +1,4 @@
-import { useEffect,useMemo,useState,type Dispatch,type SetStateAction } from 'react';
+import { lazy,Suspense,useEffect,useMemo,useState,type Dispatch,type SetStateAction } from 'react';
 import { Link,useParams,useSearchParams } from 'react-router-dom';
 import { FieldRenderer } from '../components/FieldRenderer';
 import { LayoutPreview } from '../components/LayoutPreview';
@@ -13,6 +13,8 @@ import { useLocalProjectState } from '../hooks/useLocalProjectState';
 import { calculateEstimate } from '../lib/estimate';
 import { readConsultationTakeoff,saveConsultationTakeoffValues,consultationTakeoffEstimate,
   consultationTakeoffReturnHref,type ConsultationTakeoffSnapshot } from '../lib/consultationTakeoffBridge';
+
+const WoodRoofReview=lazy(()=>import('../components/WoodRoofReview').then(m=>({default:m.WoodRoofReview})));
 
 type Values=Record<string,string|number|boolean>;
 
@@ -94,13 +96,14 @@ function ServiceWorkspaceContent({service,values,setValues,snapshot}:{service:Se
         returnHref:consultationTakeoffReturnHref(snapshot),coverFamily:snapshot.project.coverFamily}:undefined}/>
   );
 
+  if(service.slug==='wooden-structures'&&(values.woodRoofEnabled===true||values.woodRoofEnabled==='true'))return <div className="page-stack"><button type="button" className="ghost-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:false}))}>Return to existing wood estimate</button><Suspense fallback={<p>Loading wood roof review...</p>}><WoodRoofReview values={values} onValuesChange={setValues}/></Suspense></div>;
   return (
     <div className="page-stack">
       {(service.slug === 'screen-rooms' || service.slug === 'renaissance-screen-rooms') && (
         <SectionEditor renaissance={service.slug === 'renaissance-screen-rooms'} values={values} onValuesChange={setValues} />
       )}
       {service.slug === 'sunrooms' && <SunroomSectionEditor values={values} onValuesChange={setValues} />}
-      {service.slug === 'wooden-structures' && <WoodenStructureEditor values={values} onValuesChange={setValues} />}
+      {service.slug === 'wooden-structures' && <><button type="button" className="secondary-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:true}))}>Open new wood roof dimensional review</button><WoodenStructureEditor values={values} onValuesChange={setValues}/></>}
 
       <section className="workspace-grid compact-workspace-grid single-column-workspace">
         <article className="content-card project-config-card full-width-card">

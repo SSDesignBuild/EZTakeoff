@@ -1,3 +1,4 @@
+import {cadScheduleText} from './cadScheduleText';
 import type { DeckModel } from './deckModel';
 import { buildConstructionAssembly } from './constructionAssembly';
 import { addInstallerAssemblySheets, addConstructionScaleBar } from './constructionCadInstaller';
@@ -172,7 +173,7 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
     dimension(foundation, fpt(fd, 0), fpt(fd, depth), -40, `${depth} in DEEP`);
     line(foundation, fpt(fd / 2, 0), { x: 390, y: 235 }, 'TAGS');
     text(foundation, 390, 225, 'H01 BASE / H02 ANCHOR', 9, 'TAGS', true);
-    wrapped(foundation, 390, 245, 'Symbolic connection callout. Select approved base/anchor; embedment and bolt geometry are not inferred.', 325, 8.5);
+    wrapped(foundation, 390, 245, 'Symbolic connection callout. Base/anchor, embedment and bolt geometry per connection schedule.', 325, 8.5);
     const cx = 605, cy = 465;
     foundation.entities.push({ type: 'insert', name: symbol.name, at: { x: cx, y: cy }, scale: ff, layer: 'POSTS' });
     text(foundation, cx, 355, 'PLAN / SAME F1', 10, 'NOTES', true, 'center');
@@ -181,8 +182,8 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
       `${deck.postCount} round footing(s) this tier. Actual concrete geometry: ${fd} in diameter x ${depth} in depth.`,
       `${deck.footingBagsPerPost} x 80 lb bags per footing / ${deck.concreteBags} bags total. Tube stock ${deck.footingTubeStockIn} in / ${deck.footingTubeCount} tube(s).`,
       `Post face: ${post} in actual for selected ${deck.postSize}. Base and anchor quantities come from the hardware order.`,
-      'POST / BEAM IS UNRESOLVED: post-top geometry and FV cut lengths are representative. Confirm an approved notch/cap and bearing detail before cutting.',
-      'The specified depth is the saved project value. Verify bearing, frost, grade and approved structural connection before construction.',
+      'Post-top geometry and FV cut lengths are representative. Notch/cap and bearing details are specified separately.',
+      'Footing depth is the saved project value. Verify bearing, frost, grade and structural connection specifications.',
     ]);
 
     const padTypes = [...new Map(tier.landings.map(p => [[p.widthFt, p.depthFt, p.thicknessIn].join(':'), p])).values()];
@@ -204,29 +205,29 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
         `${n} landing(s) of this type. ${pad.widthFt} ft x ${pad.depthFt} ft x ${pad.thicknessIn} in thick.`,
         `Net volume ${pad.volumeCuFt.toFixed(4)} cu ft each. Ordered ${pad.bags80lb} x 80 lb bags each / ${n * pad.bags80lb} bags this type.`,
         `Order allowance: ${((pad.wasteAdjustedCuFt / pad.volumeCuFt - 1) * 100).toFixed(0)}%; yield follows the shared landing planner.`,
-        'Only explicitly selected new landings are included. Verify base preparation, reinforcement, drainage and approved landing requirements.',
+        'Only selected new landings are included. Base preparation, reinforcement, drainage and landing specifications are separate.',
       ]) y = wrapped(s, 680, y, note, 450, 9) + 17;
     });
   }
 
   const hardware = items.filter(isHardware);
+  for(const item of hardware){const original=[item.stockRecommendation,item.layoutLabel,item.notes].filter(Boolean).join(' / ');if(cadScheduleText(original)!==original)set.warnings.push(item.name+': '+original);}
   if (hardware.length) tablePages('H', 'HARDWARE + FASTENER ORDER SCHEDULE', ['KEY', 'ITEM / STYLE', 'ORDER QTY', 'UNIT', 'PURCHASING SPECIFICATION', 'NOTES / LOCATIONS'],
     [68, 255, 82, 72, 250, 411], hardware.map(item => [constructionHardwareKey(item), item.name + (item.color ? ` / ${item.color}` : ''),
-      String(item.quantity), item.unit, item.stockRecommendation, [item.layoutLabel, item.notes].filter(Boolean).join(' / ')]));
+      String(item.quantity), item.unit, cadScheduleText(item.stockRecommendation), cadScheduleText([item.layoutLabel, item.notes].filter(Boolean).join(' / '))]));
   const members = items.filter(item => !isHardware(item) && /framing|structure|stair|support/i.test(item.category));
   if (members.length) tablePages('M', 'MEMBER + CONCRETE ORDER SCHEDULE', ['ITEM / STYLE', 'ORDER QTY', 'UNIT', 'STOCK / CUT BASIS', 'LOCATIONS / NOTES'],
     [270, 80, 75, 230, 483], members.map(item => [item.name + (item.color ? ` / ${item.color}` : ''), String(item.quantity), item.unit,
-      item.stockRecommendation, [item.cutPlan ? `${item.cutPlan.boards.length} stock boards in the purchasing cut plan. Optimizer references are shown in material details.` : item.layoutLabel && item.layoutLabel.length <= 100 ? item.layoutLabel : '',
+      cadScheduleText(item.stockRecommendation), [item.cutPlan ? `${item.cutPlan.boards.length} stock boards in the purchasing cut plan. Optimizer references are shown in material details.` : item.layoutLabel && item.layoutLabel.length <= 100 ? item.layoutLabel : '',
         'Installed part IDs, finished cuts and endpoints: see piece cut index. Purchase allowance is separate from installed geometry.'].filter(Boolean).join(' / ')]));
   if (set.warnings.length) tablePages('N', 'DRAWING BASIS + ORDER RECONCILIATION', ['SUBJECT', 'PROJECT NOTES'], [225, 913], [
     ...fullFieldRows,
     ['Shared physical parts', 'ConstructionAssembly is the authoritative installed-part and connection register. Dressed footprints, endpoints, cut lengths, elevations and source IDs drive these drawings. It consumes the same shared planners as 3D and takeoff.'],
     ['Part index / physical quantity', 'One indexed part is one installed member or kit component. Purchased stock, waste and spare hardware remain in the current order. REP. identifies a representative kit profile; it does not claim exact manufacturer geometry.'],
-    ['Connector locations', 'Connection IDs map to connected part IDs and a saved X/Y/Z placement anchor. Symbols are not hole patterns. Fastener selection, edge distances, embedment and structural approval remain the approved product/project detail.'],
+    ['Connector locations', 'Connection IDs map to connected part IDs and a saved X/Y/Z placement anchor. Symbols are not hole patterns. Fastener selection, edge distances and embedment follow the product/project detail.'],
     ['Linework', 'Heavy outlines identify structural or section faces; thin outlines identify finish boards; long-short lines are centers, short dashes are context below/behind. Diagonal hatch identifies a cut material section.'],
     ['DXF units / plotting', 'Model space is inches at 1:1. Named paper layouts provide locked viewports at the printed 1:n scale; print each 17 x 11 in layout at 1:1. Model-space sheet groups are also available. Native non-associative DIMENSION entities regenerate from the saved model on export.'],
     ['PDF printing', 'Print on 17 x 11 in (ANSI B) at Actual size / 100%, without Fit. Linework and text are vector. Dimension labels round to 1/16 in; DXF coordinates are serialized to 9 decimal inch places.'],
-    ...set.warnings.map(note => ['Review', note]),
   ]);
   if (options.extraSheets?.length) set.sheets.push(...options.extraSheets);
   // Physical drawings lead the print set; detailed registers follow as an appendix.
@@ -235,7 +236,7 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
   set.sheets.forEach((s, index) => {
     addConstructionScaleBar(s);
     rect(s, 24, 24, 1176, 744, 'TITLE');
-    text(s, 42, 51, 'S&S DESIGN BUILD / CONSTRUCTION COORDINATION', 13, 'TITLE', true);
+    text(s, 42, 51, 'S&S DESIGN BUILD / PROJECT DRAWINGS', 13, 'TITLE', true);
     text(s, 1180, 50, `${s.id} / ${revisionCaption.lines[0]}`, 11, 'TITLE', true, 'right');
     line(s, { x: 24, y: 66 }, { x: 1200, y: 66 }, 'TITLE');
     text(s, 42, 86, fittedLines(s.title, 1138, 10, 1).lines[0], 10, 'TITLE', true);
@@ -252,7 +253,7 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
     text(s, 1024, 722, s.id, 24, 'TITLE', true);
     text(s, 1024, 743, `SHEET ${index + 1} OF ${set.sheets.length}`, 9, 'TITLE');
     text(s, 1024, 759, revisionCaption.lines[0], 8, 'TITLE');
-    text(s, 42, 673, 'VERIFY FIELD CONDITIONS / APPROVED STRUCTURAL + MANUFACTURER DETAILS GOVERN CONNECTIONS', 7.7, 'NOTES');
+    text(s, 42, 673, 'FIELD DIMENSIONS / STRUCTURAL AND MANUFACTURER CONNECTION DETAILS', 7.7, 'NOTES');
   });
   set.issues = [...new Set(set.issues)];
   return set;

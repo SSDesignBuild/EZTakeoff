@@ -2285,7 +2285,7 @@ function WoodenStructurePreview({ values }: { values: Record<string, string | nu
           <rect x="18" y="18" width={viewW - 36} height={viewH - 36} className="sheet-border" />
           <rect x="34" y="34" width={viewW - 68} height={viewH - 68} className="sheet-border inner" />
           <text x={58} y={66} className="sheet-title">WOODEN STRUCTURE FRAMING PLAN</text>
-          <text x={58} y={90} className="sheet-subtitle">S&amp;S WORKSPACE · CONCEPT FOR STRUCTURAL ENGINEER REVIEW · NOT FOR CONSTRUCTION UNTIL STAMPED</text>
+          <text x={58} y={90} className="sheet-subtitle">S&amp;S DESIGN BUILD · WOOD FRAMING SETOUT</text>
 
           <line x1={x0} y1={y0 - 18} x2={x0 + planW} y2={y0 - 18} className="dimension-line" />
           <text x={x0 + planW / 2 - 34} y={y0 - 28} className="svg-note">{`WIDTH ${feetAndInches(bboxWidth)}`}</text>
@@ -2387,15 +2387,15 @@ function WoodenStructurePreview({ values }: { values: Record<string, string | nu
             <text x={0} y={28} className="svg-note">{`• ${structureType === 'attached' ? 'Attached' : 'Freestanding'} ${roofType} roof concept using 2024 IRC baseline framing assumptions at ${pitch}:12.`}</text>
             <text x={0} y={52} className="svg-note">{`• Selected house/reference side: ${mainSideName}; overhangs ${feetAndInches(gableOverhang)} side / ${feetAndInches(eaveOverhang)} eave.`}</text>
             <text x={0} y={76} className="svg-note">{`• Layout footprint: ${feetAndInches(bboxWidth)} × ${feetAndInches(bboxDepth)} with ${houseEdges.length} selected house wall side(s).`}</text>
-            <text x={0} y={112} className="sheet-subtitle" style={{ fontSize: 15 }}>Engineer review notes</text>
+            <text x={0} y={112} className="sheet-subtitle" style={{ fontSize: 15 }}>Design and field notes</text>
             <text x={0} y={140} className="svg-note">{`• Review items: spans/member sizing, added support lines if needed, headers at offsets, uplift, lateral bracing, connectors, footings, flashing, and substrate attachment.`}</text>
             <text x={0} y={164} className="svg-note">{`• Footprint / attachment: ${obstructionList}.`}</text>
-            <text x={0} y={188} className="svg-note">{`• Span check: ${spanWarning ? 'Concept exceeds conservative prescriptive rafter span placeholder; support line(s) added and engineer must size members.' : 'No automatic span support trigger based on current simplified check.'}`}</text>
+            <text x={0} y={188} className="svg-note">{`• Span check: ${spanWarning ? 'Concept exceeds conservative prescriptive rafter span placeholder; support line(s) added and member sizing is unspecified.' : 'No automatic span support trigger based on current simplified check.'}`}</text>
             <text x={0} y={212} className="svg-note">{`• Existing wall / roofline / chimney notes: ${existingNotes || 'Not entered — verify ledger/tie-in framing, substrate, and bearing conditions.'}`}</text>
-            <text x={0} y={236} className="svg-note">{`• Additional obstruction notes: ${obstructionNotes || 'Not entered — verify all field conflicts before final stamp package.'}`}</text>
-            <text x={0} y={272} className="sheet-subtitle" style={{ fontSize: 15 }}>Missing information needed for final engineer-ready completion</text>
+            <text x={0} y={236} className="svg-note">{`• Additional obstruction notes: ${obstructionNotes || 'Not entered — verify all field conflicts before final layout.'}`}</text>
+            <text x={0} y={272} className="sheet-subtitle" style={{ fontSize: 15 }}>Additional project information</text>
             <text x={0} y={324} className="svg-note">{`• ${supportLayout === 'known-posts' ? 'Dimensioned post/support locations still needed.' : 'Support layout shown conceptually; confirm exact footing/post locations.'}`}</text>
-            <text x={0} y={324} className="svg-note">{`• ${jobNotes || 'Add any project-specific engineering notes, loading criteria, or jurisdiction exceptions before submittal.'}`}</text>
+            <text x={0} y={324} className="svg-note">{`• ${jobNotes || 'Add any project-specific engineering notes, loading criteria, or jurisdiction exceptions for the project.'}`}</text>
           </g>
         </svg>
       </div>

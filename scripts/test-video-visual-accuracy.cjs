@@ -151,7 +151,7 @@ assert.ok(render.includes('outsideFaceZ=trussEndFit.decorativeStartZFt') &&
 assert.ok(downspout.includes('buildRenaissanceTrussCutMesh') &&
   downspout.includes('makeContinuousFormedTrussGeometry(length,width,height,rise,endStyle,availableTailFt)'),
   'Full trusses and decorative ends must use the same constant-section ogee-cut geometry');
-assert.ok(stair.includes('makeStairFinishGeometry(cut.outline,thickness)') &&
+assert.ok(stair.includes('makeStairFinishGeometry(cut.outline,thickness,slope,faceFt)') &&
   stair.includes('g.rotateY(-Math.PI/2)') &&
   stair.includes('position={[x,0,0]} castShadow receiveShadow'),
   'Selected fascia geometry must be correctly centered to stringer');

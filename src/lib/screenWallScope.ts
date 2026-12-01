@@ -51,6 +51,12 @@ export function screenRunPieces(run:RenaissanceWallRun,bottom:number,openView:bo
  const jambs=opening?[{point:at(opening.startFt),height:top(opening.startFt)-bottom},{point:at(opening.endFt),height:top(opening.endFt)-bottom}]:[];
  return {length,opening,pieces,jambs,doorBlocked:doorPercent!==null&&!opening};
 }
+/** Both outer clear-run faces receive their own 1 x 2 7/8 jamb. Door jambs are separate. */
+export function screenEndReceivers(run:RenaissanceWallRun,bottom:number){
+ const l=Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]);
+ const w=1/12;if(l<=2*w)return [];
+ return [w/2,l-w/2].map((d,i)=>({id:i===0?'start':'end',point:[run.from[0]+(run.to[0]-run.from[0])*d/l,run.from[1]+(run.to[1]-run.from[1])*d/l] as P,height:Math.min(run.topFrom+(run.topTo-run.topFrom)*(d-w/2)/l,run.topFrom+(run.topTo-run.topFrom)*(d+w/2)/l)-bottom})).filter(x=>x.height>0);
+}
 /** Custom cut allowances from the same clear sloped wall profiles as Studio.
  * Proprietary channel, clips, wind and guard approvals remain separate. */
 export function screenWallMaterials(project:ConsultationProject,runs:readonly RenaissanceWallRun[],corners:readonly CornerFramePiece[],bottom:number){
@@ -62,6 +68,7 @@ export function screenWallMaterials(project:ConsultationProject,runs:readonly Re
   const treatment=wallTreatment(project,run.id),openView=wallOpenView(project,run.id);
   const layout=screenRunPieces(run,bottom,openView,wallUprights(project,run.id),screenDoorPercentForRun(project,run,runs));
   if(layout.doorBlocked)issues.push(run.id+': PCA door does not fit the clear wall width/height.');
+  for(const jamb of screenEndReceivers(run,bottom))cut('1x2 7/8 screen side receiver',jamb.height,run.id+' '+jamb.id);
   let screenArea=0,kickArea=0,pickets=0;
   layout.pieces.forEach((p,i)=>{
    const id=run.id+'-'+(i+1),profile=planDolceScreenProfile({...p,bottomFt:bottom,topFromFt:p.topFrom,topToFt:p.topTo,openView,interiorUprights:p.uprights,screenBottomOffsetFt:treatment==='integrated-kick'?2:0});if(!profile)return;

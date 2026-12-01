@@ -20,7 +20,8 @@ const project = { ...initial, kind: 'covered-deck', values, coverFamily: 'Modern
   coverWidthFt: 16, coverProjectionFt: 12, coverHeightFt: 9 };
 const items = createEstimateHandoff(project).materials;
 const set = buildProjectConstructionDrawingSet(values, items, { mode: 'detail', project, computedItems: items, revision: 'R3-QA' });
-assert.deepEqual(set.issues, [], 'Default measured enclosure exports without mismatched saved sections');
+assert.equal(set.issues.length,1,'Only the long-flight support review remains, not a mismatched saved enclosure');
+assert.match(set.issues[0],/Cut stringer horizontal run.*intermediate support.*withheld/);
 const wall = planRenaissanceCoverWalls(buildDeckModel(values), project, [0,0], 5);
 for (const run of wall.measuredRuns) {
   const sheet = set.sheets.find(s => s.title.startsWith('ELITE ' + run.id.toUpperCase() + ' WALL'));

@@ -1,3 +1,4 @@
+import { screenEndReceivers } from '../../lib/screenWallScope';
 import {studioRoofModules} from '../../lib/studioOverheadLayout';
 import { paintedMetalness } from './Primitives';
 import { wallTreatment,wallUprights,wallOpenView,wallChairRail,SCREEN_CORNER_WIDTH_FT,SCREEN_CORNER_DEPTH_FT } from '../../lib/enclosurePerimeter';
@@ -19,7 +20,7 @@ import { renaissanceVisiblePostTopFt } from '../../lib/renaissancePostClearance'
 import { planRenaissanceTrussEndFit, renaissancePostRoofFootprintFt } from '../../lib/renaissanceCoverFit';
 import { effectivePcaKickPlateIn, type PcaDoorModel,type PcaPetDoor,type ScreenDoorWall } from '../../lib/pcaScreenDoorGeometry';
 import { PcaScreenDoor3D } from './PcaScreenDoor3D';
-import { RenaissancePrivacyWall3D } from './RenaissancePrivacyWall3D';
+import { RenaissancePrivacyWall3D,WoodSlatPrivacy3D } from './RenaissancePrivacyWall3D';
 
 import { EliteAddARoomWall3D } from './EliteAddARoomWall3D';
 import { currentEliteSunroomSettings,eliteWallSections } from '../../lib/eliteSunroomStudio';
@@ -106,7 +107,7 @@ type ScreenDoorDetail={
   model:PcaDoorModel;pet:PcaPetDoor;finish:string;hinge:'left'|'right';
   swing:'in'|'out';kickPlateIn:number;
 };
-function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish,treatment,
+export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish,treatment,
   door,center,uprights=0,chairRail}:{id:ScreenDoorWall;from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
   openView:boolean;finish:string;treatment:DolceTreatment;
   door:ScreenDoorDetail;center:P2;uprights?:number;chairRail?:boolean;
@@ -120,11 +121,13 @@ function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish,treatm
   const layout=screenRunPieces({id,from:f,to:t,topFrom,topTo},bottom,openView,uprights,door.enabled&&door.wall===id?door.positionPercent:null);
   const opening=layout.opening;
   const common={bottom,openView,finish,treatment,chairRail};
-  if(!opening)return <group name={layout.doorBlocked?'PCA-door-height-blocked-by-cover-clearance':'screen-wall-'+id}>{layout.pieces.map((piece,i)=><DolceScreenRun key={i} {...piece} {...common}/>)}</group>;
+  const receivers=screenEndReceivers({id,from:f,to:t,topFrom,topTo},bottom).map(j=><group key={j.id} position={[j.point[0],bottom+j.height/2,j.point[1]]} rotation={[0,-Math.atan2(dz,dx),0]}><Block name="screen-side-receiver-1x2-7-8" position={[0,0,0]} size={[1/12,j.height,2.875/12]} color={finish}/></group>);
+  if(!opening)return <group name={layout.doorBlocked?'PCA-door-height-blocked-by-cover-clearance':'screen-wall-'+id}>{receivers}{layout.pieces.map((piece,i)=><DolceScreenRun key={i} {...piece} {...common}/>)}</group>;
   const a=opening.startFt/length,b=opening.endFt/length;
   const start=along(a),end=along(b);
   const doorHeight=80/12;
   return <group name={'screen-wall-'+id+'-with-PCA-3068-door-cutout'}>
+    {receivers}
     {layout.pieces.map((piece,i)=><DolceScreenRun key={i} {...piece} {...common}/>)}
     {/* Independent screen support: a full-height upright on EACH door jamb.
         The selected PCA door frame is not a structural screen-wall post. */}
@@ -203,8 +206,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
   const powder=getCoverFinish(project.coverColor);
   const screenPowder=getCoverFinish(project.coverScreenColor&&project.coverScreenColor!=='match'
     ?project.coverScreenColor:project.coverColor);
-  const shadowColor=project.coverColor==='White'?'#ffffff':project.coverColor==='Sandstone'?'#b4a78c':
-    project.coverColor==='Black'?'#202327':'#3c352f';
+  const shadowColor=powder;
   const shape=plan.gable?'gable':'studio';
   const attached=plan.attached;
   const headerHeight=inchToFoot(profile.headerHeightIn);
@@ -574,6 +576,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     </group>)}
     {/* Privacy wall physically REPLACES screen mesh on the same edge. */}
     {coverWallRuns.filter(wall=>privacyGap(wall.id)>0).map(wall=>{
+      if(project.coverPrivacyMaterial?.[wall.id]==='wood-1x6')return <WoodSlatPrivacy3D key={'wood-privacy-'+wall.id} run={wall} deckY={deckHeight} gapIn={privacyGap(wall.id)} extent={project.coverPrivacyWallExtents?.[wall.id]} postSize={project.coverPrivacyWoodPostSize?.[wall.id]} bayFt={project.coverPrivacyWoodBayFt?.[wall.id]}/>;
       const extent=privacyWallExtent(wall,deckHeight,project.coverPrivacyWallExtents?.[wall.id]);
       return extent&&<RenaissancePrivacyWall3D key={'privacy-wall-'+wall.id}
         id={wall.id} {...extent} gapIn={privacyGap(wall.id)} color={powder}/>;

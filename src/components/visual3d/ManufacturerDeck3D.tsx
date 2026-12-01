@@ -3,6 +3,7 @@ import { FinishPhotoMaterial } from './EveningSurfaceMaterial';
 import { visibleEnclosureRailModel } from '../../lib/renaissanceCoverWallLayout';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import {useThree} from '@react-three/fiber';
 import type { DeckModel } from '../../lib/deckModel';
 import type { ConsultationProject } from '../../lib/consultationProject';
 import { getDeckVisualProduct } from '../../data/visualCatalog';
@@ -53,9 +54,9 @@ function acquireTexture(url:string,grain:boolean){
     const image=new Image();let done=false;
     const finish=(error?:Error)=>{if(done)return;done=true;clearTimeout(timer);image.onload=null;image.onerror=null;
       if(error){image.removeAttribute('src');reject(error);return;}
-      try{const map=new THREE.Texture(grain?grainAtlas(image):image);map.colorSpace=THREE.SRGBColorSpace;
+      try{const check=document.createElement('canvas');check.width=check.height=1;const cc=check.getContext('2d')!;cc.drawImage(image,0,0,1,1);cc.getImageData(0,0,1,1);const map=new THREE.Texture(grain?grainAtlas(image):image);map.colorSpace=THREE.SRGBColorSpace;
       map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=8;map.needsUpdate=true;resolve(map);}catch(e){reject(e);}};
-    const timer=setTimeout(()=>finish(new Error('Texture timeout')),8500);image.decoding='async';image.onload=()=>finish();image.onerror=()=>finish(new Error('Texture unavailable'));image.src=url;
+    const timer=setTimeout(()=>finish(new Error('Texture timeout')),8500);image.decoding='async';if(url.startsWith('https://'))image.crossOrigin='anonymous';image.onload=()=>finish();image.onerror=()=>finish(new Error('Texture unavailable'));image.src=url;
   })};
   next.promise.then(t=>{next.texture=t;if(next.refs===0){t.dispose();if(textureCache.get(key)===next)textureCache.delete(key);}},()=>{if(textureCache.get(key)===next)textureCache.delete(key);});
   textureCache.set(key,next);entry=next;
@@ -63,13 +64,19 @@ function acquireTexture(url:string,grain:boolean){
  const acquired=entry;acquired.refs++;
  return {promise:acquired.promise,release:()=>{acquired.refs--;if(acquired.refs===0&&acquired.texture){acquired.texture.dispose();if(textureCache.get(key)===acquired)textureCache.delete(key);}}};
 }
+// Approximate procedural longitudinal texture only when a licensed/source image
+// is unavailable. Color choice remains explicitly approximate in the catalog.
+function approximateGrain(color:string){const c=document.createElement('canvas');c.width=1024;c.height=128;const x=c.getContext('2d')!;const im=x.createImageData(c.width,c.height),base=new THREE.Color(color);const rgb=[base.r,base.g,base.b].map(v=>Math.round(255*THREE.MathUtils.clamp(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055,0,1)));
+ for(let j=0;j<c.height;j++)for(let i=0;i<c.width;i++){const drift=2*Math.sin(i/130)+1.4*Math.sin(i/49),v=j+drift,noise=Math.sin(v*2.17+i*.014)*3.8+Math.sin(v*.31+i*.007)*4.4+Math.sin(i*13.91+j*79.31)*1.6,k=(j*c.width+i)*4;for(let a=0;a<3;a++)im.data[k+a]=Math.min(255,Math.max(0,rgb[a]+noise));im.data[k+3]=255;}x.putImageData(im,0,0);const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;return map;}
 function useManufacturerTexture(name:unknown,grain=false){
- const sample=getDeckVisualProduct(name),url=sample?.isVerifiedVisual?sample.swatch:undefined;
- const [map,setMap]=useState<THREE.Texture|null>(null),[missing,setMissing]=useState(!url);
- useEffect(()=>{let alive=true;setMap(null);setMissing(!url);if(!url)return;
-  const lease=acquireTexture(url,grain);lease.promise.then(t=>{if(alive){setMap(t);setMissing(false);}},()=>{if(alive)setMissing(true);});
-  return ()=>{alive=false;lease.release();};
- },[url,grain]);return {map,missing,hasVerifiedSource:!!url};
+ const sample=getDeckVisualProduct(name),verified=!!sample?.isVerifiedVisual;
+ const remote=sample?.manufacturer==='Trex'&&sample.swatch?.startsWith('https://images.trex.com/is/image/trexcompany/')?sample.swatch.replace(/wid=\d+/,'wid=1024'):undefined;
+ const url=verified?sample?.swatch:remote,approx=!!remote,color=sample?.approximateColor??swatchColor(name),invalidate=useThree(s=>s.invalidate);
+ const [map,setMap]=useState<THREE.Texture|null>(null),[missing,setMissing]=useState(!verified);
+ useEffect(()=>{let alive=true;const fallback=approx?approximateGrain(color):null;setMap(fallback);setMissing(!verified);invalidate();if(!url)return ()=>{fallback?.dispose();};
+  const lease=acquireTexture(url,grain||approx);lease.promise.then(t=>{if(alive){setMap(t);setMissing(!verified);invalidate();}},()=>{if(alive){setMissing(true);invalidate();}});
+  return ()=>{alive=false;lease.release();fallback?.dispose();};
+ },[url,grain,approx,color,verified,invalidate]);return {map,missing,hasVerifiedSource:verified};
 }
 function PolygonSubstrate({model,center,deckHeight}:{model:DeckModel;center:P2;deckHeight:number}){
   const pieces=useMemo(()=>planSubfloorCuts(model).map(cut=>{
@@ -313,7 +320,7 @@ export function ManufacturerDeck3D({model,project,center,deckHeight,covered=true
   const fasciaName=resolveFasciaMaterial(project.values);
   const {map:fasciaMap}=useManufacturerTexture(fasciaName);
   const stairFasciaName=resolveStairSideFasciaMaterial(project.values);
-  const {map:stairFasciaMap}=useManufacturerTexture(stairFasciaName);
+  const {map:stairFasciaMap}=useManufacturerTexture(stairFasciaName,true);
   const skirtName=project.values.skirtingColor||project.values.deckingMaterial;
   const {map:skirtMap}=useManufacturerTexture(skirtName);
   const stairName=project.values.stairTreadStyle==='match'||!project.values.stairTreadStyle

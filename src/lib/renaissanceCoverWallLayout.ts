@@ -1,3 +1,4 @@
+import {planWoodSlatPrivacy,privacyGuardGeometryKey} from './renaissancePrivacyWallGeometry';
 import type { ScreenDoorWall } from './pcaScreenDoorGeometry';
 import { cornerColumnTrim,hasSunroomWalls,wallHasIndependentGuard,isIrregularEnclosureDeck,perimeterWallRuns,planEnclosureCornerFrames,wallIsActive,wallSystem,enclosureRailCoverage,type PerimeterWall } from './enclosurePerimeter';
 import type { DeckModel } from './deckModel';
@@ -156,11 +157,10 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
   return model.edgeSegments.find(e=>horizontal?e.orientation==='horizontal'&&Math.abs(e.start.y-target)<.02:e.orientation==='vertical'&&Math.abs(e.start.x-target)<.02)?.index;
  };
  const perimeter=irregular?perimeterWallRuns(model,center,footprint/2+.10,plan.attached,
-  p=>{
-   const y=sideSoffitAt(...p);
-   return Math.abs(p[1]-frameFront)<.08?Math.min(y,frontBeamBottomFt):Math.abs(p[1]-back)<.08&&!plan.attached?Math.min(y,rearBeamBottomFt):y;
-  },p=>p[0]>=xMid-plan.roofWidthFt/2&&p[0]<=xMid+plan.roofWidthFt/2&&p[1]>=theoreticalBack-plan.rearOverhangFt&&p[1]<=theoreticalFront+plan.frontOverhangFt):null;
- const rawRuns:RenaissanceWallRun[]=perimeter?.runs??rectangleRuns.map(r=>({...r,edgeIndex:legacyEdge(r)}));
+  p=>sideSoffitAt(...p),p=>p[0]>=xMid-plan.roofWidthFt/2&&p[0]<=xMid+plan.roofWidthFt/2&&p[1]>=theoreticalBack-plan.rearOverhangFt&&p[1]<=theoreticalFront+plan.frontOverhangFt):null;
+ const sourceRuns:RenaissanceWallRun[]=perimeter?.runs??rectangleRuns.map(r=>({...r,edgeIndex:legacyEdge(r)}));
+ const beamHalf=inchToFoot(profile.headerDepthIn)/2;
+ const rawRuns=sourceRuns.map(w=>{const parallel=Math.abs(w.to[1]-w.from[1])<.02;const atHeader=(z:number)=>parallel&&Math.max(Math.abs(w.from[1]-z),Math.abs(w.to[1]-z))<=beamHalf+.02;const cap=w.id==='front'||atHeader(frameFront)?frontBeamBottomFt:w.id==='rear'||(!plan.attached&&atHeader(back))?rearBeamBottomFt:null;return cap===null?w:{...w,topFrom:Math.min(w.topFrom,cap),topTo:Math.min(w.topTo,cap)};});
  const {corners,trim}=planEnclosureCornerFrames(rawRuns,project,columns,postHalf,bottomY);
  const key=(p:PlanarPoint)=>p.map(v=>v.toFixed(5)).join(',');
  const measuredRuns:RenaissanceWallMeasure[]=rawRuns.map(wall=>{
@@ -171,21 +171,12 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
   const at=(distance:number):PlanarPoint=>[wall.from[0]+dx*distance/Math.max(.01,centerSpan),wall.from[1]+dz*distance/Math.max(.01,centerSpan)];
   const topAt=(distance:number)=>wall.topFrom+(wall.topTo-wall.topFrom)*distance/Math.max(.01,centerSpan);
   const from=at(startTrim),to=at(Math.max(startTrim,centerSpan-endTrim));
-  const cap=wall.id==='front'?frontBeamBottomFt:wall.id==='rear'?rearBeamBottomFt:null;
-  const topFrom=cap===null?topAt(startTrim):Math.min(topAt(startTrim),cap);
-  const topTo=cap===null?topAt(centerSpan-endTrim):Math.min(topAt(centerSpan-endTrim),cap);
+  const topFrom=topAt(startTrim),topTo=topAt(centerSpan-endTrim);
   return {...wall,from,to,topFrom,topTo,bottomY,widthFt:Math.hypot(to[0]-from[0],to[1]-from[1])};
  }).filter(r=>r.widthFt>.3);
  // Legacy rectangle screen runs retain seated endpoints for existing projects.
  const wallRuns=irregular?measuredRuns:rawRuns;
- const screenBaseRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='screen').map(w=>{
-  if(irregular)return w;
-  const raw=rawRuns.find(r=>r.id===w.id)!;
-  // Preserve legacy screen soffit heights while terminating at physical post faces.
-  const length=Math.max(.01,Math.hypot(raw.to[0]-raw.from[0],raw.to[1]-raw.from[1]));
-  const topAt=(p:PlanarPoint)=>raw.topFrom+(raw.topTo-raw.topFrom)*Math.hypot(p[0]-raw.from[0],p[1]-raw.from[1])/length;
-  return {...w,topFrom:topAt(w.from),topTo:topAt(w.to)};
- });
+ const screenBaseRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='screen');
  const screenRuns=screenBaseRuns.flatMap(w=>splitScreenRunAtPosts(w,columns,postHalf));
  const eliteRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='sunroom');
  const issues=[...(perimeter?.issues??[])];
@@ -219,11 +210,33 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  if(irregular&&rawRuns.some(r=>wallIsActive(project,r.id)))issues.push('Irregular enclosure is a perimeter setout. Confirm engineered roof/header support and corner receiver attachment before ordering.');
  return {plan,profile,xMid,zMid,theoreticalBack,theoreticalFront,
   frontPosts,rearPosts,frameLeft,frameRight,back,frameFront,
-  screenRearSoffit,screenFrontSoffit,wallRuns,rawRuns,measuredRuns,screenRuns,eliteRuns,corners,issues,irregular,bottomY};
+  screenRearSoffit,screenFrontSoffit,soffitRuns:sourceRuns,wallRuns,rawRuns,measuredRuns,screenRuns,eliteRuns,corners,issues,irregular,bottomY};
+}
+/** Exact proposed privacy/guard transition. The independent guard is retained
+ * unless the design records a current measured candidate; a candidate does
+ * not approve load capacity or authorize purchasing. No stair/entry crossings. */
+export function privacyGuardTransitions(model:DeckModel,project:ConsultationProject,deckHeight:number,cover:ReturnType<typeof planRenaissanceCoverWalls>){
+ const result:{edgeIndex:number;start:number;end:number;id:string}[]=[],issues:string[]=[];
+ for(const w of cover.wallRuns){const record=project.coverPrivacyGuardProposal?.[w.id];if(!record)continue;
+  const gap=project.coverPrivacyWallGaps?.[w.id]??0,extent=project.coverPrivacyWallExtents?.[w.id],post=project.coverPrivacyWoodPostSize?.[w.id]??'4x4',bay=project.coverPrivacyWoodBayFt?.[w.id]??6,guardIn=Math.max(36,Math.min(42,Number(project.values.railingHeightIn??36))),key=privacyGuardGeometryKey(w,deckHeight,gap,extent,post,bay,guardIn);
+  if(!record.reference.trim()||record.geometryKey!==key||project.coverPrivacyMaterial?.[w.id]!=='wood-1x6'||gap!==2||w.edgeIndex===undefined){issues.push(`${w.id}: privacy guard transition record is stale or not a two-inch-gap wood panel; independent railing retained.`);continue;}
+  const edge=model.edgeSegments.find(e=>e.index===w.edgeIndex),p=planWoodSlatPrivacy(w,deckHeight,gap,extent,post,bay);
+  if(!edge||!p||!p.slats.length||Math.abs(p.extent.bottom-deckHeight)>1e-6||project.coverDoorEnabled!==false&&(project.coverDoorSide??'front')===w.id||model.stairPlacements.some(s=>s.edgeIndex===w.edgeIndex)){issues.push(`${w.id}: privacy transition conflicts with entry/stairs or does not start at deck elevation; independent railing retained.`);continue;}
+  const high=Math.min(...p.posts.map(s=>s.heightFt))+deckHeight,highest=Math.max(...p.slats.map(s=>s.centerY+p.faceFt/2));
+  if(high<deckHeight+guardIn/12-1e-6||highest<deckHeight+guardIn/12-1e-6){issues.push(`${w.id}: measured privacy panel is below selected guard height; independent railing retained.`);continue;}
+  const dx=edge.end.x-edge.start.x,dz=edge.end.y-edge.start.y,L=edge.length,ux=dx/L,uz=dz/L;
+  const relative=(q:[number,number])=>[q[0]-edge.start.x,q[1]-edge.start.y],positions=[p.extent.from,p.extent.to].map(relative);
+  if(positions.some(q=>Math.abs(q[0]*uz-q[1]*ux)>.85)){issues.push(`${w.id}: privacy wall is not at deck guard line; independent railing retained.`);continue;}
+  const [lo,hi]=positions.map(q=>q[0]*ux+q[1]*uz).sort((a,b)=>a-b),start=Math.max(0,lo),end=Math.min(L,hi);
+  if(end-start>.1)result.push({edgeIndex:edge.index,start,end,id:w.id});
+ }
+ return {result,issues};
 }
 export function visibleEnclosureRailModel(model:DeckModel,project:ConsultationProject,deckHeight:number):DeckModel{
- if(project.coverFamily==='none'||!project.coverScreenStyle||project.coverScreenStyle==='none')return model;
+ if(project.coverFamily==='none')return model;
+ if((!project.coverScreenStyle||project.coverScreenStyle==='none')&&!Object.values(project.coverPrivacyGuardProposal??{}).some(Boolean))return model;
  const cover=planRenaissanceCoverWalls(model,project,[0,0],deckHeight);
- const railCoverage=enclosureRailCoverage(model,project,cover.rawRuns);
+ let railCoverage=enclosureRailCoverage(model,project,cover.rawRuns);
+ for(const p of privacyGuardTransitions(model,project,deckHeight,cover).result)railCoverage=railCoverage.flatMap(r=>r.edgeIndex!==p.edgeIndex||r.end<=p.start||r.start>=p.end?[r]:[{...r,end:Math.min(r.end,p.start)},{...r,start:Math.max(r.start,p.end)}].filter(q=>q.end-q.start>1e-6));
  return {...model,railCoverage,manualRailingEdges:[...new Set(railCoverage.map(r=>r.edgeIndex))]};
 }

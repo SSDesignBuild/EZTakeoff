@@ -1,3 +1,5 @@
+import { StudioWoodRoofControls } from './StudioWoodRoofControls';
+import { HouseContextControls } from './HouseContextControls';
 import { hasSunroomWalls } from '../lib/enclosurePerimeter';
 import { useMemo } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
@@ -9,12 +11,12 @@ import { EliteSunroomStudioOptions } from './EliteSunroomStudioOptions';
 import { DeckGateEditor } from './DeckGateEditor';
 import { deckVisualProducts } from '../data/visualCatalog';
 
-export type ConsultationDetailSection='deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates';
+export type ConsultationDetailSection='deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates'|'house'|'wood';
 const sections:{id:ConsultationDetailSection;label:string}[]=[
   {id:'deck',label:'Deck & trim'},{id:'railing',label:'Railing'},
   {id:'stairs',label:'Stairs'},{id:'skirting',label:'Skirting'},
   {id:'cover',label:'Cover & screens'},{id:'sunroom',label:'Sunroom'},
-  {id:'gates',label:'Gates'},
+  {id:'gates',label:'Gates'},{id:'house',label:'House'},{id:'wood',label:'Wood roof'},
 ];
 const number=(value:unknown,fall:number)=>Number.isFinite(Number(value))?Number(value):fall;
 export function ConsultationDetailsPanel({project,onChange,section,onSectionChange,onClose,onEditLayout}:{
@@ -105,6 +107,8 @@ export function ConsultationDetailsPanel({project,onChange,section,onSectionChan
       {section==='skirting'&&<ConsultationSkirtingOptions values={project.values} onValuesChange={updateValues}/>}
       {section==='cover'&&<ManufacturerCoverPicker project={project} onChange={onChange}/>}
       {section==='sunroom'&&hasSunroomWalls(project)&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange}/>}
+      {section==='wood'&&<StudioWoodRoofControls project={project} onChange={onChange}/>}
+      {section==='house'&&<HouseContextControls model={model} values={project.values} onChange={values=>onChange({values})}/>}
       {section==='gates'&&<DeckGateEditor values={project.values} onValuesChange={updateValues}/>}
     </div>
   </aside>;

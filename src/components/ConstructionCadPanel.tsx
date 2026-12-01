@@ -7,6 +7,8 @@ import { constructionDxf, constructionVectorPdf, selectConstructionSheets } from
 import type { ConsultationProject } from '../lib/consultationProject';
 import { buildConstructionAssembly } from '../lib/constructionAssembly';
 import { constructionAssemblyCsv } from '../lib/constructionAssemblyCsv';
+import { engineeringReviewSet,projectStatusRegister,validReviewGeometry } from '../lib/constructionEngineeringReview';
+import {ProjectDrawingStatus} from './ProjectDrawingStatus';
 import './OrderReview.css';
 
 interface Props {
@@ -16,8 +18,9 @@ interface Props {
   issues: string[];
   blocked: boolean;
   project?: ConsultationProject;
+  onValuesChange?: (f:(v:Props['values'])=>Props['values'])=>void;
 }
-export function ConstructionCadPanel({ values, items, computedItems, issues, blocked, project }: Props) {
+export function ConstructionCadPanel({ values, items, computedItems, issues, blocked, project, onValuesChange }: Props) {
   const [open, setOpen] = useState(true), [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<'crew' | 'detail'>('crew');
   const [scope, setScope] = useState<'all' | 'current'>('all');
@@ -37,6 +40,23 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
   const sheet = visibleSheets[index];
   const svg = useMemo(() => sheet && drawing ? constructionSheetSvg(sheet, drawing.blocks) : '', [sheet, drawing]);
   const exportBlocked = blocked || busy || !drawing || !drawing.sheets.length || drawing.issues.length > 0;
+  const reviewBlocked = busy || !drawing || !validReviewGeometry(drawing);
+  const downloadReview = async (format: 'pdf' | 'dxf' | 'register') => {
+    if (reviewBlocked) return;
+    setBusy(true); setStatus('Preparing project documents…');
+    try {
+      await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+      const detail=buildConstructionDrawingSet(values,computedItems,{issues,computedItems,project,mode:'detail',engineeringProposal:true});
+      const set=format==='register'?projectStatusRegister(detail,values,blocked):engineeringReviewSet(detail,values);
+      const data=format==='dxf'?constructionDxf(set):constructionVectorPdf(set);
+      const blob=new Blob([typeof data==='string'?data:new Uint8Array(data).buffer],{type:format==='dxf'?'application/dxf;charset=utf-8':'application/pdf'});
+      const url=URL.createObjectURL(blob),a=document.createElement('a');
+      const base=String(values.poJobName||'sns-project').replace(/[^a-z0-9-_ ]/gi,'').trim().replace(/\s+/g,'-').toLowerCase()||'sns-project';
+      a.href=url;a.download=`${base}-${format==='register'?'project-status-register':'project-drawings'}-rev-${set.revision.replace(/[^a-z0-9-]/gi,'')||'A'}.${format==='dxf'?'dxf':'pdf'}`;document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),30000);
+      setStatus(format==='register'?`Downloaded separate project status register (${set.sheets.length} pages).`:`Downloaded ${set.sheets.length} project drawings. Project status and review items are available separately.`);
+    } catch(error){setStatus('Project document export could not finish: '+(error instanceof Error?error.message:'Review the model inputs.'));}
+    finally{setBusy(false);}
+  };
   const selectSheet = (next: number, focus = false) => {
     const target = visibleSheets[Math.max(0, Math.min(visibleSheets.length - 1, next))];
     if (!target) return;
@@ -86,6 +106,11 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
         <button type="button" className="ghost-btn small-btn" disabled={exportBlocked} onClick={() => void download('dxf')} data-testid="construction-cad-dxf">Download DXF</button>
       </div>
     </div>
+    <div className="cad-detail-options"><strong>Project drawings</strong><p>Download the same measured drawing set for drafting or submission. Project review items and release status are in the separate register, not stamped on the drawings.</p>{onValuesChange&&<ProjectDrawingStatus values={values} onValuesChange={onValuesChange}/>}<div className="preview-toolbar">
+      <button type="button" className="secondary-btn small-btn" disabled={reviewBlocked} onClick={() => void downloadReview('pdf')} data-testid="engineering-review-pdf">Project drawings PDF</button>
+      <button type="button" className="ghost-btn small-btn" disabled={reviewBlocked} onClick={() => void downloadReview('dxf')} data-testid="engineering-review-dxf">Project drawings DXF</button>
+      <button type="button" className="ghost-btn small-btn" disabled={reviewBlocked} onClick={() => void downloadReview('register')} data-testid="project-status-register">Project status register PDF</button>
+    </div><p role="status">{exportBlocked?'Installer/order release: open items or export hold. Project drawings remain available.':'No current installer export blockers. Confirm applicable local permit and field requirements.'}</p></div>
     <fieldset className="cad-export-scope" disabled={busy}>
       <legend>Include in PDF / DXF</legend>
       <label><input type="radio" name={`${id}-scope`} value="all" checked={scope === 'all'} onChange={() => setScope('all')} />
@@ -95,8 +120,8 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
     </fieldset>
     <p className="order-review-status" role="status" aria-live="polite" aria-atomic="true">{status}</p>
     {previewError && <p role="alert" className="order-review-error">{previewError}</p>}
-    {drawing && drawing.issues.length > 0 && <div role="alert" className="order-review-error"><strong>Correct these model issues before download.</strong><ul>{drawing.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul></div>}
-    {blocked && !previewError && !drawing?.issues.length && <p role="alert" className="order-review-error">Resolve the material or model issues below before downloading plans.</p>}
+    {drawing && drawing.issues.length > 0 && <div role="alert" className="order-review-error"><strong>Open project items — separate from the drawings. Resolve before installer or order downloads.</strong><ul>{drawing.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul></div>}
+    {blocked && !previewError && !drawing?.issues.length && <p role="alert" className="order-review-error">Installer and order downloads remain blocked. Project drawings and the status register remain available.</p>}
     {open && drawing && <>
       {mode === 'crew' && <nav className="cad-sheet-nav" aria-label="Crew planbook sheets" onKeyDown={navigateSheets}>
         <ol>{visibleSheets.map((entry, i) => <li key={entry.id}>

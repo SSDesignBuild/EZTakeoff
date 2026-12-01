@@ -122,7 +122,7 @@ const inside=(point,polygon)=>{
 const slanted=[{x:0,y:0},{x:16,y:0},{x:20,y:12},{x:4,y:12}];
 for(const count of [1,2,3]){
   const angled=buildDeckModel(values({deckShape:JSON.stringify(slanted),pictureFrameCount:count,breakerBoardCount:2}));
-  const plan=verifySupport(angled,false);
+  const plan=verifySupport(buildDeckModel(values({deckShape:JSON.stringify(slanted),pictureFrameCount:count,breakerBoardCount:2,finishSupportMethod:'lowered-carriers'})),false);
   assert.ok(plan.pieces.some(p=>p.kind==='picture-frame'&&Math.abs(p.to.x-p.from.x)>.05),
     'Angled perimeter nailer cuts follow the perimeter, not a world-axis box');
   assert.ok(plan.notes.some(note=>note.includes('Angled picture-frame')));
@@ -135,7 +135,7 @@ for(const count of [1,2,3]){
     'All cut support footprints stay inside the angled deck: '+JSON.stringify(plan.pieces.filter(piece=>piece.corners.some(p=>!inside(p,slanted))).slice(0,2)));
 }
 const stepped=[{x:0,y:0},{x:16,y:0},{x:16,y:8},{x:10,y:8},{x:10,y:12},{x:0,y:12}];
-verifySupport(buildDeckModel(values({deckShape:JSON.stringify(stepped),pictureFrameCount:3,breakerBoardCount:3})),false);
+verifySupport(buildDeckModel(values({deckShape:JSON.stringify(stepped),pictureFrameCount:3,breakerBoardCount:3,finishSupportMethod:'lowered-carriers'})),false);
 const unrotated=buildDeckModel(values({attachment:'freestanding',pictureFrameCount:2,breakerBoardCount:3}));
 const rotated=buildDeckModel(values({attachment:'freestanding',pictureFrameCount:2,breakerBoardCount:3,boardRun:'projection',
   deckShape:JSON.stringify(rect(12,16))}));
