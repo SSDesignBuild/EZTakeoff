@@ -1,10 +1,10 @@
 # EZTakeoff — living source of truth
 
-Updated 2026-12-01 UTC — consolidated R5 preview verified and merged; production build underway. Read AGENTS.md first.
+Updated 2026-12-01 UTC — R5 production verified; R6 wood-structure development active. Read AGENTS.md first.
 
 ## Verified remote baseline
 
-Repository https://github.com/SSDesignBuild/EZTakeoff (public); production https://eztakeoff.netlify.app; Netlify site afb809fb-cc3e-4b69-ae1a-1e8d5fd8c764. PR43 MERGED, exact verified head d74954c5e03968f7531d3ff792f7c304695ccacd, merge commit and verified main **8e6c23c1c70c24823ce67cb918384c38a19ec329**. Production deployment **6b0e0f22f15709a7700f73ec** Git-built main exact merge SHA, BUILDING. Last published deployment still Ready R4 6b0cd200db6f571faa0aa046 / 509d1f9a0dea0972279a9ccfe245be72c9f2f9c8. Do not call R5 live until exact new production Ready and published. Frozen Cypress lock SHA256 bdb591950e4b3ddab159a6e3d187fce01205920ee1febfca94242c5acf59269c; app lock SHA256 6a61cdf426a154c619aabfa02ad43f194ca71c92668e1db4201f659c5b3f519f.
+Repository https://github.com/SSDesignBuild/EZTakeoff (public); production https://eztakeoff.netlify.app; Netlify site afb809fb-cc3e-4b69-ae1a-1e8d5fd8c764. PR43 MERGED, exact verified head d74954c5e03968f7531d3ff792f7c304695ccacd, merge commit and verified main **8e6c23c1c70c24823ce67cb918384c38a19ec329**. Production deployment **6b0e0f22f15709a7700f73ec** independently verified CURRENT PUBLISHED READY, Git-built main exact merge SHA. R5 live. Frozen Cypress lock SHA256 bdb591950e4b3ddab159a6e3d187fce01205920ee1febfca94242c5acf59269c; app lock SHA256 6a61cdf426a154c619aabfa02ad43f194ca71c92668e1db4201f659c5b3f519f.
 
 ## Verified release source and QA
 
@@ -14,6 +14,5 @@ Exact-head Git-built preview **6b0e08d93f85344a9b134525** Ready; GitHub status s
 
 Prior work preserved: gate hardware/notch, privacy, screen bays/stair doors, linked transoms, downspouts, fan mounts/panels, owner finish photos, 2.75-in beam, eight deck lights, board longitudinal UV, Trex official linked swatches (ten current colors; 3D approximate), retired rails, compatible lighting, measured house edges, hurricane ties, transverse notch detail, installer elevations, caching/idle renderer. Separate estimator. See docs/STUDIO_OWNER_UPGRADES_20261130.md and docs/TREX_REFERENCE_SOURCES_20261130.md.
 
-## Next action
-
-Verify production deployment 6b0e0f22f15709a7700f73ec is Ready, Git-built, context production, current published site deploy and commit matches main. No manual deploy, repeat transfer, preview, or merge. After verified publication proceed to AI photorealistic house compositing; no customer photo upload or API keys in browser. Remaining structural interior supports/footings/load path, physical panel selection, multi-door Elite, true Trex textures, physical finish/lighting/house QA, browser profiling/security audit are separate limitations. Production is the release destination; previews are verification only.
+## Next action — R6 wood structures
+Owner requests wood lean-to/gable, roof systems/colors, ceilings, trim/wrap, gable end styles, attachment/freestanding, fans/lights/outlets, wood slat privacy, screen/Elite, deck/concrete integration, coordinated CAD and accurate BOM. Two owner videos submitted for transcription. Union color/profile charts are reference inputs, not blanket availability approvals. GitHub/Netlify connectors work; local Git DNS unavailable. Preserve R5 while developing, use authorized PowerShell fallback only for large final transfer. Require actual source, approved load paths/connection schedules, manufacturer-specific roofing limits, full tests and independent review before production. Do not claim unbuilt wood scope complete. AI compositing deferred until wood phase verified.
