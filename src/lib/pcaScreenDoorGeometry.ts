@@ -6,7 +6,8 @@
  */
 export type PcaDoorModel='A-100'|'A-500';
 export type PcaPetDoor='none'|'small'|'medium'|'large';
-export type ScreenDoorWall='front'|'left'|'right'|'rear';
+export type BaseScreenDoorWall='front'|'left'|'right'|'rear'|`edge-${number}`;
+export type ScreenDoorWall=BaseScreenDoorWall|`${BaseScreenDoorWall}:bay-${number}`;
 export interface DoorInterval {startFt:number;endFt:number;centerFt:number;widthFt:number;}
 export const PCA_3068={widthFt:3,heightFt:80/12} as const;
 export const PCA_PET_OPENINGS={

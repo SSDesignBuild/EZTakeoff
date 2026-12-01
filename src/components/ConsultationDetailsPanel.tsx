@@ -1,3 +1,4 @@
+import { hasSunroomWalls } from '../lib/enclosurePerimeter';
 import { useMemo } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
 import { buildDeckModel } from '../lib/deckModel';
@@ -32,7 +33,7 @@ export function ConsultationDetailsPanel({project,onChange,section,onSectionChan
       <button type="button" className="ghost-btn small-btn" aria-label="Close detailed options" onClick={onClose}>Close ×</button>
     </header>
     <nav className="studio-inspector-sections" aria-label="Detailed option sections">
-      {sections.filter(item=>item.id!=='sunroom'||project.coverScreenStyle==='elite-add-a-room').map(item=><button
+      {sections.filter(item=>item.id!=='sunroom'||hasSunroomWalls(project)).map(item=><button
         type="button" key={item.id} aria-pressed={section===item.id} onClick={()=>onSectionChange(item.id)}>{item.label}</button>)}
     </nav>
     <div className="studio-inspector-body">
@@ -103,7 +104,7 @@ export function ConsultationDetailsPanel({project,onChange,section,onSectionChan
       </>}
       {section==='skirting'&&<ConsultationSkirtingOptions values={project.values} onValuesChange={updateValues}/>}
       {section==='cover'&&<ManufacturerCoverPicker project={project} onChange={onChange}/>}
-      {section==='sunroom'&&project.coverScreenStyle==='elite-add-a-room'&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange}/>}
+      {section==='sunroom'&&hasSunroomWalls(project)&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange}/>}
       {section==='gates'&&<DeckGateEditor values={project.values} onValuesChange={updateValues}/>}
     </div>
   </aside>;

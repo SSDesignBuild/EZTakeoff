@@ -12,6 +12,8 @@ export interface RenaissanceExtrusionProfile {
   postCapOutsideIn:number;
   postInternalSleeveIn:number|null;
 }
+// S&S owner confirmed 2.75-in SD/HD header depth on 2026-11-30.
+// The 2-in estimating screenshot dimension is a typo, not a new extrusion.
 const SD:RenaissanceExtrusionProfile={
   id:'standard',postOutsideIn:3.875,postWallIn:.090,
   headerHeightIn:7,headerDepthIn:2.75,headerWallIn:.080,
@@ -70,6 +72,7 @@ export interface RenaissancePlanInput {
   deckHeightFt:number;postHeightFt:number;
   sideOverhangFt:number;frontOverhangFt:number;
   requestedFrontPosts:number;
+  approvedBeamBayFt?:number;
 }
 export interface RenaissanceFramePlan {
   family:string;variant:RenaissanceFrameVariant;
@@ -112,8 +115,10 @@ export function makeRenaissanceFramePlan(input:RenaissancePlanInput):Renaissance
   const frontTopFt=gable?backTopFt:backTopFt-(frameProjectionFt*pitchInPerFt/12);
   const ridgeTopFt=gable?backTopFt+ridgeRiseFt:backTopFt;
   const requested=Math.floor(finite(input.requestedFrontPosts,0));
-  const automatic=Math.max(2,Math.ceil(frameWidthFt/SAMPLE_POST_BAY_FT[profile.id])+1);
-  const postCountPerRow=requested>=2?clamp(requested,2,18):automatic;
+  const approved=typeof input.approvedBeamBayFt==='number'&&Number.isFinite(input.approvedBeamBayFt)&&input.approvedBeamBayFt>0;
+  const automatic=Math.max(2,Math.ceil(frameWidthFt/(approved?input.approvedBeamBayFt!:SAMPLE_POST_BAY_FT[profile.id]))+1);
+  // Never permit a manual count to undershoot a project-specific bay limit.
+  const postCountPerRow=clamp(approved?Math.max(requested,automatic):requested>=2?requested:automatic,2,18);
   const postXs=Array.from({length:postCountPerRow},(_,i)=>
     frameWidthFt*(i/(postCountPerRow-1))-frameWidthFt/2);
   const trussEdgeInsetFt=inchToFoot(RENAISSANCE_TRUSS.outsideWidthIn/2);

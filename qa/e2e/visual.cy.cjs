@@ -1,0 +1,134 @@
+/* Real Cypress E2E tests against compiled dist. Synthetic fixture only. */
+const fixture=require('./project.json');
+const {cases}=require('../contract.cjs');
+const KEY='sns-consultation-projects-v1';
+const svg='svg.deck-canvas',canvas='.consultation-3d-frame canvas';
+const clone=x=>JSON.parse(JSON.stringify(x));
+// Observe contexts requested by the application; never request a WebGL context
+// from a test assertion. A premature getContext can permanently choose the
+// wrong context attributes before React Three Fiber configures its renderer.
+let contexts=new WeakMap();
+const frames=new Map();
+function observeContexts(win){
+ contexts=new WeakMap();frames.clear();
+ const proto=win.HTMLCanvasElement.prototype,original=proto.getContext;
+ proto.getContext=function(type,...args){
+  const gl=original.call(this,type,...args);
+  if(type==='webgl2'&&gl)contexts.set(this,gl);
+  return gl;
+ };
+ return contexts;
+}
+function changedPixels(a,b){
+ if(a.length!==b.length)throw Error('Frame sample size changed');
+ let changed=0;for(let i=0;i<a.length;i+=4){
+  if(Math.max(a[i+3],b[i+3])<=20)continue;
+  if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]))>14)changed++;
+ }return changed;
+}
+function seed(mode){const data=clone(fixture);if(mode==='stairs'||mode==='lighting'||mode==='house'){
+ Object.assign(data[0],{kind:'deck',coverFamily:'none',coverScreenStyle:'none',coverWallSections:{}});
+ Object.assign(data[0].values,{stairCount:1,stairEdgeIndex:4,stairOffset:2,stairWidth:4,stairFasciaStyle:'straight',stairRailingLeft:true,stairRailingRight:true});
+ if(mode==='lighting')Object.assign(data[0].values,{stairRiserStyle:'fascia',railingVisualId:'tt-ire-modern',railingPostSize:'3x3',lightingPostFixture:'none',lightingPostCapFixture:'none',lightingStairFixture:'none',lightingDeckFixture:'none',lightingPostPattern:'all',lightingPostCapPattern:'all',lightingStairPattern:'all',lightingStairPerRiser:1});
+ if(mode==='house')Object.assign(data[0].values,{attachment:'siding',houseEdgeIndices:'[0,5]',houseWallHeightFt:14,houseContextEnabled:true,houseSiding:'brick',houseRoofMaterial:'metal',houseOpenings:JSON.stringify({0:[{kind:'door',stationFt:7,widthFt:3,bottomFt:5,heightFt:6.5}]})});
+ }return data;}
+function open(stage,w,h,mode='room'){
+ cy.viewport(w,h);
+ cy.visit('/consultation/qa-L?stage='+stage,{onBeforeLoad(win){observeContexts(win);win.localStorage.setItem(KEY,JSON.stringify(seed(mode)));}});
+ cy.get('.studio-workspace').should('exist');cy.contains('Synthetic L deck R5 QA').should('exist');
+}
+const exactButton=label=>cy.contains('button',new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')).should('be.enabled').scrollIntoView().click();
+const saved=win=>JSON.parse(win.localStorage.getItem(KEY)||'[]').find(p=>p.id==='qa-L');
+const readSaved=fn=>cy.window().should(win=>fn(saved(win)));
+function frameMetrics($svg,portrait){const el=$svg[0],r=el.getBoundingClientRect(),win=el.ownerDocument.defaultView;
+ expect(el.querySelectorAll('.deck-point').length).eq(6);expect(r.width).greaterThan(100);expect(r.height).greaterThan(100);
+ expect(Math.abs(r.width-r.height),'square drawing grid').lessThan(3);expect(r.left).at.least(-2);expect(r.right).at.most(win.innerWidth+2);
+ expect(el.ownerDocument.documentElement.scrollWidth,'page horizontal overflow').at.most(win.innerWidth+2);
+ if(portrait){expect(r.top).at.least(-2);expect(r.bottom).at.most(win.innerHeight+2);}
+}
+function pixels(c){const small=c.ownerDocument.createElement('canvas');small.width=small.height=192;const ctx=small.getContext('2d',{willReadFrequently:true});ctx.drawImage(c,0,0,192,192);const d=ctx.getImageData(0,0,192,192).data,colors=new Set();let visible=0;for(let i=0;i<d.length;i+=4){if(d[i+3]>20){visible++;colors.add([d[i]>>4,d[i+1]>>4,d[i+2]>>4].join(','));}}return {visible,colors:colors.size,data:d};}
+function render(name,alias,previous){
+ let last=null,stableSince=0,capture=null;
+ cy.get(canvas,{timeout:60000}).scrollIntoView({duration:0});
+ // Re-query after scroll and Suspense/React mounts. All measurements come
+ // from the app-owned context, with its real drawing buffer configuration.
+ cy.get(canvas,{timeout:60000}).should($c=>{
+  const c=$c[0],gl=contexts.get(c);
+  expect(gl,'application initialized WebGL2').to.exist;
+  expect(gl.isContextLost(),'WebGL context lost').eq(false);
+  expect(gl.getContextAttributes()?.preserveDrawingBuffer,'app drawing buffer preservation').eq(true);
+  expect(c.width,'canvas width').greaterThan(100);expect(c.height,'canvas height').greaterThan(100);
+  const p=pixels(c);
+  expect(p.visible,'nontransparent WebGL pixels').greaterThan(400);
+  expect(p.colors,'quantized rendered colors').greaterThan(5);
+  const now=Date.now();
+  if(!last||changedPixels(last.data,p.data)>3){last=p;stableSince=now;}
+  expect(now-stableSince,'stable rendered frame duration (ms)').at.least(600);
+  if(previous){const before=frames.get(previous);expect(before,'previous stable rendered frame').to.exist;expect(changedPixels(before.data,p.data),'changed rendered pixels').greaterThan(7);}
+  capture=p;
+ }).then(()=>{if(alias)frames.set(alias,capture);cy.log(name+': '+capture.visible+' visible pixels, '+capture.colors+' quantized colors');});
+ cy.screenshot(name,{capture:'viewport',overwrite:true});
+}
+function fields(){return cy.get('#studio-detail-options label:contains("Wall system")').find('select');}
+function chooseFinish(key,color,material){
+ let prior;cy.window().then(w=>{prior=saved(w).values[key];});
+ cy.contains('.finish-dock-choice strong',new RegExp('^'+color+'$')).parents('button.finish-dock-choice').should('be.enabled').should($b=>expect($b.attr('aria-pressed'),'distinct finish choice').eq('false')).click();
+ readSaved(p=>{expect(p.values[key],key+' saved selected material').eq(material);expect(p.values[key]).not.eq(prior);});
+}
+// Derive test coordinates from the actual SVG transform and known fixture
+// stations, not a pixel offset subject to viewport scale/scroll and snapping.
+function targetPoint(root,x,y){
+ const points=root.querySelectorAll('.deck-point'),a=points[0],b=points[1];
+ const scale=(Number(b.getAttribute('cx'))-Number(a.getAttribute('cx')))/18;
+ const p=root.createSVGPoint();p.x=Number(a.getAttribute('cx'))+x*scale;p.y=Number(a.getAttribute('cy'))+y*scale;
+ return p.matrixTransform(root.getScreenCTM());
+}
+function dispatchTouch(el,type,p,id=7){const w=el.ownerDocument.defaultView;el.dispatchEvent(new w.PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,isPrimary:true,button:type==='pointermove'?-1:0,buttons:type==='pointerup'||type==='pointercancel'?0:1,clientX:p.x,clientY:p.y}));}
+describe('EZTakeoff browser release gate',()=>{
+ it(cases[0],()=>{open('layout',390,844);cy.get(svg).scrollIntoView().should($el=>frameMetrics($el,true));cy.screenshot('portrait',{capture:'viewport',overwrite:true});});
+ it(cases[1],()=>{open('layout',844,390);cy.get(svg).scrollIntoView().should($el=>frameMetrics($el,false));cy.screenshot('landscape',{capture:'viewport',overwrite:true});});
+ it(cases[2],()=>{
+  open('layout',390,844);cy.get(svg).scrollIntoView({duration:0});
+  cy.contains('.tag','Mode: points').should('exist');let before;
+  cy.window().then(w=>{before=JSON.parse(saved(w).values.deckShape);expect(before[3]).deep.eq({x:10,y:8});});
+  cy.get(svg+' .deck-point').eq(3).should($p=>expect($p.css('pointer-events'),'editable corner').eq('auto')).then($point=>{const p=$point[0];dispatchTouch(p,'pointerdown',targetPoint(p.ownerSVGElement,10,8));});
+  cy.get(svg+' .deck-point').eq(3).should('have.class','active');
+  const verifyShape=x=>readSaved(p=>{const a=JSON.parse(p.values.deckShape);expect(a,'six saved corners').length(6);expect(a[3].x,'dragged corner x').closeTo(x,1/24);expect(a[3].y,'dragged corner y').closeTo(8,1/24);a.forEach((v,i)=>{if(i!==3)expect(v,'unchanged corner '+(i+1)).deep.eq(before[i]);});});
+  for(const x of [11,12]){cy.get(svg).then($el=>{const e=$el[0];dispatchTouch(e,'pointermove',targetPoint(e,x,8));});verifyShape(x);}
+  cy.get(svg).then($el=>{const e=$el[0];dispatchTouch(e,'pointerup',targetPoint(e,12,8));});
+  // A subsequent move without a down must not continue the completed gesture.
+  cy.get(svg).then($el=>{const e=$el[0];dispatchTouch(e,'pointermove',targetPoint(e,13,8));});cy.wait(150);verifyShape(12);
+  cy.screenshot('touch-drag',{capture:'viewport',overwrite:true});
+ });
+ it(cases[3],()=>{open('options',1440,950);render('desktop-webgl');});
+ it(cases[4],()=>{open('options',1440,950);exactButton('Edit screen room walls');let initial;fields().should('have.length',6).then($f=>{initial=[...$f].map(s=>s.value);});fields().eq(1).select('open');fields().eq(2).select('sunroom');fields().should($f=>{const a=[...$f].map(s=>s.value);expect(a[1]).eq('open');expect(a[2]).eq('sunroom');a.forEach((v,i)=>{if(i!==1&&i!==2)expect(v).eq(initial[i]);});});readSaved(p=>{expect(p.coverWallSections['edge-1'].system).eq('open');expect(p.coverWallSections['edge-2'].system).eq('sunroom');});render('mixed-wall-sections');exactButton('Edit sunroom walls');cy.get('.elite-studio-options').should('be.visible');cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});});
+ it(cases[5],()=>{open('options',1440,950,'stairs');render('fascia-before','beforeFascia');exactButton('Fascia');chooseFinish('fasciaMaterial','Dark Hickory','TimberTech Vintage - Dark Hickory');render('fascia-changed','afterFascia','beforeFascia');exactButton('Stairs');exactButton('Side fascia');chooseFinish('stairFasciaMaterial','Boardwalk','TimberTech Landmark - Boardwalk');render('stair-fascia-changed',null,'afterFascia');});
+ it(cases[6],()=>{
+  open('options',1440,950,'lighting');
+  exactButton('Evening');cy.get('.consultation-3d-frame').should('have.class','studio-evening');
+  render('lighting-evening-off','noLamps');
+  cy.get('.finish-dock-add-button').scrollIntoView().click();cy.contains('button[role="menuitem"]','Lighting & add-ons').click();
+  exactButton('Post lights');chooseFinish('lightingPostFixture','TimberTech Small Accent Light','tt-small-accent');render('lighting-post','postLamps','noLamps');
+  exactButton('Post caps');chooseFinish('lightingPostCapFixture','TimberTech 3″ IRE Post Cap Light','tt-ire-post-cap');render('lighting-cap','capLamps','postLamps');
+  exactButton('Riser lights');chooseFinish('lightingStairFixture','TimberTech Recessed LED Riser Light','tt-recessed-riser');render('lighting-riser','riserLamps','capLamps');
+  exactButton('Deck lights');chooseFinish('lightingDeckFixture','TimberTech In-Deck Light','tt-in-deck');render('lighting-deck','allLamps','riserLamps');
+  exactButton('Day');cy.get('.consultation-3d-frame').should('not.have.class','studio-evening');
+  readSaved(p=>{expect(p.values.lightingPostFixture).eq('tt-small-accent');expect(p.values.lightingPostCapFixture).eq('tt-ire-post-cap');expect(p.values.lightingStairFixture).eq('tt-recessed-riser');expect(p.values.lightingDeckFixture).eq('tt-in-deck');});
+  render('lighting-day-off',null,'allLamps');
+ });
+ it(cases[7],()=>{
+  open('layout',1440,950,'house');
+  cy.contains('summary','House context').scrollIntoView().click();
+  cy.contains('label','Show house in 3D').find('input').should('be.checked');
+  cy.contains('label','Siding').find('select').select('vinyl');
+  readSaved(p=>{expect(p.values.houseSiding).eq('vinyl');expect(JSON.parse(p.values.houseEdgeIndices)).deep.eq([0,5]);});
+  cy.get('.consultation-step-nav button').eq(2).click();render('house-context');
+  exactButton('Main deck');cy.get('select[aria-label="Decking collection"]').select('Trex Enhance Naturals');
+  chooseFinish('deckingMaterial','Foggy Wharf','Trex Enhance Naturals - Foggy Wharf');
+  cy.contains('.finish-dock-choice strong','Foggy Wharf').parents('button').should('contain.text','approximate 3D');
+  render('trex-catalog');
+ });
+});
+
+// Pure utilities are exported for Node regression checks; Cypress still runs every case above.
+module.exports={observeContexts,changedPixels,targetPoint,dispatchTouch};

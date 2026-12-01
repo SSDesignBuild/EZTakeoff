@@ -1,8 +1,13 @@
+import { longitudinalBoardUV,grainCropPhase } from '../../lib/boardGrain';
+import { FinishPhotoMaterial } from './EveningSurfaceMaterial';
+import { visibleEnclosureRailModel } from '../../lib/renaissanceCoverWallLayout';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { DeckModel } from '../../lib/deckModel';
 import type { ConsultationProject } from '../../lib/consultationProject';
 import { getDeckVisualProduct } from '../../data/visualCatalog';
+import boardSwatchFallbacks from '../../data/boardSwatchFallbacks.json';
+const swatchColor=(name:unknown)=> (boardSwatchFallbacks as Record<string,string>)[String(name)]??'#a49c90';
 import { surfaceStrips, breakerVisualStrips } from '../../lib/visualGeometry';
 import { planMiteredPictureFrames,splitMiteredPictureFrames,planVisiblePictureFrameMiterSeams,openPictureFrameMiterGaps } from '../../lib/deckMiterGeometry';
 import { deckPlanToScene } from '../../lib/deckSurfaceClipping';
@@ -16,54 +21,55 @@ import { DeckSkirting3D } from './DeckSkirting3D';
 import { ManufacturerRailing3D } from './ManufacturerRailing3D';
 import { RenaissanceCover3D } from './RenaissanceCover3D';
 import { stairEnclosureClearanceWalls } from '../../lib/stairEnclosureClearance';
-import { lightingCapPostKeys,lightingScreenIntegrated } from '../../lib/lightingAddons';
+import { lightingCapPostKeys } from '../../lib/lightingAddons';
 
-/** Loads first-party Netlify-cached manufacturer photographs, not generated hue. */
-function useManufacturerTexture(name:unknown){
-  const sample=getDeckVisualProduct(name);
-  const [map,setMap]=useState<THREE.Texture|null>(null);
-  const [missing,setMissing]=useState(false);
-  useEffect(()=>{
-    let alive=true;
-    let texture:THREE.Texture|null=null;
-    const image=new Image();
-    let completed=false;
-    let deadline:ReturnType<typeof setTimeout>|null=null;
-    setMap(null);setMissing(!sample);
-    if(!sample)return ()=>{alive=false;};
-    const clear=()=>{if(deadline!==null){clearTimeout(deadline);deadline=null;}};
-    const fail=()=>{
-      if(!alive||completed)return;
-      completed=true;clear();setMap(null);setMissing(true);
-      image.onload=null;image.onerror=null;
-      image.removeAttribute('src'); // abort a stalled browser image delivery
-    };
-    image.decoding='async';
-    image.onload=()=>{
-      if(!alive||completed)return;
-      completed=true;clear();
-      // The very same first-party photograph used by the product card now
-      // becomes the true top-surface map. Do not tint it with generic colors.
-      texture=new THREE.Texture(image);
-      texture.colorSpace=THREE.SRGBColorSpace;
-      texture.wrapS=THREE.RepeatWrapping;
-      texture.wrapT=THREE.RepeatWrapping;
-      texture.anisotropy=8;
-      texture.repeat.set(1,1);
-      texture.needsUpdate=true;
-      setMap(texture);setMissing(false);
-    };
-    image.onerror=fail;
-    deadline=setTimeout(fail,8500);
-    image.src=sample.swatch;
-    return ()=>{
-      alive=false;clear();
-      image.onload=null;image.onerror=null;
-      if(!completed)image.removeAttribute('src');
-      texture?.dispose();
-    };
-  },[sample?.swatch]);
-  return {map,missing,hasVerifiedSource:!!sample};
+// Share the same decoded source between field, fascia, risers and borders.
+// The border atlas is a source-photo derived preview, not a calibrated full plank.
+type CachedTexture={refs:number;promise:Promise<THREE.Texture>;texture?:THREE.Texture};
+const textureCache=new Map<string,CachedTexture>();
+function grainAtlas(image:HTMLImageElement){
+  const source=document.createElement('canvas');source.width=source.height=256;
+  const ctx=source.getContext('2d')!;ctx.drawImage(image,0,0,256,256);
+  const pixels=ctx.getImageData(0,0,256,256).data;
+  let dx=0,dy=0;for(let y=1;y<255;y+=2)for(let x=1;x<255;x+=2){const i=(y*256+x)*4;dx+=Math.abs(pixels[i]-pixels[i+4]);dy+=Math.abs(pixels[i]-pixels[i+1024]);}
+  // Align the dominant grain to the board's longitudinal axis.
+  if(dx>dy){ctx.clearRect(0,0,256,256);ctx.save();ctx.translate(256,0);ctx.rotate(Math.PI/2);ctx.drawImage(image,0,0,256,256);ctx.restore();}
+  const atlas=document.createElement('canvas');atlas.width=2048;atlas.height=128;
+  const out=atlas.getContext('2d')!,segments=8,step=256,overlap=32;out.drawImage(source,0,0,2048,128);
+  for(let i=-1;i<=segments;i++){
+    const patch=document.createElement('canvas');patch.width=step+overlap*2;patch.height=128;
+    const pc=patch.getContext('2d')!,phase=grainCropPhase((i+segments)%segments);
+    pc.drawImage(source,Math.floor(phase*72),Math.floor(grainCropPhase((i+segments)%segments+3)*64),184,192,0,0,patch.width,128);
+    pc.globalCompositeOperation='destination-in';const fade=pc.createLinearGradient(0,0,patch.width,0);
+    fade.addColorStop(0,'transparent');fade.addColorStop(overlap/patch.width,'white');fade.addColorStop(1-overlap/patch.width,'white');fade.addColorStop(1,'transparent');
+    pc.fillStyle=fade;pc.fillRect(0,0,patch.width,128);out.drawImage(patch,i*step-overlap,0);
+  }
+  return atlas;
+}
+function acquireTexture(url:string,grain:boolean){
+ const key=url+(grain?'|grain':'|sample');let entry=textureCache.get(key);
+ if(!entry){
+  const next:CachedTexture={refs:0,promise:new Promise((resolve,reject)=>{
+    const image=new Image();let done=false;
+    const finish=(error?:Error)=>{if(done)return;done=true;clearTimeout(timer);image.onload=null;image.onerror=null;
+      if(error){image.removeAttribute('src');reject(error);return;}
+      try{const map=new THREE.Texture(grain?grainAtlas(image):image);map.colorSpace=THREE.SRGBColorSpace;
+      map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=8;map.needsUpdate=true;resolve(map);}catch(e){reject(e);}};
+    const timer=setTimeout(()=>finish(new Error('Texture timeout')),8500);image.decoding='async';image.onload=()=>finish();image.onerror=()=>finish(new Error('Texture unavailable'));image.src=url;
+  })};
+  next.promise.then(t=>{next.texture=t;if(next.refs===0){t.dispose();if(textureCache.get(key)===next)textureCache.delete(key);}},()=>{if(textureCache.get(key)===next)textureCache.delete(key);});
+  textureCache.set(key,next);entry=next;
+ }
+ const acquired=entry;acquired.refs++;
+ return {promise:acquired.promise,release:()=>{acquired.refs--;if(acquired.refs===0&&acquired.texture){acquired.texture.dispose();if(textureCache.get(key)===acquired)textureCache.delete(key);}}};
+}
+function useManufacturerTexture(name:unknown,grain=false){
+ const sample=getDeckVisualProduct(name),url=sample?.isVerifiedVisual?sample.swatch:undefined;
+ const [map,setMap]=useState<THREE.Texture|null>(null),[missing,setMissing]=useState(!url);
+ useEffect(()=>{let alive=true;setMap(null);setMissing(!url);if(!url)return;
+  const lease=acquireTexture(url,grain);lease.promise.then(t=>{if(alive){setMap(t);setMissing(false);}},()=>{if(alive)setMissing(true);});
+  return ()=>{alive=false;lease.release();};
+ },[url,grain]);return {map,missing,hasVerifiedSource:!!url};
 }
 function PolygonSubstrate({model,center,deckHeight}:{model:DeckModel;center:P2;deckHeight:number}){
   const pieces=useMemo(()=>planSubfloorCuts(model).map(cut=>{
@@ -125,17 +131,17 @@ function VisibleDeckBoards({model,center,height,boardName}:{
         ? <>
           <meshStandardMaterial attach="material-0" color="#ada99f" map={map} roughness={.78}/>
           <meshStandardMaterial attach="material-1" color="#ada99f" map={map} roughness={.78}/>
-          <meshBasicMaterial attach="material-2" color="#ffffff" map={map} toneMapped={false}/>
+          <FinishPhotoMaterial attach="material-2" map={map}/>
           <meshStandardMaterial attach="material-3" color="#8b8277" roughness={.85}/>
           <meshStandardMaterial attach="material-4" color="#ada99f" map={map} roughness={.78}/>
           <meshStandardMaterial attach="material-5" color="#ada99f" map={map} roughness={.78}/>
         </>
-        : <meshStandardMaterial color="#bfc5c7" roughness={.78} metalness={0}/>}
+        : <meshStandardMaterial color={swatchColor(boardName)} roughness={.78} metalness={0}/>}
     </instancedMesh>}
     {cutFaces.map((geometry,i)=><mesh key={'field-rip-'+i} name="field-board-ripped-to-picture-frame"
       geometry={geometry} position={[0,height-model.deckBoardThicknessFt,0]} castShadow receiveShadow>
-      {map?<meshBasicMaterial map={map} color="#ffffff" toneMapped={false}/>
-        :<meshStandardMaterial color="#bfc5c7" roughness={.78}/>}
+      {map?<FinishPhotoMaterial map={map}/>
+        :<meshStandardMaterial color={swatchColor(boardName)} roughness={.78}/>}
     </mesh>)}
   </group>;
 }
@@ -155,7 +161,7 @@ function DeckTrimBeam({start,end,height,texture,color,widthFt,thicknessFt}:{
     {texture?<>
       <meshStandardMaterial attach="material-0" color="#ffffff" map={texture} roughness={.78}/>
       <meshStandardMaterial attach="material-1" color="#ffffff" map={texture} roughness={.78}/>
-      <meshBasicMaterial attach="material-2" color="#ffffff" map={texture} toneMapped={false}/>
+      <FinishPhotoMaterial attach="material-2" map={texture}/>
       <meshStandardMaterial attach="material-3" color="#847d75" roughness={.83}/>
       <meshStandardMaterial attach="material-4" color="#ffffff" map={texture} roughness={.78}/>
       <meshStandardMaterial attach="material-5" color="#ffffff" map={texture} roughness={.78}/>
@@ -196,6 +202,10 @@ function BorderBoards({model,center,deckHeight,maps,colors}:{
       depth:model.pictureFrameThicknessFts[strip.course],bevelEnabled:false,curveSegments:1,steps:1,
     });
     g.rotateX(-Math.PI/2);g.computeVertexNormals();
+    const pos=g.getAttribute('position'),uv=g.getAttribute('uv');
+    const phase=grainCropPhase(strip.edgeIndex*3+strip.course);
+    for(let i=0;i<pos.count;i++){const [u,v]=longitudinalBoardUV([pos.getX(i)+center[0],pos.getZ(i)+center[1]],strip.corners,phase);uv.setXY(i,u,v);}
+    uv.needsUpdate=true;
     return {strip,geometry:g};
   }),[outlines,center,model.pictureFrameThicknessFts]);
   useEffect(()=>()=>geometries.forEach(item=>item.geometry.dispose()),[geometries]);
@@ -213,7 +223,7 @@ function BorderBoards({model,center,deckHeight,maps,colors}:{
     {geometries.map(({strip,geometry},index)=><mesh key={'miter-'+strip.edgeIndex+'-'+strip.course+'-'+index}
       geometry={geometry} position={[0,deckHeight-model.pictureFrameThicknessFts[strip.course],0]} castShadow receiveShadow>
       {maps[strip.course]
-        ?<meshBasicMaterial color="#ffffff" map={maps[strip.course]} toneMapped={false} side={THREE.DoubleSide}/>
+        ?<FinishPhotoMaterial map={maps[strip.course]!} side={THREE.DoubleSide}/>
         :<meshStandardMaterial color={colors[strip.course]??'#a5a29d'}
           side={THREE.DoubleSide} roughness={.81}/>}
     </mesh>)}
@@ -257,41 +267,49 @@ function CutBreakerBoard({outline,center,height,thickness,texture,color}:{outlin
   },[outline,center,thickness]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
   return <mesh geometry={geometry} position={[0,height-thickness,0]} castShadow receiveShadow>
-    {texture?<meshBasicMaterial color="#ffffff" map={texture} toneMapped={false}/>:<meshStandardMaterial color={color} roughness={.82}/>}</mesh>;
+    {texture?<FinishPhotoMaterial map={texture}/>:<meshStandardMaterial color={color} roughness={.82}/>}</mesh>;
 }
-function FasciaCut({cut,model,center,height,texture}:{cut:ReturnType<typeof planDeckFasciaCuts>[number];model:DeckModel;center:P2;height:number;texture:THREE.Texture|null}){
+function FasciaCut({cut,model,center,height,texture,color}:{cut:ReturnType<typeof planDeckFasciaCuts>[number];model:DeckModel;center:P2;height:number;texture:THREE.Texture|null;color:string}){
   const depth=Math.min(model.fasciaFaceFt,framingDepthFt(model.joistSize));
   const geometry=useMemo(()=>{
     const shape=new THREE.Shape();cut.footprint.forEach((p,i)=>i===0?shape.moveTo(p.x-center[0],-(p.y-center[1])):shape.lineTo(p.x-center[0],-(p.y-center[1])));shape.closePath();
-    const g=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,steps:1});g.rotateX(-Math.PI/2);return g;
+    const g=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,steps:1});g.rotateX(-Math.PI/2);
+    const dx=cut.to.x-cut.from.x,dz=cut.to.y-cut.from.y,len=Math.hypot(dx,dz)||1;
+    const position=g.getAttribute('position'),uv=g.getAttribute('uv');
+    // Explicit world-to-board coordinates work for angled and mitered faces.
+    // ExtrudeGeometry's default UVs are in raw world units and can collapse
+    // across an edge or sample a swatch outside its intended face.
+    for(let i=0;i<position.count;i++){
+      const along=((position.getX(i)+center[0]-cut.from.x)*dx+(position.getZ(i)+center[1]-cut.from.y)*dz)/len;
+      uv.setXY(i,along/Math.max(.01,cut.lengthFt),position.getY(i)/Math.max(.01,depth));
+    }
+    uv.needsUpdate=true;return g;
   },[cut,center,depth]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
   return <mesh name={cut.id} geometry={geometry} position={[0,height-model.deckBoardThicknessFt-depth,0]} castShadow receiveShadow>
-    <meshStandardMaterial color={texture?'#ffffff':'#a49c90'} map={texture} roughness={.82}/>
+    {texture?<FinishPhotoMaterial map={texture}/>:<meshStandardMaterial color={color} roughness={.82}/> }
   </mesh>;
 }
-function DeckFascia({model,center,height,texture}:{model:DeckModel;center:P2;height:number;texture:THREE.Texture|null}){
+function DeckFascia({model,center,height,texture,color}:{model:DeckModel;center:P2;height:number;texture:THREE.Texture|null;color:string}){
   const cuts=useMemo(()=>planDeckFasciaCuts(model),[model]);
-  return <group name="full-depth-deck-fascia">{cuts.map(cut=><FasciaCut key={cut.id} cut={cut} model={model} center={center} height={height} texture={texture}/>)}</group>;
+  return <group name="full-depth-deck-fascia">{cuts.map(cut=><FasciaCut key={cut.id} cut={cut} model={model} center={center} height={height} texture={texture} color={color}/>)}</group>;
 }
 export function ManufacturerDeck3D({model,project,center,deckHeight,covered=true,lowerTier=false}:{
   model:DeckModel;project:ConsultationProject;center:P2;deckHeight:number;covered?:boolean;lowerTier?:boolean;
 }){
   const selected=getDeckVisualProduct(project.values.deckingMaterial);
   const borderNames=resolvePictureFrameMaterials(project.values);
-  const {map:borderMap1}=useManufacturerTexture(borderNames[0]);
-  const {map:borderMap2}=useManufacturerTexture(borderNames[1]);
-  const {map:borderMap3}=useManufacturerTexture(borderNames[2]);
+  const {map:borderMap1}=useManufacturerTexture(model.pictureFrameCount>0?borderNames[0]:null,true);
+  const {map:borderMap2}=useManufacturerTexture(model.pictureFrameCount>1?borderNames[1]:null,true);
+  const {map:borderMap3}=useManufacturerTexture(model.pictureFrameCount>2?borderNames[2]:null,true);
   const borderMaps=[borderMap1,borderMap2,borderMap3];
-  const borderColors=borderNames.map(name=>
-    getDeckVisualProduct(name)?'#99948a':'#a1a6a9');
+  const borderColors=borderNames.map(swatchColor);
   const breakerNames=resolveBreakerBoardMaterials(project.values);
   const {map:breakerMap1}=useManufacturerTexture(model.breakerBoardCount>0?breakerNames[0]:null);
   const {map:breakerMap2}=useManufacturerTexture(model.breakerBoardCount>1?breakerNames[1]:null);
   const {map:breakerMap3}=useManufacturerTexture(model.breakerBoardCount>2?breakerNames[2]:null);
   const breakerMaps=[breakerMap1,breakerMap2,breakerMap3];
-  const breakerColors=breakerNames.map(name=>
-    getDeckVisualProduct(name)?'#99948a':'#a1a6a9');
+  const breakerColors=breakerNames.map(swatchColor);
   const fasciaName=resolveFasciaMaterial(project.values);
   const {map:fasciaMap}=useManufacturerTexture(fasciaName);
   const stairFasciaName=resolveStairSideFasciaMaterial(project.values);
@@ -306,23 +324,24 @@ export function ManufacturerDeck3D({model,project,center,deckHeight,covered=true
     ?fasciaName:riserStyle==='auto'||riserStyle==='match'
       ?String(project.values.deckingMaterial):riserStyle;
   const {map:riserMap}=useManufacturerTexture(riserName);
-  const screenIntegrated=covered&&lightingScreenIntegrated(project);
+  const visibleRailModel=useMemo(()=>covered&&!lowerTier?visibleEnclosureRailModel(model,project,deckHeight):model,[model,project,deckHeight,covered,lowerTier]);
+  const screenIntegrated=false;
   const enclosureWalls=useMemo(()=>covered&&!lowerTier?
     stairEnclosureClearanceWalls(model,project,center,deckHeight):[],[model,project,center,deckHeight,covered,lowerTier]);
-  const capLightPosts=useMemo(()=>lightingCapPostKeys(model,project.values,center,deckHeight,
-    screenIntegrated,lowerTier?'lower':'main',enclosureWalls),[model,project.values,center,deckHeight,screenIntegrated,lowerTier,enclosureWalls]);
+  const capLightPosts=useMemo(()=>lightingCapPostKeys(visibleRailModel,project.values,center,deckHeight,
+    screenIntegrated,lowerTier?'lower':'main',enclosureWalls),[visibleRailModel,project.values,center,deckHeight,screenIntegrated,lowerTier,enclosureWalls]);
   return <group name="manufacturer-visualized-deck">
     <DeckStructure3D model={model} center={center} height={deckHeight}/>
     {project.values.deckingSurface==='subfloor'&&<PolygonSubstrate model={model} center={center} deckHeight={deckHeight}/>}
     {model.deckingSurface!=='subfloor'&&<VisibleDeckBoards model={model} center={center} height={deckHeight} boardName={project.values.deckingMaterial}/>}
     <BorderBoards model={model} center={center} deckHeight={deckHeight} maps={borderMaps} colors={borderColors}/>
     <BreakerBoards model={model} center={center} height={deckHeight} maps={breakerMaps} colors={breakerColors}/>
-    <DeckFascia model={model} center={center} height={deckHeight} texture={fasciaMap}/>
+    <DeckFascia model={model} center={center} height={deckHeight} texture={fasciaMap} color={swatchColor(fasciaName)}/>
     <DeckSkirting3D model={model} center={center} height={deckHeight} values={project.values} texture={skirtMap} lowerTier={lowerTier}/>
-    <ManufacturerRailing3D model={model} values={project.values} center={center}
+    <ManufacturerRailing3D model={visibleRailModel} values={project.values} center={center}
       deckHeight={deckHeight} screenIntegrated={screenIntegrated} lightCapPostKeys={capLightPosts} enclosureWalls={enclosureWalls}/>
     <DeckStairAssembly3D model={model} center={center} height={deckHeight} values={project.values}
-      texture={stairMap} fasciaTexture={stairFasciaMap}
+      texture={stairMap} fasciaTexture={stairFasciaMap} fasciaColor={swatchColor(stairFasciaName)}
       riserTexture={riserMap}/>
     {covered&&<RenaissanceCover3D model={model} project={project} center={center} deckHeight={deckHeight}/>}
     {!selected&&<group name="manufacturer-board-texture-not-yet-verified"/>}

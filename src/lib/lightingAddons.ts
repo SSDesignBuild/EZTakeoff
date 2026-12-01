@@ -1,3 +1,4 @@
+import {fixtureCustomPosition,studioFanBeamLayout} from './studioOverheadLayout';
 import {resolveBoardDimensions} from './deckProductDimensions';
 import {buildDeckModel,buildLowerTierDeckModel,type DeckModel} from './deckModel';
 import type {ConsultationProject} from './consultationProject';
@@ -6,11 +7,13 @@ import {getRailVisualProduct,getDeckVisualProduct,getCoverVisualProduct,type Rai
 import {lightingProducts,getLightingProduct,GENERIC_FAN_PLACEMENT_REFERENCE,type LightingCategory,type AddonCategory,type LightingProduct} from '../data/lightingCatalog';
 import {planLevelRailingRuns,railingSurfaceInsetFt,railPointKey,resolveDrinkRailMaterial} from './railingLayout';
 import {planStairRailingRuns,stairFlightFrame,type StairRailClearanceWall} from './stairRailVisualGeometry';
+import {planConstructionStair} from './constructionStairs';
 import {stairEnclosureClearanceWalls} from './stairEnclosureClearance';
 import {parseDeckGates} from './deckGates';
 import {resolveFasciaMaterial} from './deckTrimSelection';
 import {surfaceStrips} from './visualGeometry';
-import {planRenaissanceCoverWalls} from './renaissanceCoverWallLayout';
+import {planRenaissanceCoverWalls,visibleEnclosureRailModel} from './renaissanceCoverWallLayout';
+import {trussMountLiftFt} from './renaissanceTrussConnections';
 import {RENAISSANCE_INSULATED_ROOF,RENAISSANCE_TRUSS} from './renaissanceManufacturer';
 
 type Values=ConsultationProject['values'];
@@ -22,7 +25,7 @@ export interface LightingSettings {
   lightingPostPattern:'all'|'alternating';lightingPostCapPattern:'all'|'alternating';
   lightingStairFixture:string;lightingStairPattern:'all'|'alternating';lightingStairPerRiser:1|2;
   lightingDeckFixture:string;lightingDeckSpacingFt:number;lightingTier:'all'|LightingTier;
-  patioFanCount:number;patioFanLayout:'centered'|'front'|'rear';patioFanFinish:'black'|'white';patioFanMount:'standard'|'low-profile';patioFanLight:boolean;
+  patioFanCount:number;patioFanLayout:'centered'|'front'|'rear';patioFanFinish:'black'|'white';patioFanMount:'standard'|'low-profile';patioFanAttachment:'truss'|'panel';patioFanLight:boolean;
   patioCanLightCount:number;patioCanLightLayout:'grid'|'perimeter';patioCanLightFinish:'black'|'white';
 }
 export interface LightingOption {id:string;label:string;enabled:boolean;reason?:string}
@@ -43,6 +46,8 @@ export interface LightingAddonPlan {
 }
 export interface LightingPreviewSource {
   fixtureIds:string[];category:AddonCategory;position:LightingPoint;intensity:number;distance:number;
+  /** Directional face fixtures wash the adjacent tread/walkway, not the sky. */
+  direction?:LightingPoint;
 }
 export const fixtureHasLight=(fixture:LightingFixture)=>fixture.category!=='fan'||fixture.hasLight===true;
 /** Every selected lamp contributes to the evening preview. Nearby sources
@@ -57,18 +62,20 @@ export function planLightingPreviewSources(fixtures:readonly LightingFixture[],m
     else if(f.category==='can-light'){
       position[0]+=.09*Math.sin(f.rotation[2]);position[1]-=.09*Math.cos(f.rotation[0])*Math.cos(f.rotation[2]);
       position[2]-=.09*Math.sin(f.rotation[0]);
-    }else if(f.category==='deck')position[1]+=.15;
-    else if(f.category==='post-cap')position[1]+=.02;
+    }else if(f.category==='deck')position[1]+=f.sizeFt[1]/2+.045;
+    else if(f.category==='post-cap')position[1]+=.015;
     else {
       // Recessed riser housings sit inside the board. The light source must
       // sit beyond the visible lens, on the same outward normal as its mesh.
       const projection=f.sizeFt[2]/2+.06;
       position[0]+=Math.sin(f.rotation[1])*projection;position[2]+=Math.cos(f.rotation[1])*projection;
-      position[1]-=.04;
+      position[1]-=.035;
     }
-    return {fixtureIds:[f.id],category:f.category,position,
-      intensity:overhead?(f.category==='fan'?70:85):f.category==='stair'?2.8:3.5,
-      distance:overhead?Math.max(16,f.position[1]+4):f.category==='stair'?3.8:6};
+    const face=f.category==='stair'||f.category==='post';
+    const direction:LightingPoint|undefined=face?[Math.sin(f.rotation[1])*.64,-.768,Math.cos(f.rotation[1])*.64]:undefined;
+    return {fixtureIds:[f.id],category:f.category,position,direction,
+      intensity:overhead?(f.category==='fan'?70:85):f.category==='deck'?.42:f.category==='stair'?2.8:f.category==='post'?5:3.5,
+      distance:overhead?Math.max(16,f.position[1]+4):f.category==='deck'?1.8:f.category==='stair'?3.8:5};
   });
   const budget=Math.max(1,Math.floor(maxSources));
   while(sources.length>budget){
@@ -76,12 +83,14 @@ export function planLightingPreviewSources(fixtures:readonly LightingFixture[],m
     for(let a=0;a<sources.length;a++)for(let b=a+1;b<sources.length;b++){
       const first=sources[a],second=sources[b];
       const distance=Math.hypot(...first.position.map((n,i)=>n-second.position[i]));
-      const cost=distance+(first.category===second.category?0:1000);
+      const aligned=first.direction&&second.direction?first.direction.reduce((sum,n,i)=>sum+n*second.direction![i],0)>.75:!first.direction&&!second.direction;
+      const cost=distance+(first.category===second.category?0:1000)+(aligned?0:200);
       if(cost<best){best=cost;ai=a;bi=b;}
     }
     const a=sources[ai],b=sources[bi],intensity=a.intensity+b.intensity;
     const position=a.position.map((n,i)=>(n*a.intensity+b.position[i]*b.intensity)/intensity) as LightingPoint;
-    sources[ai]={fixtureIds:[...a.fixtureIds,...b.fixtureIds],category:a.category,position,intensity,
+    const direction=a.direction&&b.direction&&a.direction.reduce((sum,n,i)=>sum+n*b.direction![i],0)>.75?a.direction:undefined;
+    sources[ai]={fixtureIds:[...a.fixtureIds,...b.fixtureIds],category:a.category,position,intensity,direction,
       distance:Math.max(a.distance+Math.hypot(...a.position.map((n,i)=>n-position[i])),
         b.distance+Math.hypot(...b.position.map((n,i)=>n-position[i])))};
     sources.splice(bi,1);
@@ -106,6 +115,7 @@ export function readLightingSettings(values:Values):LightingSettings {
     patioFanLayout:values.patioFanLayout==='front'||values.patioFanLayout==='rear'?values.patioFanLayout:'centered',
     patioFanFinish:values.patioFanFinish==='white'?'white':'black',
     patioFanMount:values.patioFanMount==='low-profile'?'low-profile':'standard',
+    patioFanAttachment:values.patioFanAttachment==='panel'?'panel':'truss',
     patioFanLight:values.patioFanLight===true||values.patioFanLight==='true',
     patioCanLightCount:Math.round(limit(values.patioCanLightCount,0,0,24)),
     patioCanLightLayout:values.patioCanLightLayout==='perimeter'?'perimeter':'grid',
@@ -157,7 +167,7 @@ function compatibility(values:Values,product:LightingProduct):string|undefined {
       return 'Accent Light is verified for TimberTech composite and PVC posts.';
   }
   if(product.category==='deck'){
-    if(values.deckingType==='pressure-treated'||!getDeckVisualProduct(values.deckingMaterial))
+    if(values.deckingSurface==='subfloor'||values.deckingType==='pressure-treated'||getDeckVisualProduct(values.deckingMaterial)?.manufacturer!=='TimberTech')
       return 'Select a verified TimberTech deck finish for this TimberTech lighting installation.';
   }
   if(product.category==='stair'){
@@ -172,7 +182,7 @@ function compatibility(values:Values,product:LightingProduct):string|undefined {
     const usesField=riserStyle==='match'||(riserStyle==='auto'&&values.deckingType==='pressure-treated');
     const material=usesFascia?resolveFasciaMaterial(values):usesField?values.deckingMaterial:riserStyle;
     const inheritsField=usesField||(usesFascia&&(!values.fasciaMaterial||values.fasciaMaterial==='match'));
-    if((inheritsField&&values.deckingType==='pressure-treated')||!getDeckVisualProduct(material))
+    if((inheritsField&&values.deckingType==='pressure-treated')||getDeckVisualProduct(material)?.manufacturer!=='TimberTech')
       return 'Select a verified TimberTech riser finish for this TimberTech lighting installation.';
   }
   return undefined;
@@ -183,6 +193,7 @@ export function getLightingOptions(project:ConsultationProject,category:Lighting
 }
 export function getOverheadAddonAvailability(project:ConsultationProject){
   const available=project.coverFamily!=='none'&&['solid-studio','solid-truss-ends','full-trusses'].includes(getCoverVisualProduct(project.coverFamily).family);
+  if(project.coverFamily==='Fresco')return {fans:true,canLights:false,reason:'Fresco supports approved truss-mounted fans; no recessed cans in the translucent panels.'};
   return {fans:available,canLights:available,...(available?{}:{reason:'Choose a solid Moderno, Contempo or Classico ceiling for patio fans and recessed can lights.'})};
 }
 export function lightingScreenIntegrated(project:ConsultationProject):boolean {
@@ -238,8 +249,8 @@ export function lightingCapPostKeys(model:DeckModel,values:Values,center:V2,deck
   if(!tierSelected(settings,tier)||!product||product.category!=='post-cap'||compatibility(values,product))return new Set();
   return new Set(patterned(lightingRailStations(model,values,center,deckHeight,screenIntegrated,enclosureWalls),settings.lightingPostCapPattern).map(p=>p.key));
 }
-const finishes:Record<string,string>={black:'#25282b','matte-black':'#25282b',white:'#e6e4de',
-  'matte-white':'#e6e4de','dark-bronze':'#514133','architectural-bronze':'#514133','matte-espresso':'#3e2e24'};
+const finishes:Record<string,string>={black:'#25282b','matte-black':'#25282b',white:'#ffffff',
+  'matte-white':'#ffffff','dark-bronze':'#514133','architectural-bronze':'#514133','matte-espresso':'#3e2e24'};
 export function lightingFinishColor(finish:string){return finishes[finish]??'#514133';}
 function fixtureFinish(product:LightingProduct,values:Values):string {
   const selected=String(values.railingColor??'black');
@@ -362,7 +373,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
   const requestedCounts=blankCounts(),placedCounts=blankCounts();
   const main=buildDeckModel(values),lower=buildLowerTierDeckModel(values);
   const tiers:Array<{model:DeckModel;tier:LightingTier;height:number;integrated:boolean}>=[
-    {model:main,tier:'main',height:height(values),integrated:lightingScreenIntegrated(project)},
+    {model:visibleEnclosureRailModel(main,project,height(values)),tier:'main',height:height(values),integrated:false},
     ...(lower?[{model:lower,tier:'lower' as const,height:height(values,true),integrated:false}]:[]),
   ];
   const selected=(id:string,category:LightingCategory):LightingProduct|null=>{
@@ -397,9 +408,10 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
     });
     if(cap)capStations.forEach(station=>{
       const size=cap.dimensionsIn?.map(n=>n/12) as LightingPoint|undefined;
-      // Undimensioned lanterns use the existing post-cap envelope as a
-      // placement symbol, expressly not an invented factory housing size.
-      const envelope:LightingPoint=size??[station.postWidthFt+.045,.085,station.postWidthFt+.045];
+      // Lantern photo shows a glazed open-sided cap, unlike the low IRX band.
+      // Fit is published but total height is not; use a proportional mounting
+      // symbol, never a factory dimension or a drilling envelope.
+      const envelope:LightingPoint=size??[station.postWidthFt+.045,station.postWidthFt*.82,station.postWidthFt+.045];
       add(cap,tier,{id:tier+'-cap-light-'+station.key,postKey:station.key,mounting:'post-top',sizeFt:envelope,
         position:[station.point[0],station.point[1]+guardHeight+.0285+envelope[1]/2,station.point[2]],rotation:[0,0,0]});
     });
@@ -408,24 +420,34 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
     if(riser&&model.stairCount>0&&values.stairRiserStyle!=='open'){
       model.stairPlacements.forEach((placement,flightIndex)=>{
         const frame=stairFlightFrame(model,placement,center);if(!frame)return;
-        const treads=Math.max(1,model.stairTreadsPerRun),rise=deckY/Math.max(1,model.stairRisers),treadDepth=Math.max(.65,model.stairRunFt/treads);
+        const physical=planConstructionStair(model,placement,deckY,values);if(!physical)return;
         const dims=riser.dimensionsIn!.map(n=>n/12) as LightingPoint;
-        if(dims[1]>rise-.08||dims[0]*settings.lightingStairPerRiser>frame.widthFt-.2){
-          issues.push(tier+' stair '+(flightIndex+1)+': the selected riser fixture does not fit the actual riser face.');return;
+        const nPer=settings.lightingStairPerRiser,half=dims[0]/2;
+        if(dims[0]*nPer>frame.widthFt-.2){issues.push(tier+' stair '+(flightIndex+1)+': the selected riser fixture does not fit the actual riser face.');return;}
+        // Use the same finished board faces as DeckStairAssembly3D. Step zero
+        // is the deck rim/upper transition; the exposed stair faces are 1..treads.
+        // Prefer centered stations; shift only to avoid a modeled stringer.
+        const free=(cross:number)=>Math.abs(cross)+half<=frame.widthFt/2-.04&&physical.stringerStations.every(x=>Math.abs(x-cross)>half+physical.stringerThicknessFt/2+.015);
+        const desired=Array.from({length:nPer},(_,n)=>frame.widthFt*((n+.5)/nPer-.5));
+        let crosses=desired;
+        if(!desired.every(free)){
+          const slots=Array.from({length:Math.ceil(frame.widthFt*48)+1},(_,i)=>-frame.widthFt/2+i/48).filter(free);
+          if(nPer===2){const pairs=slots.filter(x=>x>half&&free(-x)).sort((a,b)=>Math.abs(a-desired[1])-Math.abs(b-desired[1]));crosses=pairs.length?[-pairs[0],pairs[0]]:[];}
+          else {slots.sort((a,b)=>Math.abs(a)-Math.abs(b)||a-b);crosses=slots.length?[slots[0]]:[];}
         }
-        for(let i=0;i<treads;i++){
+        if(crosses.length!==nPer){issues.push(tier+' stair '+(flightIndex+1)+': no riser fixture locations clear the modeled stringers.');return;}
+        if(crosses.some((cross,i)=>Math.abs(cross-desired[i])>.03))notes.push(tier+' stair '+(flightIndex+1)+': riser lights are shifted from ideal centers to avoid modeled stringers; confirm actual cutout and wire access.');
+        for(let i=0;i<physical.treads;i++){
           if(settings.lightingStairPattern==='alternating'&&i%2)continue;
-          for(let n=0;n<settings.lightingStairPerRiser;n++){
-            const cross=frame.widthFt*((n+.5)/settings.lightingStairPerRiser-.5);
-            // This is the same closed-riser plane and vertical center used
-            // by DeckStairAssembly3D, including the final visible riser.
-            const projection=(riser.projectionIn??riser.dimensionsIn![2])/12;
-            const along=(i+1)*treadDepth-.004+.035+projection-dims[2]/2;
-            add(riser,tier,{id:tier+'-riser-'+flightIndex+'-'+i+'-'+n,flightIndex,riserIndex:i,mounting:'riser-face',sizeFt:dims,
-              position:[frame.originX+Math.cos(frame.yaw)*cross+frame.outwardX*along,
-                Math.max(.09,deckY-(i+1)*rise)-rise/2+.04,
-                frame.originZ-Math.sin(frame.yaw)*cross+frame.outwardZ*along],rotation:[0,frame.yaw,0]});
-          }
+          const face=physical.risers.filter(r=>r.step===i+1&&r.topFt-r.bottomFt>=dims[1]+.025)
+            .sort((a,b)=>(b.topFt-b.bottomFt)-(a.topFt-a.bottomFt))[0];
+          if(!face){issues.push(tier+' stair '+(flightIndex+1)+', riser '+(i+1)+': fixture does not fit on one actual riser board without crossing a seam.');continue;}
+          const projection=(riser.projectionIn??riser.dimensionsIn![2])/12;
+          const along=face.stationFt+face.thicknessFt+projection-dims[2]/2;
+          crosses.forEach((cross,n)=>add(riser,tier,{id:tier+'-riser-'+flightIndex+'-'+i+'-'+n,flightIndex,riserIndex:i,mounting:'riser-face',sizeFt:dims,
+            position:[frame.originX+Math.cos(frame.yaw)*cross+frame.outwardX*along,
+              (face.bottomFt+face.topFt)/2,
+              frame.originZ-Math.sin(frame.yaw)*cross+frame.outwardZ*along],rotation:[0,frame.yaw,0]}));
         }
       });
     }
@@ -437,7 +459,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       if(deck)boardStations.forEach((p,i)=>{
         const dims=deck.dimensionsIn!.map(n=>n/12) as LightingPoint;
         add(deck,tier,{id:tier+'-deck-light-'+i,mounting:'board-centerline',sizeFt:dims,
-          position:[p[0]-center[0],deckY+.0625-dims[1]/2+.006,p[1]-center[1]],rotation:[0,0,0]});
+          position:[p[0]-center[0],deckY-dims[1]/2+.002,p[1]-center[1]],rotation:[0,0,0]});
       });
     }
   }
@@ -448,6 +470,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
   if((settings.lightingPostFixture!=='none'||settings.lightingPostCapFixture!=='none')&&requestedCounts.post+requestedCounts['post-cap']===0)
     issues.push('Post lighting is saved; no selected railing posts exist on the selected deck tiers.');
 
+  const fanBeamMaterials:MaterialItem[]=[];
   requestedCounts.fan=settings.patioFanCount;requestedCounts['can-light']=settings.patioCanLightCount;
   if(settings.patioFanCount||settings.patioCanLightCount){
     const availability=getOverheadAddonAvailability(project);
@@ -456,6 +479,8 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       const cover=planRenaissanceCoverWalls(main,project,[center[0],center[1]],height(values));
       const {plan,xMid,theoreticalBack,theoreticalFront,frameLeft,frameRight,back,frameFront}=cover;
       const isClassico=getCoverVisualProduct(project.coverFamily).family==='full-trusses';
+      const isFresco=project.coverFamily==='Fresco';
+      const trussFan=isFresco||(isClassico&&settings.patioFanAttachment!=='panel');
       const left=frameLeft+.5,right=frameRight-.5,rear=back+.5,front=frameFront-.5;
       const usableW=Math.max(0,right-left),usableD=Math.max(0,front-rear);
       const roofBack=theoreticalBack-plan.rearOverhangFt,roofFront=theoreticalFront+plan.frontOverhangFt;
@@ -469,10 +494,18 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
           (rearY+frontY)/2-Math.tan(studioSlope)*(z-(roofBack+roofFront)/2);
         return roof-RENAISSANCE_INSULATED_ROOF.defaultThicknessIn/24/Math.cos(slope);
       };
+      // Fresco's continuous truss is centered 0.24 ft below roof center,
+      // with the actual half-depth and optional raised connection.
+      const fanBase=(x:number,z:number)=>isFresco?
+       (rearY+frontY)/2-Math.tan(studioSlope)*(z-(roofBack+roofFront)/2)-.24-RENAISSANCE_TRUSS.outsideHeightIn/24+trussMountLiftFt(project.coverFamily,project.coverTrussMount):
+       soffit(x,z)-(trussFan?RENAISSANCE_TRUSS.outsideHeightIn/12:0);
       const rotationAt=(x:number):LightingPoint=>plan.gable?[0,0,-Math.sign(x-xMid)*gableSlope]:[studioSlope,0,0];
       const footprint=main.points.map(p=>[p.x-center[0],p.y-center[1]] as V2);
       const trusses=plan.projectionTrussStationsFt.map(x=>x+xMid);
       const fanDiameter=52/12,fanRadius=fanDiameter/2,fanSites:V2[]=[];
+      const fanPanelPlan=!trussFan?studioFanBeamLayout(plan.gable?plan.roofProjectionFt:plan.roofWidthFt,settings.patioFanCount):null;
+      const roofLeft=xMid-plan.roofWidthFt/2,usedPanels=new Set<string>();
+      if(!trussFan&&settings.patioFanCount&&(!fanPanelPlan||!fanPanelPlan.supported))issues.push('Panel-mounted fan needs an approved modular fan-beam layout; non-6-inch modular widths require supplier layout review.');
       const fanDrop=settings.patioFanMount==='low-profile'?8/12:1;
       // ENERGY STAR's general placement guidance supplies the 18-inch
       // wall and 7-foot floor minimums. Final fixture instructions govern.
@@ -487,29 +520,49 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
         for(let row=0;row<rows;row++){
           const inRow=Math.min(cols,settings.patioFanCount-row*cols);
           const bias=settings.patioFanLayout==='front'?.75:settings.patioFanLayout==='rear'?.25:.5;
-          const z=rows===1?rear+fanMargin+(usableD-fanMargin*2)*bias:
+          const baseZ=rows===1?rear+fanMargin+(usableD-fanMargin*2)*bias:
             rear+fanMargin+(usableD-fanMargin*2)*row/(rows-1);
           for(let col=0;col<inRow;col++){
-            const desired=inRow===1?(left+right)/2:left+fanMargin+(usableW-fanMargin*2)*col/(inRow-1);
-            const choices=isClassico?[...trusses].sort((a,b)=>Math.abs(a-desired)-Math.abs(b-desired)):[desired];
-            const x=choices.find(x=>x-fanRadius>=left+1-1e-8&&x+fanRadius<=right-1+1e-8&&containsDisc([x,z],fanRadius,footprint)&&
-              soffit(x,z)-(isClassico?RENAISSANCE_TRUSS.outsideHeightIn/12:0)-fanDrop-.04>=height(values)+.0625+7&&
-              fanSites.every(p=>Math.hypot(p[0]-x,p[1]-z)>fanDiameter+.1));
-            if(x!==undefined)fanSites.push([x,z]);
+            const custom=fixtureCustomPosition(values,'patioFan',row*cols+col);
+            const z=custom?rear+usableD*custom[1]:baseZ;
+            const desired=custom?left+usableW*custom[0]:inRow===1?(left+right)/2:left+fanMargin+(usableW-fanMargin*2)*col/(inRow-1);
+            // Gable panels run from ridge to eave; their 2/4-ft modules
+            // are indexed along projection, separately on the two roof halves.
+            const desiredX=plan.gable&&Math.abs(desired-xMid)<.1?xMid+plan.roofWidthFt/4:desired;
+            const slots=trussFan?trusses.map(x=>({x,z,pieceIndex:-1,key:'',stationIn:0})):plan.gable?(fanPanelPlan?.slots??[]).flatMap(slot=>[-1,1].map(sign=>{
+              const x=sign<0?Math.min(desiredX,xMid-.3):Math.max(desiredX,xMid+.3);
+              return {x,z:roofBack+slot.centerIn/12,pieceIndex:slot.pieceIndex,key:sign+':'+slot.pieceIndex,stationIn:slot.centerIn};
+            })):(fanPanelPlan?.slots??[]).map(slot=>({x:roofLeft+slot.centerIn/12,z,pieceIndex:slot.pieceIndex,key:String(slot.pieceIndex),stationIn:slot.centerIn}));
+            const choices=[...slots].sort((a,b)=>Math.hypot(a.x-desiredX,a.z-z)-Math.hypot(b.x-desiredX,b.z-z));
+            const chosen=choices.find(({x,z:zz,key})=>!usedPanels.has(key)&&x-fanRadius>=left+1-1e-8&&x+fanRadius<=right-1+1e-8&&zz-fanRadius>=rear+1-1e-8&&zz+fanRadius<=front-1+1e-8&&containsDisc([x,zz],fanRadius,footprint)&&
+              (!isClassico||trussFan||trusses.every(t=>Math.abs(t-x)>RENAISSANCE_TRUSS.outsideWidthIn/24+.15))&&
+              fanBase(x,zz)-fanDrop-.04>=height(values)+.0625+7&&fanSites.every(p=>Math.hypot(p[0]-x,p[1]-zz)>fanDiameter+.1));
+            if(chosen){fanSites.push([chosen.x,chosen.z]);if(chosen.pieceIndex>=0){usedPanels.add(chosen.key);const piece=fanPanelPlan!.pieces[chosen.pieceIndex],length=plan.gable?Math.hypot(plan.roofWidthFt/2,plan.ridgeTopFt-plan.backTopFt):Math.hypot(plan.roofProjectionFt,rearY-frontY);
+              fanBeamMaterials.push({name:piece.panelWidth+' ft fan-beam insulated roof panel',category:'Roof system - fan-beam allowance',quantity:1,unit:'ea',stockRecommendation:length.toFixed(3)+' ft sloped factory length; confirm actual end cuts',notes:(plan.gable?(chosen.x<xMid?'Left':'Right')+' roof half, ':'')+'roof module '+(chosen.pieceIndex+1)+'; beam station '+chosen.stationIn.toFixed(2)+' in from '+(plan.gable?'rear':'left')+' roof edge. Replace corresponding regular panel; not an additional full roof panel. Verify panel specification and fan-rated mounting.'});}}
+
+
           }
         }
       }
       fanSites.forEach(([x,z],i)=>{
-        const y=soffit(x,z)-(isClassico?RENAISSANCE_TRUSS.outsideHeightIn/12:0);
+        const y=fanBase(x,z);
         fixtures.push({id:'main-patio-fan-'+i,category:'fan',productId:settings.patioFanLight?'generic-patio-fan-52-with-light':'generic-patio-fan-52',
-          label:'Generic 52-inch outdoor patio fan'+(settings.patioFanLight?' with integrated light':''),tier:'main',position:[x,y,z],rotation:rotationAt(x),
+          label:'Generic 52-inch outdoor patio fan'+(settings.patioFanLight?' with integrated light':'')+(trussFan?' · truss mount (verify support)':''),tier:'main',position:[x,y,z],rotation:rotationAt(x),
           sizeFt:[fanDiameter,fanDrop,fanDiameter],finish:settings.patioFanFinish,mounting:'ceiling',
           mountStyle:settings.patioFanMount,hasLight:settings.patioFanLight,geometryFidelity:'generic-concept'});
       });
-      const count=settings.patioCanLightCount,canRadius=4/24;
-      const lightSites=planCanLightStations(count,settings.patioCanLightLayout,{left,right,rear,front},p=>
-        containsDisc(p,canRadius,footprint)&&fanSites.every(f=>Math.hypot(f[0]-p[0],f[1]-p[1])>=fanRadius+.3)&&
-        (!isClassico||trusses.every(x=>Math.abs(x-p[0])>=canRadius+RENAISSANCE_TRUSS.outsideWidthIn/24+.04)));
+      const count=availability.canLights?settings.patioCanLightCount:0,canRadius=4/24;
+      if(!availability.canLights&&settings.patioCanLightCount)issues.push(availability.reason??'Recessed cans unavailable on this roof.');
+      const canPlace=(p:V2)=>containsDisc(p,canRadius,footprint)&&fanSites.every(f=>Math.hypot(f[0]-p[0],f[1]-p[1])>=fanRadius+.3)&&
+        (!isClassico||trusses.every(x=>Math.abs(x-p[0])>=canRadius+RENAISSANCE_TRUSS.outsideWidthIn/24+.04))&&
+        (!fanPanelPlan||fanSites.every(f=>plan.gable?(Math.sign(f[0]-xMid)!==Math.sign(p[0]-xMid)||Math.abs(f[1]-p[1])>=canRadius+.15):Math.abs(f[0]-p[0])>=canRadius+.15));
+      const automatic=planCanLightStations(count,settings.patioCanLightLayout,{left,right,rear,front},canPlace);
+      const lightSites:V2[]=[];
+      for(let i=0;i<count;i++){
+        const custom=fixtureCustomPosition(values,'patioCanLight',i),p:V2|undefined=custom?[left+usableW*custom[0],rear+usableD*custom[1]]:automatic[i];
+        if(p&&p[0]>=left+.17&&p[0]<=right-.17&&p[1]>=rear+.17&&p[1]<=front-.17&&canPlace(p)&&lightSites.every(q=>Math.hypot(q[0]-p[0],q[1]-p[1])>=.6))lightSites.push(p);
+        else if(custom)issues.push('Custom recessed light '+(i+1)+' conflicts with the roof boundary, a beam, fan or another light; adjust its position.');
+      }
       lightSites.forEach(([x,z],i)=>fixtures.push({id:'main-can-light-'+i,category:'can-light',productId:'generic-recessed-can-4',
         label:'Generic 4-inch recessed patio can light',tier:'main',position:[x,soffit(x,z),z],rotation:rotationAt(x),
         sizeFt:[4/12,.08,4/12],finish:settings.patioCanLightFinish,mounting:'ceiling',geometryFidelity:'generic-concept'}));
@@ -528,6 +581,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       (fixture.geometryFidelity==='mounting-symbol'?'3D shows the verified mounting location; the published source does not dimension the housing. ':'')+
       'Quantity equals the saved, placed fixtures in the 3D plan. Electrical supply, wiring, approved mounting and controls are separate scope.',
   }));
+  materials.push(...fanBeamMaterials);
   if(fixtures.some(f=>f.sourceUrl))notes.push('TimberTech fixtures use published compatibility and dimensions where available. Confirm exact current finish/order codes, wiring routes, accessible connections, transformer/circuit design and local installation requirements from the linked manufacturer guides; no wiring length, transformer capacity or electrical price is inferred.');
   if(settings.patioFanCount||settings.patioCanLightCount)notes.push('Patio fans and recessed can lights are generic selection allowances. Count and placement are saved; final outdoor rating, model, electrical load, fan-rated support, blade clearance and approved roof penetration/mounting details remain to be selected. General fan placement reference: '+GENERIC_FAN_PLACEMENT_REFERENCE);
   if(deck)notes.push('In-deck lights are placed on visible board centerlines clear of modeled joist centers. Confirm actual blocking, under-deck access and low-foot-traffic locations before drilling.');

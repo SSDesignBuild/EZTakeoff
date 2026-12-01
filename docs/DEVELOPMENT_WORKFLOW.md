@@ -48,3 +48,15 @@ Do not claim the candidate is live until production verification succeeds. After
 - Published railing reference photos are owner-authorized, cropped and stripped of metadata. Use generic asset names and keep names, addresses and original files private.
 
 Keep the active checkpoint under 700 words. Keep routine output bounded; save full logs to files. ZIPs preserve source and evidence, without claiming any change to platform context limits.
+
+## Windows validation fallback (R5 onward)
+
+ChatGPT remains the normal development environment. When hosted dependency installation is unavailable, provide a checksummed complete source candidate and a verified import/validation tool. Compare the prior checkpoint against the existing Windows workspace and exact upstream base. Isolate the new candidate; never reset the prior checkout or overwrite new edits. Reuse locked dependencies or npm cache, execute the canonical asset-sync/test/build gate and retain actual CAD/browser evidence. Validation is not deployment. Only release after review of the exact source and build artifacts, via the normal exact-head preview and pinned merge. Codex and Work are optional.
+
+## R5 browser CI addition — preview first
+
+See [BROWSER_CI.md](BROWSER_CI.md). Keep the existing canonical gate and append `npm run browser:ci` in every Netlify deploy context. This replaces owner-run browser verification as the preferred route. Use the verified offline application dependency bundle for hosted testing. The preview-only release helper must stop before merge, verify exact preview identity and permit independent review of commit-bound synthetic screenshots at `/__qa/report.json`. Do not claim remote browser success until the actual report and images are reviewed. The initial QA toolchain lock is resolved by the first preview; preserve it for deterministic future runs. Never expose customer projects or credentials in the QA outputs. No new site, GitHub compute or manual production upload.
+
+## Studio catalog and performance safeguards
+
+See [STUDIO_OWNER_UPGRADES_20261130.md](STUDIO_OWNER_UPGRADES_20261130.md). Keep EZTakeoff and estimating app separate, with an explicit handoff contract. Review adopted upstream quality/security practices locally; do not blindly install skills or ship their tools to users. Use measurable UI and model regressions, shared geometry, verified catalog references, labeled approximations and bounded caches. Re-profile in a real browser before claiming better performance; large bundles remain a known warning. House context must not enter supplier orders or transmit private photographs. No release until the expanded browser contract and actual evidence review pass.

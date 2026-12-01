@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
 import {
-  deckVisualProducts, deckCollections, getDeckVisualProduct, railVisualProducts,
+  deckVisualProducts, deckCollections, getDeckVisualProduct, selectableRailProducts,
   coverVisualProducts, getCoverVisualProduct, coverFrameColors, coverRoofColors, coverCeilingFinishes,
-  getCoverFinish, getCoverRoofFinish, getCoverCeilingFinish,
+  getCoverFinish, getCoverRoofFinish, getCoverCeilingFinish, getCoverCeilingPhoto,
   type CoverFamily, type CoverColor, type CoverRoofColor, type CoverCeilingFinish,
 } from '../data/visualCatalog';
 import { railingPhotos, coverPhotos } from '../data/consultationPhotos';
@@ -157,7 +157,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
   const [announcement,setAnnouncement]=useState('');
   const tabsRef=useRef<HTMLDivElement>(null);
   const addButton=useRef<HTMLButtonElement>(null);
-  const installedTabs=useMemo(()=>getFinishDockTabs(project),[project.values,project.coverFamily,project.coverScreenStyle]);
+  const installedTabs=useMemo(()=>getFinishDockTabs(project),[project.values,project.coverFamily,project.coverScreenStyle,project.coverWallSections]);
   const tabs:FinishDockTab[]=revealed&&!installedTabs.some(tab=>tab.category===revealed)
     ?[...installedTabs,...finishDockCategoryTabs(revealed).slice(0,1)]:installedTabs;
   const active=tabs.find(tab=>tab.id===activeId)??tabs[0];
@@ -232,11 +232,12 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
       .filter(board=>collection==='All collections'||board.collection===collection);
     choices=[...state.matchOptions.map(option=>({id:option.value,label:option.label,
       detail:option.resolved?boardName(option.resolved):'Check the approved stair details',
-      image:getDeckVisualProduct(option.resolved)?.swatch,
+      image:getDeckVisualProduct(option.resolved)?.isVerifiedVisual?getDeckVisualProduct(option.resolved)?.swatch:undefined,
+      color:getDeckVisualProduct(option.resolved)?.approximateColor,
       visual:option.value==='open'?'label' as const:undefined,
     })),...products.map(board=>({id:board.label,label:board.color,
-      detail:board.collection+' · '+(board.family==='pvc'?'PVC':'Composite'),
-      image:board.swatch,sourceUrl:board.sourcePage,
+      detail:board.collection+' · '+(board.family==='pvc'?'PVC':'Composite')+(board.isVerifiedVisual?'':' · approximate 3D'),
+      image:board.isVerifiedVisual?board.swatch:undefined,color:board.approximateColor,sourceUrl:board.sourcePage,
     }))];
     if(!getDeckVisualProduct(state.value)&&!state.matchOptions.some(option=>option.value===state.value))
       choices.unshift({id:state.value,label:state.value||'Existing selection',detail:'Saved material · reference unavailable'});
@@ -285,7 +286,8 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
     controls=<ModeButtons value={railMode} onChange={setMode} label="Railing selection"
       items={[{id:'style',label:'Style'},{id:'color',label:'Color'},{id:'infill',label:'Infill'}]}/>;
     if(railMode==='style'){
-      choices=railVisualProducts.map(item=>({id:item.id,label:item.label,detail:human(item.family),
+      choices=(selectableRailProducts.some(p=>p.id===rail.id)?selectableRailProducts:[rail,...selectableRailProducts]).map(item=>({id:item.id,label:item.label,detail:human(item.family),
+        disabled:!selectableRailProducts.some(p=>p.id===item.id),reason:!selectableRailProducts.some(p=>p.id===item.id)?'Retired · saved design only; choose an active style to replace.':undefined,
         image:railingPhotos[item.id]?.url,sourceUrl:item.sourcePage}));
       selected=rail.id;selectedTitle=rail.label;selectedDetail=human(String(values.railingColor??rail.colors[0]));
       selectChoice=id=>{
@@ -328,8 +330,8 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
       selectChoice=id=>updateProject({coverRoofColor:id as CoverRoofColor},'Roof panel finish updated to '+id);
     }else{
       choices=coverCeilingFinishes.map(color=>({id:color,label:color,
-        detail:color.includes('Wood Grain')?'Illustrative grain finish':undefined,
-        color:color.includes('Wood Grain')?`repeating-linear-gradient(96deg, ${getCoverCeilingFinish(color)} 0 3px, ${color==='Mahogany Wood Grain'?'#4a2b23':'#dcc099'} 4px 6px, ${getCoverCeilingFinish(color)} 7px 10px)`:getCoverCeilingFinish(color)}));
+        detail:getCoverCeilingPhoto(color)?'S&S finish photo · approximate color':undefined,
+        image:getCoverCeilingPhoto(color),color:getCoverCeilingFinish(color)}));
       selected=project.coverCeilingFinish??'White';selectedTitle=selected;selectedDetail='Ceiling / underside';
       selectChoice=id=>updateProject({coverCeilingFinish:id as CoverCeilingFinish},'Ceiling finish updated to '+id);
     }
@@ -418,11 +420,22 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
           <option value="standard">Standard · 12-inch preview drop</option>
           <option value="low-profile">Low profile · 8-inch preview drop</option>
         </select></label>}
+        {fan&&['Fresco','Classico'].includes(project.coverFamily)&&<label className="finish-dock-inline-setting">Attachment <select aria-label="Fan attachment surface"
+          disabled={project.coverFamily==='Fresco'||!enabled} value={project.coverFamily==='Fresco'?'truss':String(values.patioFanAttachment??'truss')}
+          onChange={event=>updateValues({patioFanAttachment:event.target.value},'Fan attachment updated')}>
+          <option value="truss">Truss · verify fan-rated support</option><option value="panel">Between trusses · approved support required</option>
+        </select></label>}
         {fan&&<label className="finish-dock-inline-setting">Light <select aria-label="Fan integrated light"
           disabled={!enabled} value={values.patioFanLight===true||values.patioFanLight==='true'?'yes':'no'}
           onChange={event=>updateValues({patioFanLight:event.target.value==='yes'},'Fan integrated light updated')}>
           <option value="no">Fan only</option><option value="yes">With integrated light</option>
         </select></label>}
+        {enabled&&Number(values[countKey])>0&&<details className="finish-dock-inline-setting"><summary>Individual positions {fan?'· snap to valid fan-beam or truss':''}</summary>
+          <p className="muted">Across is left to right; along is rear to front. Invalid locations remain unplaced and are reported. Fans snap to a valid support station.</p>
+          {Array.from({length:Math.min(fan?4:24,Math.max(0,Math.round(Number(values[countKey])||0)))},(_,i)=>{const prefix=fan?'patioFan':'patioCanLight',customKey=prefix+'Custom'+i;return <div key={i} className="finish-dock-inline-settings">
+            <label><input type="checkbox" checked={values[customKey]===true||values[customKey]==='true'} onChange={e=>updateValues({[customKey]:e.target.checked},'Custom fixture placement updated')}/> Fixture {i+1}: manual</label>
+            {(values[customKey]===true||values[customKey]==='true')&&(['Across','Along'] as const).map(axis=><label key={axis}>{axis} (%)<input type="number" min={0} max={100} step={1} value={Number(values[prefix+axis+i]??50)} onChange={e=>updateValues({[prefix+axis+i]:clamp(Number(e.target.value),0,100)},'Fixture position updated')}/></label>)}
+          </div>;})}</details>}
         {!enabled&&Number(values[countKey])>0&&<button type="button" className="finish-dock-text-button"
           onClick={()=>updateValues({[countKey]:0},'Incompatible overhead add-on removed')}>Remove saved {fan?'fans':'lights'}</button>}
       </div>;
@@ -432,7 +445,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
       const fixtureKey=addonMode==='post'?'lightingPostFixture':addonMode==='post-cap'?'lightingPostCapFixture':
         addonMode==='stair'?'lightingStairFixture':'lightingDeckFixture';
       selected=String(values[fixtureKey]??'none');
-      choices=options.map(item=>({id:item.id,label:item.label,disabled:!item.enabled,reason:item.reason,
+      choices=options.filter(item=>item.enabled||item.id===selected).map(item=>({id:item.id,label:item.label,disabled:!item.enabled,reason:item.reason,
         sourceUrl:getLightingProduct(item.id)?.sourceUrl,image:getLightingProduct(item.id)?.imageUrl,
         visual:getLightingProduct(item.id)?.imageUrl?undefined:'label'}));
       selectedTitle=choices.find(choice=>choice.id===selected)?.label??human(selected);

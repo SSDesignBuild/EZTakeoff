@@ -1,3 +1,4 @@
+import { wallLabel } from '../lib/enclosurePerimeter';
 import {useMemo,useState} from 'react';
 import { SunroomSectionEditor } from './SunroomSectionEditor';
 import type { DeckModel } from '../lib/deckModel';
@@ -6,14 +7,11 @@ import type { CoverWallSide } from '../lib/renaissanceCoverWallLayout';
 import type { EliteSunroomSettings } from '../lib/eliteSunroomStudio';
 import { planRenaissanceCoverWalls } from '../lib/renaissanceCoverWallLayout';
 import { currentEliteSunroomSettings,eliteWallSections,eliteWallDimensionWarnings,
-  eliteSunroomTakeoff } from '../lib/eliteSunroomStudio';
+  eliteSunroomTakeoff,fitEliteTransom,copyEliteSectionStyle } from '../lib/eliteSunroomStudio';
 import { SERVICES } from '../data/services';
 
 const sunroomService=SERVICES.find(service=>service.slug==='sunrooms');
 const FIELD_KEYS=['roomSystem','framingColor','panelColor','windowColor'] as const;
-const LABELS:Record<CoverWallSide,string>={
- front:'Front wall',left:'Left wall',right:'Right wall',rear:'Rear wall',
-};
 export function EliteSunroomStudioOptions({project,model,onChange}:{
  project:ConsultationProject;model:DeckModel;
  onChange:(changes:Partial<ConsultationProject>)=>void;
@@ -22,9 +20,9 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
  const settings=currentEliteSunroomSettings(project);
  const center:[number,number]=[(model.minX+model.maxX)/2,(model.minY+model.maxY)/2];
  const deckHeight=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
- const walls=useMemo(()=>planRenaissanceCoverWalls(model,project,center,deckHeight).measuredRuns,
+ const walls=useMemo(()=>planRenaissanceCoverWalls(model,project,center,deckHeight).eliteRuns,
   [model,project,center[0],center[1],deckHeight]);
- const side=walls.some(w=>w.id===selectedSide)?selectedSide:'front';
+ const side=walls.some(w=>w.id===selectedSide)?selectedSide:(walls[0]?.id??'front');
  const wall=walls.find(w=>w.id===side);
  const configured=wall?eliteWallSections(project,wall):[];
  const mismatch=wall?eliteWallDimensionWarnings(wall,configured):[];
@@ -40,6 +38,17 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
   onChange({eliteSunroom:{...settings,walls:{...settings.walls,
     [side]:String(next.sunroomSections??'[]')}}});
  };
+ const copyRoomStyle=()=>{
+  if(configured.length!==1)return;
+  const source=configured[0],copy={...settings.walls};
+  for(const target of walls){
+   if(target.id===side)continue;
+   const sections=eliteWallSections(project,target);
+   if(sections.length!==1)continue; // preserve legacy multi-section configurations
+   copy[target.id]=JSON.stringify([copyEliteSectionStyle(source,sections[0],target)]);
+  }
+  onChange({eliteSunroom:{...settings,walls:copy}});
+ };
  const resetWall=()=>{
   if(!wall)return;
   const copy={...settings.walls};delete copy[side];
@@ -54,7 +63,7 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
        24-foot-stock material calculator used in Admin Takeoff. Its walls follow
        the actual Renaissance cover posts. One physical wall opening is a
        single section, regardless of how many window bays it contains.
-       Separate Elite corner posts are deliberately omitted.</p>
+       Existing cover posts are reused; unposted corner connections require supplier-approved Elite framing.</p>
      </div>
    </div>
    <div className="form-grid elite-studio-global-grid">
@@ -82,12 +91,12 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
      {walls.map(run=><button type="button" key={run.id}
        className={'ghost-btn small-btn'+(run.id===side?' active':'')}
        aria-pressed={run.id===side} onClick={()=>setSelectedSide(run.id)}>
-       {LABELS[run.id]} · {run.widthFt.toFixed(2)} ft
+       {wallLabel(run.id)} · {run.widthFt.toFixed(2)} ft
      </button>)}
    </div>
    {wall&&<>
      <div className="elite-studio-wall-status">
-       <strong>{LABELS[side]} — {configured.length===1?'one complete physical opening':configured.length+' saved sections (rebuild required)'}</strong>
+       <strong>{wallLabel(side)} — {configured.length===1?'one complete physical opening':configured.length+' saved sections (rebuild required)'}</strong>
        <span>Measured between Renaissance posts: {wall.widthFt.toFixed(2)} ft.
          Entered total: {configured.reduce((n,s)=>n+s.width,0).toFixed(2)} ft.
          {' '}Internal uprights: {configured.reduce((n,s)=>n+s.uprights,0)}.
@@ -105,7 +114,15 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
          A privacy wall is also selected here. It replaces the glass assembly
          for this side; remove the privacy wall to include Elite glazing.
        </p>}
-     <SunroomSectionEditor values={{sunroomSections:JSON.stringify(configured)}}
+     <button type="button" className="secondary-btn" disabled={configured.length!==1}
+       onClick={copyRoomStyle}>Apply this wall style to all sunroom walls</button>
+     <p className="consultation-visual-note">Copy window, kick, transom and framing settings; preserve measured dimensions and entry placement. Transom ends automatically follow this wall's measured roof slope. Older multi-section walls must be rebuilt before copying.</p>
+     <SunroomSectionEditor transformSectionPatch={(section,patch)=>{
+       const next={...section,...patch};
+       if(patch.leftTransomHeight!==undefined)return fitEliteTransom(wall,next,'left',patch.leftTransomHeight);
+       if(patch.rightTransomHeight!==undefined)return fitEliteTransom(wall,next,'right',patch.rightTransomHeight);
+       return next;
+     }} values={{sunroomSections:JSON.stringify(configured)}}
        onValuesChange={editWall} onePhysicalOpening
        transomEndLabels={side==='left'||side==='right'
          ?['Rear end','Front end']:['Left end','Right end']}/>

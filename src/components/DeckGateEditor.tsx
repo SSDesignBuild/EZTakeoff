@@ -1,4 +1,4 @@
-import { parseDeckGates, planDeckGateHardware, type DeckGate } from '../lib/deckGates';
+import { parseDeckGates, planDeckGateHardware, guardGateHardwareReference, effectiveGateWidth, type DeckGate } from '../lib/deckGates';
 import { buildDeckModel } from '../lib/deckModel';
 
 type Values=Record<string,string|number|boolean>;
@@ -7,7 +7,7 @@ export function DeckGateEditor({values,onValuesChange}:{values:Values;onValuesCh
   const gates=parseDeckGates(values.deckGateEntries);
   const model=buildDeckModel(values);
   const stair=model.stairPlacements[0];
-  const plan=planDeckGateHardware(values.deckGateEntries);
+  const plan=planDeckGateHardware(values.deckGateEntries,values,model);
   const persist=(items:DeckGate[])=>onValuesChange((current)=>({...current,deckGateEntries:JSON.stringify(items)}));
   const add=()=>{
     const preferred=model.exposedSegments[0];
@@ -18,7 +18,7 @@ export function DeckGateEditor({values,onValuesChange}:{values:Values;onValuesCh
       edgeIndex:stair?.edgeIndex??preferred?.index??0,
       offsetFt:stair?.offset??0}]);
   };
-  const update=(id:string,key:keyof DeckGate,value:string|number)=>persist(gates.map((gate)=>gate.id===id?{...gate,[key]:value}:gate));
+  const update=(id:string,key:keyof DeckGate,value:string|number|undefined)=>persist(gates.map((gate)=>gate.id===id?{...gate,[key]:value}:gate));
   return <article className="content-card deck-gate-editor">
     <div className="deck-workflow-section-heading">
       <h4>4 · Deck railing gates and hardware</h4>
@@ -59,8 +59,10 @@ export function DeckGateEditor({values,onValuesChange}:{values:Values;onValuesCh
       </label>}
       <label className="form-field"><span>Gate height (ft)</span>
         <input type="number" step={1/12} min={1} value={gate.heightFt} onChange={(event)=>update(gate.id,'heightFt',Number(event.target.value))}/></label>
+      <label className="form-field"><span>Completed gate weight (lb, if known)</span>
+        <input type="number" min={1} step={1} value={gate.weightLb??''} onChange={event=>update(gate.id,'weightLb',event.target.value===''?undefined:Number(event.target.value))}/></label>
       <div className="gate-editor-hardware">
-        <strong>{Number.isFinite(gate.heightFt)&&gate.heightFt>4?'3':'2'} self-closing hinges</strong>
+        <strong>2 self-closing hinges · {guardGateHardwareReference({...gate,widthFt:effectiveGateWidth(gate,model)},values).selected?'TruClose 50590':'Approved model required'}</strong>
         <small>1 slide bolt{gate.heightFt>4?' + 1 cane bolt':''}</small>
       </div>
       <button type="button" className="ghost-btn small-btn" onClick={()=>persist(gates.filter((_,i)=>i!==index))}>Remove</button>

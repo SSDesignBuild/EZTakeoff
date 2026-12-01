@@ -1,3 +1,4 @@
+import { paintedMetalness } from './Primitives';
 import {useEffect,useMemo} from 'react';
 import * as THREE from 'three';
 import {
@@ -47,7 +48,7 @@ export function EliteVerticalExtrusion({kind,system,x,bottom,height,color,flip=f
  if(!geometry)return null;
  return <mesh name={name} geometry={geometry} position={[x,bottom,0]}
    castShadow receiveShadow>
-   <meshStandardMaterial color={color} metalness={PROFILE_METALNESS}
+   <meshStandardMaterial color={color} metalness={paintedMetalness(color,PROFILE_METALNESS)}
      roughness={.33} side={THREE.DoubleSide}/>
  </mesh>;
 }
@@ -84,7 +85,7 @@ export function EliteHorizontalExtrusion({kind,system,start,end,yLeft,yRight,col
  if(!geometry)return null;
  return <mesh name={name} geometry={geometry}
    position={[(start+end)/2,yLeft,0]} castShadow receiveShadow>
-   <meshStandardMaterial color={color} metalness={PROFILE_METALNESS}
+   <meshStandardMaterial color={color} metalness={paintedMetalness(color,PROFILE_METALNESS)}
      roughness={.34} side={THREE.DoubleSide}/>
  </mesh>;
 }

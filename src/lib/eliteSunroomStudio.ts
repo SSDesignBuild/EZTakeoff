@@ -4,7 +4,7 @@ import type { RenaissanceWallMeasure,CoverWallSide } from './renaissanceCoverWal
 import { createSunroomSection,parseSunroomSections } from './sectioning';
 import { SERVICES } from '../data/services';
 import { calculateEstimate } from './estimate';
-import { sunroomDoorRect,sunroomRoofTopFtAt } from './sunroomSectionGeometry';
+import { sunroomDoorRect,sunroomRoofTopFtAt,sunroomDoorWidthFeet } from './sunroomSectionGeometry';
 import { ELITE_PRIME_DOOR_HEIGHT_FT } from './elitePrimeDoorGeometry';
 
 export type EliteSunroomFinish='white'|'wheat'|'clay'|'bronze';
@@ -79,10 +79,42 @@ export function makeDefaultEliteWallSections(run:RenaissanceWallMeasure):Sunroom
    bottomAttach:'wood',topAttach:'metal',leftAttach:'metal',rightAttach:'metal',
  })];
 }
+/** A wall's two transom rises share ONE level head. An edit to either end
+ * is constrained by the actual roof elevations, never an independent slope. */
+export function fitEliteTransom(run:RenaissanceWallMeasure,section:SunroomSectionConfig,
+ end:'left'|'right',riseFt:number):SunroomSectionConfig{
+ const left=Math.max(0,run.topFrom-run.bottomY),right=Math.max(0,run.topTo-run.bottomY);
+ if(![left,right,riseFt].every(Number.isFinite)||Math.min(left,right)<=0)return section;
+ const anchor=end==='left'?left:right;
+ const minimumHead=Math.min(Math.min(left,right),Math.max(section.kickHeight+1,
+  section.doorType==='none'?1:ELITE_PRIME_DOOR_HEIGHT_FT+.05));
+ const head=Math.max(minimumHead,Math.min(left,right,anchor-Math.max(0,riseFt)));
+ return {...section,height:roundFt(Math.max(left,right)),
+  transomType:section.transomType==='none'||section.transomType==='auto'?'picture-window':section.transomType,
+  leftTransomHeight:roundFt(left-head),rightTransomHeight:roundFt(right-head)};
+}
+/** Copy appearance and assembly options, not another wall's dimensions or
+ * door geometry. Use the target roof slope for the copied transom. */
+export function copyEliteSectionStyle(source:SunroomSectionConfig,target:SunroomSectionConfig,
+ run:RenaissanceWallMeasure):SunroomSectionConfig{
+ const next={...target,mainSection:source.mainSection,kickSection:source.kickSection,
+  kickHeight:source.kickHeight,transomType:source.transomType,uprightMode:source.uprightMode,
+  electricChase:source.electricChase,uprights:source.uprights,
+  bottomAttach:source.bottomAttach,topAttach:source.topAttach,leftAttach:source.leftAttach,rightAttach:source.rightAttach};
+ if(source.transomType==='none'&&Math.abs(run.topFrom-run.topTo)<.001)return {...next,leftTransomHeight:0,rightTransomHeight:0};
+ const lowerEnd=run.topFrom<=run.topTo?'left':'right';
+ return fitEliteTransom(run,next,lowerEnd,source.transomType==='none'?0:Math.min(source.leftTransomHeight,source.rightTransomHeight));
+}
 export function eliteWallSections(project:ConsultationProject,run:RenaissanceWallMeasure):SunroomSectionConfig[]{
  const raw=project.eliteSunroom?.walls?.[run.id];
- return typeof raw==='string'&&raw.trim()?parseSunroomSections(raw,0):
-  makeDefaultEliteWallSections(run);
+ const sections=typeof raw==='string'&&raw.trim()?parseSunroomSections(raw,0):makeDefaultEliteWallSections(run);
+ if(sections.length!==1||run.stairCentersFt?.length!==1)return sections;
+ const center=run.stairCentersFt[0],s=sections[0];
+ if(Math.abs(s.width-run.widthFt)>.065)return sections;
+ const door={...s,doorType:s.doorType==='none'?'single' as const:s.doorType};
+ const width=sunroomDoorWidthFeet(door),left=center-width/2;
+ if(left<.12||left+width>s.width-.12)return sections;
+ return [{...door,doorPlacement:'custom',doorOffsetInches:Math.round(left*12000)/1000}];
 }
 export function eliteWallDimensionWarnings(run:RenaissanceWallMeasure,
  sections:readonly SunroomSectionConfig[]):string[]{

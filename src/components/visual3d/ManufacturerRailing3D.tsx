@@ -1,17 +1,17 @@
 import type { DeckModel } from '../../lib/deckModel';
 import { railVisualProducts } from '../../data/visualCatalog';
 import { Beam, Block, Rod, type P2, type P3 } from './Primitives';
-import { parseDeckGates } from '../../lib/deckGates';
+import { parseDeckGates,guardGateHardwareReference,TRUCLOSE_GATE_HINGE } from '../../lib/deckGates';
 import { ManufacturerStairRailing3D } from './ManufacturerStairRailing3D';
 import { planLevelRailingRuns,planDrinkRailPieces,railingEdgePoint,railingSurfaceInsetFt,railPointKey,resolveDrinkRailMaterial } from '../../lib/railingLayout';
 import { planStairRailingRuns,type StairRailClearanceWall } from '../../lib/stairRailVisualGeometry';
-import { resolveConstructionRailStyle,constructionLevelRailBays } from '../../lib/constructionRailing';
+import { resolveConstructionRailStyle,constructionLevelRailBays,structuralScrewAllowancePerRailPost } from '../../lib/constructionRailing';
 import { resolveBoardDimensions } from '../../lib/deckProductDimensions';
 import { DrinkRailBoards3D } from './DrinkRailBoards3D';
 
 type Values=Record<string,string|number|boolean>;
 const colors:Record<string,string>={
-  white:'#e5e6e2','matte-white':'#e5e3dc',black:'#222629','matte-black':'#242628',
+  white:'#ffffff','matte-white':'#ffffff',black:'#222629','matte-black':'#242628',
   'dark-bronze':'#55463a','matte-espresso':'#372c25',kona:'#60462e',khaki:'#b6a68e',
   'pressure-treated':'#987c59',
 };
@@ -43,7 +43,7 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
     const stair=gate.placement==='stairs'?model.stairPlacements.find(s=>s.edgeIndex===edge.index):undefined;
     const width=Math.min(edge.length,Math.max(.5,stair?.width??gate.widthFt));
     const start=Math.min(Math.max(0,edge.length-width),Math.max(0,stair?.offset??gate.offsetFt??0));
-    return [{...gate,edgeIndex:edge.index,start,end:start+width}];
+    return gate.placement==='stairs'||model.railCoverage.some(r=>r.edgeIndex===edge.index&&r.start<=start+.05&&r.end>=start+width-.05)?[{...gate,edgeIndex:edge.index,start,end:start+width}]:[];
   });
   const gateOpenings=gatePlacements.map(g=>({edgeIndex:g.edgeIndex,startFt:g.start,endFt:g.end}));
   // A PCA screen entry does not authorize a gap in a required deck guardrail.
@@ -89,6 +89,7 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
           return <group key={'railing-post-'+i}>
             <Block position={[p[0],deckHeight+(height+.0285)/2,p[1]]}
               size={[postWidth,height+.0285,postWidth]} color={color} metalness={metallic ? .65 : .025}/>
+            {structuralScrewAllowancePerRailPost(values)>0&&[.055,.12].map(y=><mesh key={y} name="rail-post-VersaLOK-allowance-symbol" position={[p[0]+postWidth/2+.006,deckHeight+y,p[1]]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[.028,.028,.012,12]}/><meshStandardMaterial color="#686d70" metalness={.7}/></mesh>)}
             {!hideCap&&!lightCapPostKeys?.has(key)&&<Block position={[p[0],yTop+.06,p[1]]}
               size={[postWidth+.045,.085,postWidth+.045]} color={color} metalness={metallic ? .66 : 0}/>}
             {!wooden&&<Block position={[p[0],deckHeight+.13,p[1]]}
@@ -145,6 +146,9 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
       const top=Math.min(yTop,deckHeight+gate.heightFt);
       const bottom=deckHeight+.22;
       const hingeStart=start;
+      const hingeRef=guardGateHardwareReference({...gate,widthFt:gate.end-gate.start},values);
+      const ux=(end[0]-start[0])/length,uz=(end[1]-start[1])/length;
+      const hingeYaw=-Math.atan2(uz,ux);
       return <group key={'rail-gate-'+gate.id} name="visible-selectable-railing-gate">
         <Beam start={start} end={end} height={bottom+.09}
           thickness={.14} depth={.13} color={color}/>
@@ -160,9 +164,16 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
               start[1]+(end[1]-start[1])*t]}
             size={[.045,top-bottom-.2,.045]} color={color}/>;
         })}
-        {[.24,.70].map((fraction,i)=><Block key={'gate-hinge-'+i}
+        {[.15,.85].map((fraction,i)=>hingeRef.selected?<group key={'gate-hinge-'+i}
+          name="truclose-50590-nominal-housing-proxy" position={[hingeStart[0],bottom+(top-bottom)*fraction,hingeStart[1]]} rotation={[0,hingeYaw,0]}>
+          {/* Reference envelope only: barrel/leaf silhouette, not factory hole geometry. */}
+          {[-1,1].map(sign=><Block key={sign} position={[sign*TRUCLOSE_GATE_HINGE.widthIn/48,0,.08]}
+            size={[TRUCLOSE_GATE_HINGE.widthIn/24,TRUCLOSE_GATE_HINGE.heightIn/12,TRUCLOSE_GATE_HINGE.depthIn/12]} color="#232323" roughness={.72}/>)}
+          <mesh position={[0,0,.115]} castShadow><cylinderGeometry args={[.045,.045,TRUCLOSE_GATE_HINGE.heightIn/12,18]}/><meshStandardMaterial color="#242424" roughness={.7}/></mesh>
+          <mesh position={[0,TRUCLOSE_GATE_HINGE.heightIn/24+.005,.115]}><cylinderGeometry args={[.035,.035,.015,16]}/><meshStandardMaterial color="#343434" roughness={.65}/></mesh>
+        </group>:<Block key={'gate-hinge-'+i} name="unverified-gate-hinge-placement-symbol"
           position={[hingeStart[0],bottom+(top-bottom)*fraction,hingeStart[1]]}
-          size={[.17,.16,.17]} color="#58606a" metalness={.52}/>)}
+          size={[.17,.16,.17]} color="#242424"/>) }
       </group>;
     })}
     {/* The top-landing room wall replaces only a LEVEL guard edge, not

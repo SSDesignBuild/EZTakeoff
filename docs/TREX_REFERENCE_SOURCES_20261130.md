@@ -1,0 +1,5 @@
+# Trex Enhance manufacturer reference audit — 2026-11-30
+
+The ten current colors and image URLs in src/data/trexVisualCatalog.json match the manufacturer product page https://www.trex.com/products/decking/enhance/ (swatch links 14–23 in the retrieved page). Naturals: Foggy Wharf, Rocky Harbor, Toasted Sand, Honey Grove, Cinnamon Cove, Golden Hour. Basics: Saddle, Clam Shell, Tide Pool, Pebble Beach. Trex confirms Golden Hour/Naturals and Pebble Beach/Basics in https://www.trex.com/our-company/press/trex-expands-its-value-driven-enhance--decking-line-with-two-new/ . Legacy labels remain for existing designs; check distributor availability before ordering. S&S stock policy remains 16/20 ft.
+
+Official swatch links are displayed with lazy loading and error fallback. Linked image delivery and actual image bytes could not be verified here; no downloaded Trex images are redistributed. Do not set isVerifiedVisual or claim exact 3D texture/color until the image bytes, texture mapping and applicable usage rights are verified. 3D fallback remains explicitly approximate.

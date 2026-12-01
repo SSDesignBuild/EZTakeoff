@@ -1,3 +1,4 @@
+import { FinishPhotoMaterial } from './EveningSurfaceMaterial';
 import {planStairFasciaStockPieces,type StairFasciaStockPiece} from '../../lib/stairFasciaCuts';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
@@ -33,10 +34,11 @@ function makeStairFinishGeometry(outline:readonly StairSideFasciaPoint[],thickFt
  g.computeVertexNormals();
  return g;
 }
-function Flight({placement,model,center,height,values,texture,fasciaTexture,riserTexture}:{
+function Flight({placement,model,center,height,values,texture,fasciaTexture,riserTexture,fasciaColor}:{
   placement:StairPlacement;model:DeckModel;center:P2;height:number;
   values:ConsultationProject['values'];texture:THREE.Texture|null;
   fasciaTexture:THREE.Texture|null;
+  fasciaColor?:string;
   riserTexture:THREE.Texture|null;
 }){
   // One physical frame authority for stair stringers, finishes and the
@@ -86,7 +88,7 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
     {(physical?.treadBoards??[]).map(board=><mesh key={'individual-deck-tread-board-'+board.step+'-'+board.board}
       position={[0,(board.topFt+board.bottomFt)/2,(board.startFt+board.endFt)/2]} castShadow receiveShadow>
       <boxGeometry args={[width,board.topFt-board.bottomFt,board.endFt-board.startFt]}/>
-      {texture?<meshBasicMaterial color="#ffffff" map={texture} toneMapped={false}/>:<meshStandardMaterial color="#b6b8b9" roughness={.82}/>}
+      {texture?<FinishPhotoMaterial map={texture}/>:<meshStandardMaterial color="#b6b8b9" roughness={.82}/>}
     </mesh>)}
     {(physical?.risers??[]).map(riser=><Block key={'individual-riser-'+riser.step+'-'+riser.board}
       position={[0,(riser.bottomFt+riser.topFt)/2,riser.stationFt+riser.thicknessFt/2]}
@@ -94,14 +96,15 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
       color={riserTexture?'#ffffff':'#ac9885'} texture={riserTexture}/>)}
     {[-1,1].map(sign=><group key={'stair-side-'+sign}>
       {fascia&&fasciaCuts.map(cut=><StairFasciaCut key={cut.kind+'-'+cut.index} cut={cut}
-        x={sign*(width/2+fasciaThicknessFt/2)} thickness={fasciaThicknessFt} texture={fasciaTexture}/>)}
+        x={sign*(width/2+fasciaThicknessFt/2)} thickness={fasciaThicknessFt} texture={fasciaTexture} color={fasciaColor}/>)}
     </group>)}
   </group>;
 }
-export function DeckStairAssembly3D({model,center,height,values,texture,fasciaTexture,riserTexture}:{
+export function DeckStairAssembly3D({model,center,height,values,texture,fasciaTexture,riserTexture,fasciaColor}:{
   model:DeckModel;center:P2;height:number;
   values:ConsultationProject['values'];texture:THREE.Texture|null;
   fasciaTexture:THREE.Texture|null;
+  fasciaColor?:string;
   riserTexture:THREE.Texture|null;
 }){
   if(!model.stairCount||!model.stairPlacements.length)return null;
@@ -109,15 +112,15 @@ export function DeckStairAssembly3D({model,center,height,values,texture,fasciaTe
     {model.stairPlacements.filter(item=>item.start&&item.end&&item.edgeIndex!==null).map((placement,i)=>
       <Flight key={placement.edgeIndex+'-'+i} placement={placement} model={model}
         center={center} height={height} values={values} texture={texture}
-        fasciaTexture={fasciaTexture} riserTexture={riserTexture}
+        fasciaTexture={fasciaTexture} riserTexture={riserTexture} fasciaColor={fasciaColor}
 />)}
   </group>;
 }
 
-function StairFasciaCut({cut,x,thickness,texture}:{cut:StairFasciaStockPiece;x:number;thickness:number;texture:THREE.Texture|null}){
+function StairFasciaCut({cut,x,thickness,texture,color}:{cut:StairFasciaStockPiece;x:number;thickness:number;texture:THREE.Texture|null;color?:string}){
   const geometry=useMemo(()=>makeStairFinishGeometry(cut.outline,thickness),[cut,thickness]);
   useEffect(()=>()=>geometry?.dispose(),[geometry]);
   if(!geometry)return null;
   return <mesh name={cut.kind==='main'?'actual-selected-stair-side-fascia-cut':'lower-ripped-fascia-strip-conceals-structural-stringer'} geometry={geometry} position={[x,0,0]} castShadow receiveShadow>
-    {texture?<meshBasicMaterial color="#ffffff" map={texture} toneMapped={false} side={THREE.DoubleSide}/>:<meshStandardMaterial color="#92795e" side={THREE.DoubleSide} roughness={.78}/>}</mesh>;
+    {texture?<FinishPhotoMaterial map={texture} side={THREE.DoubleSide}/>:<meshStandardMaterial color={color??"#92795e"} side={THREE.DoubleSide} roughness={.78}/>}</mesh>;
 }

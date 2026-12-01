@@ -79,8 +79,9 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
   return <section aria-labelledby={`${id}-heading`} className="construction-cad-panel" aria-busy={busy}>
     <div className="visual-header cad-review-header">
       <div><h3 id={`${id}-heading`}>{mode === 'crew' ? 'Crew planbook' : 'Detailed drawings & registers'}</h3>
-        <p>{mode === 'crew' ? 'Review one sheet at a time. Choose a view below or download the whole crew book.' : 'Expanded member, connection and material records for detailed review.'}</p></div>
+        <p>{mode === 'crew' ? 'Review one sheet at a time. Choose a view below or download the whole crew book.' : 'Full installer pack: patio cover, screen/sunroom elevations, skirting, post notch, member and connection details.'}</p></div>
       <div className="preview-toolbar">
+        {mode==='crew'&&<button type="button" className="ghost-btn small-btn" onClick={()=>{setMode('detail');setSelected(null);setStatus('');}}>Full installer drawings</button>}
         <button type="button" className="secondary-btn small-btn" disabled={exportBlocked} onClick={() => void download('pdf')} data-testid="construction-cad-pdf">Download PDF</button>
         <button type="button" className="ghost-btn small-btn" disabled={exportBlocked} onClick={() => void download('dxf')} data-testid="construction-cad-dxf">Download DXF</button>
       </div>

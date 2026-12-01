@@ -294,7 +294,7 @@ assert.ok(!visualGeometry.includes("'full-trusses','translucent'].includes(cover
   'Fresco does not use the Renaissance architectural wrap gutters');
 assert.ok(render.includes('isSolid&&<group name="renaissance-left-front-right-wrapped-architectural-gutter"'),
   'Only supported solid-roof systems receive gutters');
-assert.ok(render.includes('uprights={beforeUprights}')&&render.includes('uprights={afterUprights}'),
+assert.ok(render.includes('layout.pieces.map')&&read('src/lib/screenWallScope.ts').includes('count-before'),
   'Standard screen uprights must be apportioned around the PCA door opening');
 assert.ok(render.includes('profile.mullions.slice(1,-1)'),
   'Even open-view end columns must not have duplicate screen posts');

@@ -1,5 +1,7 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 [build]
-  command = "npm run assets:sync && npm test && npm run build"
+  command = "npm run assets:sync && npm test && npm run build && npm run browser:ci"
   publish = "dist"
 
 [[redirects]]

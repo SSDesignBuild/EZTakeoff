@@ -2,7 +2,7 @@ import { resolveBoardDimensions } from './deckProductDimensions';
 import type { DeckModel } from './deckModel';
 import type { ConsultationProject } from './consultationProject';
 import { getRailVisualProduct,type RailVisualProduct } from '../data/visualCatalog';
-import { lightingScreenIntegrated } from './lightingAddons';
+import { visibleEnclosureRailModel } from './renaissanceCoverWallLayout';
 import { stairEnclosureClearanceWalls } from './stairEnclosureClearance';
 import { planLevelRailingRuns,planDrinkRailPieces,railingSurfaceInsetFt,resolveDrinkRailMaterial,railPointKey } from './railingLayout';
 import type { LevelRailRun } from './railingLayout';
@@ -12,7 +12,7 @@ import { parseDeckGates } from './deckGates';
 /** The selected enclosure owns the same level guard runs in drawing and 3D.
  * Stair selections remain untouched. Suppression does not mutate saved inputs. */
 export function constructionDeckRailModel(model:DeckModel,project?:ConsultationProject,lowerTier=false):DeckModel{
-  return project&&!lowerTier&&lightingScreenIntegrated(project)?{...model,railCoverage:[],manualRailingEdges:[]}:model;
+  return project&&!lowerTier?visibleEnclosureRailModel(model,project,Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)))):model;
 }
 export function resolveConstructionRailStyle(values:Record<string,string|number|boolean>):RailVisualProduct{
   const type=String(values.railingType??'aluminum');
@@ -56,14 +56,14 @@ export function planConstructionRailing(model:DeckModel,values:Record<string,str
   const metallic=style.family==='metal',wooden=style.family==='wood',drink=style.geometry.includes('drink');
   const drinkDimensions=resolveBoardDimensions(resolveDrinkRailMaterial(values)),drinkWidthFt=drinkDimensions.faceIn/12,drinkThicknessFt=drinkDimensions.thicknessIn/12;
   const infill=style.infills.includes(String(values.railingInfill) as typeof style.infills[number])?String(values.railingInfill):style.infills[0];
+  const visible=constructionDeckRailModel(model,options.project,options.lowerTier);
   const gates=parseDeckGates(values.deckGateEntries).flatMap(gate=>{
     const edge=model.edgeSegments.find(e=>e.index===gate.edgeIndex);if(!edge)return [];
     const stair=gate.placement==='stairs'?model.stairPlacements.find(p=>p.edgeIndex===edge.index):undefined;
     const width=Math.min(edge.length,Math.max(.5,stair?.width??gate.widthFt));
     const start=Math.min(Math.max(0,edge.length-width),Math.max(0,stair?.offset??gate.offsetFt??0));
-    return [{...gate,edgeIndex:edge.index,start,end:start+width}];
+    return gate.placement==='stairs'||visible.railCoverage.some(r=>r.edgeIndex===edge.index&&r.start<=start+.05&&r.end>=start+width-.05)?[{...gate,edgeIndex:edge.index,start,end:start+width}]:[];
   });
-  const visible=constructionDeckRailModel(model,options.project,options.lowerTier);
   const insetFt=railingSurfaceInsetFt(postWidthFt,drink?drinkWidthFt:topWidthFt);
   const levels=planLevelRailingRuns(visible,[0,0],heightFt,postWidthFt,drink?drinkWidthFt:topWidthFt,metallic?7.1:6,
     visible.railCoverage,gates.map(g=>({edgeIndex:g.edgeIndex,startFt:g.start,endFt:g.end})));
@@ -77,8 +77,8 @@ export function planConstructionRailing(model:DeckModel,values:Record<string,str
 export function constructionRailPostCount(plan:ReturnType<typeof planConstructionRailing>):number{
   return new Set([...plan.levelBays.flatMap(bay=>bay.posts),...plan.stairs.flatMap(run=>run.posts)].map(railPointKey)).size;
 }
-/** Existing two-bolt purchasing allowance for selected wood/composite post
- * mounts; approved mounting detail determines actual bolts and drilling. */
-export function carriageBoltSetsPerRailPost(values:Record<string,string|number|boolean>):number{
+/** Two-screw purchasing allowance for selected wood/composite post
+ * mounts; approved mounting detail determines actual fasteners and drilling. */
+export function structuralScrewAllowancePerRailPost(values:Record<string,string|number|boolean>):number{
   return ['wood','vinyl-composite'].includes(String(values.railingType))?2:0;
 }

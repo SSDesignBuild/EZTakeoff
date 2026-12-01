@@ -8,6 +8,7 @@ interface Props {
   /** Admin retains multi-opening editing; Sales one section is one complete wall bay. */
   onePhysicalOpening?: boolean;
   transomEndLabels?: readonly [string,string];
+  transformSectionPatch?: (section:SunroomSectionConfig,patch:Partial<SunroomSectionConfig>)=>SunroomSectionConfig;
 }
 
 const attachOptions: { label: string; value: SunroomSectionConfig['bottomAttach'] }[] = [
@@ -17,12 +18,12 @@ const attachOptions: { label: string; value: SunroomSectionConfig['bottomAttach'
 ];
 
 export function SunroomSectionEditor({ values, onValuesChange,onePhysicalOpening=false,
- transomEndLabels=['Left end','Right end'] }: Props) {
+ transomEndLabels=['Left end','Right end'],transformSectionPatch }: Props) {
   const sections = parseSunroomSections(values.sunroomSections, 3);
   const updateSections = (next: SunroomSectionConfig[]) => {
     onValuesChange((current) => ({ ...current, sunroomSections: JSON.stringify(next.map((section, index) => ({ ...section, label: `Section ${index + 1}` }))) }));
   };
-  const updateSection = (id: string, patch: Partial<SunroomSectionConfig>) => updateSections(sections.map((section) => section.id === id ? { ...section, ...patch } : section));
+  const updateSection = (id: string, patch: Partial<SunroomSectionConfig>) => updateSections(sections.map((section) => section.id === id ? (transformSectionPatch?transformSectionPatch(section,patch):{ ...section, ...patch }) : section));
   const addSection = () => {
     const template = sections[0] ?? createSunroomSection(0);
     const { id: _id, label: _label, ...copyable } = template;

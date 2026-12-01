@@ -1,3 +1,4 @@
+import { oneSidedPostFootprints } from './postBearing';
 import type { DeckPoint, DeckEdgeSegment } from './types';
 import type { DeckModel } from './deckModel';
 import { clipDeckFace, subtractDeckFace, mergeDeckFaces, triangulateDeckFace, deckFaceArea, type DeckFacePoint } from './deckSurfaceClipping';
@@ -85,15 +86,7 @@ export function planJoistCuts(points:DeckPoint[],edges:DeckEdgeSegment[],directi
 }
 export const framingDepthFt=(size:string)=>({ '2x4':3.5,'2x6':5.5,'2x8':7.25,'2x10':9.25,'2x12':11.25,PSL:11.875 }[size]??9.25)/12;
 
-/** Representative legacy saddle silhouette, with real beam clearance.
- * Subtract the pack from the square post even at angled beams, so rotated
- * decorative cheek boxes cannot extend beyond the dressed post footprint. */
-export function planPostSaddleCheeks(model:DeckModel,post:DeckModel['postLocations'][number],postWidthFt:number):DeckPoint[][]{
-  const angled=post.beamIndex===null?model.angledBeamLines.find(line=>line.postPoints.some(p=>Math.hypot(p.x-post.x,p.y-post.y)<.001)):undefined;
-  const dx=angled?angled.end.x-angled.start.x:model.joistDirection==='vertical'?1:0;
-  const dy=angled?angled.end.y-angled.start.y:model.joistDirection==='vertical'?0:1,l=Math.hypot(dx,dy);
-  const from={x:post.x-dx/l*postWidthFt*2,y:post.y-dy/l*postWidthFt*2},to={x:post.x+dx/l*postWidthFt*2,y:post.y+dy/l*postWidthFt*2};
-  const half=postWidthFt/2,base:P[]=[[post.x-half,post.y-half],[post.x+half,post.y-half],[post.x+half,post.y+half],[post.x-half,post.y+half]];
-  return mergeDeckFaces(subtractDeckFace(base,memberFootprint(from,to,3/12).map(p=>[p.x,p.y] as P)))
-    .filter(poly=>deckFaceArea(poly)>eps).map(poly=>poly.map(p=>({x:p[0],y:p[1]})));
+/** Compatibility name for the single retained full-depth shoulder. */
+export function planPostSaddleCheeks(_model:DeckModel,post:DeckModel['postLocations'][number],postWidthFt:number):DeckPoint[][]{
+  return [oneSidedPostFootprints(post,postWidthFt).shoulder];
 }

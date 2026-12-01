@@ -63,7 +63,7 @@ assert.ok(photos.includes('images.squarespace-cdn.com'));
 assert.ok(photos.includes('sunsolutions1.com'));
 assert.ok(!photos.includes('images.unsplash.com'));
 const deck=read('src/components/visual3d/ManufacturerDeck3D.tsx');
-for(const part of ['DeckStructure3D','DeckStairAssembly3D','DeckSkirting3D','meshBasicMaterial','material-2'])
+for(const part of ['DeckStructure3D','DeckStairAssembly3D','DeckSkirting3D','FinishPhotoMaterial','material-2'])
   assert.ok(deck.includes(part),'3D deck should include '+part);
 const framing=read('src/components/visual3d/DeckStructure3D.tsx');
 assert.ok(framing.includes('model.beamLines')&&framing.includes('model.joistPositions'));

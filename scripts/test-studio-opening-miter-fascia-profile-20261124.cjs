@@ -131,12 +131,26 @@ const face=planStairFasciaCoverage({
 assert.equal(face.boardThicknessIn,.75);assert.equal(face.boardFaceIn,12);
 assert.equal(face.stockLengthFt,12);
 assert.equal(face.main.length,4);
-assert.ok(face.lowerRip.length===4,'Actual diagonal stringer requires lower rip');
-const structuralStart=5-1/12-(11.25/12)*Math.hypot(1,.625/(11/12));
-const expectedRip=Math.max(face.main.at(-1).riseFt-Math.max(0,structuralStart-.03),
- face.main.at(-2).riseFt-Math.max(0,structuralStart-.625*7-.03))*12;
-assert.ok(Math.abs(face.ripMaxWidthIn-expectedRip)<1e-7&&face.ripMaxWidthIn<face.boardFaceIn,
- 'Lower rip covers the actual dressed stringer underside and fits selected fascia stock');
+assert.ok(face.lowerRip.length>=4,'Actual diagonal stringer requires lower rip');
+const slope=.625/(11/12),fasciaRun=7*11/12;
+const structuralStart=5-1/12-(11.25/12)*Math.hypot(1,slope);
+const expectedAt=x=>Math.max(0,structuralStart-.03-slope*x);
+const intersections=(outline,x)=>outline.flatMap((p,i)=>{
+ const q=outline[(i+1)%outline.length];
+ if(Math.abs(q.runFt-p.runFt)<1e-10)return [];
+ if(x<Math.min(p.runFt,q.runFt)-1e-9||x>Math.max(p.runFt,q.runFt)+1e-9)return [];
+ return [p.riseFt+(q.riseFt-p.riseFt)*(x-p.runFt)/(q.runFt-p.runFt)];
+});
+let sampledRip=0;
+for(let i=0;i<1000;i++){
+ const x=(i+.5)*fasciaRun/1000;
+ const mainBottom=Math.min(...intersections(face.main,x));
+ sampledRip=Math.max(sampledRip,(mainBottom-expectedAt(x))*12);
+ const lower=Math.min(mainBottom,...intersections(face.lowerRip,x));
+ assert.ok(lower<=expectedAt(x)+1e-8,`Fascia gap at run ${x}`);
+}
+assert.ok(face.ripMaxWidthIn>=sampledRip-1e-7&&face.ripMaxWidthIn-sampledRip<.05&&face.ripMaxWidthIn<face.boardFaceIn,
+ 'Lower rip covers true grade-clipped diagonal, including interior crossing, and fits fascia stock');
 const stair3d=read('src/components/visual3d/DeckStairAssembly3D.tsx');
 assert.ok(stair3d.includes('planStairFasciaStockPieces')&&stair3d.includes('fasciaCuts.map'));
 assert.ok(stair3d.includes('fasciaDimensions.thicknessIn/12'));

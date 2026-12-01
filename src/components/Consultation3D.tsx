@@ -1,3 +1,4 @@
+import {HouseContext3D} from './visual3d/HouseContext3D';
 import { Suspense, useMemo, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -7,6 +8,7 @@ import type { ConsultationProject } from '../lib/consultationProject';
 import { getDeckVisualProduct, getCoverVisualProduct, getRailVisualProduct } from '../data/visualCatalog';
 import { ManufacturerDeck3D } from './visual3d/ManufacturerDeck3D';
 import { SiteConcrete3D } from './visual3d/SiteConcrete3D';
+import { EveningSurfaceContext } from './visual3d/EveningSurfaceMaterial';
 import { LightingAddons3D } from './visual3d/LightingAddons3D';
 import { StudioCameraFit } from './visual3d/StudioCameraFit';
 import { planSiteConcrete, siteConcreteSceneBounds } from '../lib/siteConcrete';
@@ -27,6 +29,7 @@ function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest}:{proje
     project.coverHeightFt,project.coverMount,project.coverSideOverhangFt,project.coverFrontOverhangFt,
     project.coverTrussMount,project.coverAccentEnd,
     concrete.areas.map(area=>[area.points,area.thicknessIn,area.elevationFt]),
+    photoMode,Object.entries(project.values).filter(([key])=>key.startsWith('house')),
   ]);
   return <>
     <ambientLight intensity={lightingPreview?.18:.9}/>
@@ -36,14 +39,17 @@ function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest}:{proje
       shadow-camera-near={.5} shadow-camera-far={span*5}
       shadow-camera-left={-span*1.5} shadow-camera-right={span*1.5}
       shadow-camera-top={span*1.5} shadow-camera-bottom={-span*1.5}/>
+    <EveningSurfaceContext.Provider value={lightingPreview}>
     <group ref={content} name="studio-design-content">
     <ManufacturerDeck3D model={model} project={project} center={center} deckHeight={height}/>
     {lower&&<ManufacturerDeck3D model={lower} project={project} center={center}
       deckHeight={Math.max(.35,Math.min(26,Number(project.values.lowerDeckHeight??3)))}
       covered={false} lowerTier/>}
     <SiteConcrete3D areas={concrete.areas} center={center}/>
+    {!photoMode&&<HouseContext3D model={model} values={project.values} center={center}/>}
     <LightingAddons3D project={project} center={center} lightingPreview={lightingPreview}/>
     </group>
+    </EveningSurfaceContext.Provider>
     <mesh rotation={[-Math.PI/2,0,0]} position={[0,-.11,0]} receiveShadow>
       <planeGeometry args={[Math.max(70,span*3),Math.max(70,span*3)]}/>
       {photoMode
@@ -85,7 +91,7 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
         '%) scale('+project.calibration.scale+') rotate('+project.calibration.rotationDeg+'deg)',
     }:undefined}>
       <Suspense fallback={<div className="consultation-canvas-placeholder">Loading manufacturer materials and 3D geometry…</div>}>
-        <Canvas dpr={[1,1.7]} shadows
+        <Canvas frameloop="demand" dpr={[1,1.5]} shadows
           onCreated={({gl})=>gl.setClearColor('#000000',0)}
           camera={camera}
           gl={{antialias:true,alpha:true,preserveDrawingBuffer:true,

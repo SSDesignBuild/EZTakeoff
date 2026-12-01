@@ -1,3 +1,4 @@
+import type { WallSectionChoice } from './enclosurePerimeter';
 import { SERVICES } from '../data/services';
 import { deckVisualProducts, coverVisualProducts, type CoverColor, type CoverFamily, type CoverRoofColor, type CoverCeilingFinish } from '../data/visualCatalog';
 import type { PcaDoorModel,PcaPetDoor,ScreenDoorWall } from './pcaScreenDoorGeometry';
@@ -36,10 +37,15 @@ export interface ConsultationProject {
   eliteSunroom?:EliteSunroomSettings;
   coverAccentEnd?: 'straight'|'curved'; // Truss/tail end finish on Fresco, Classico, Aria and Contempo.
   coverTrussMount?: 'flush'|'raised'; // Fresco/Aria manufacturer connection, not cover-to-house mount.
+  coverWallSections?: Partial<Record<ScreenDoorWall,WallSectionChoice>>;
   coverScreenUprights?: Partial<Record<ScreenDoorWall,number>>; // Interior upright count per wall, excluding corner posts and doors.
   coverScreenRailTreatment?: 'integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
   /** 2026 Renaissance privacy wall tube clear gap; 0 disables the chosen side. */
   coverPrivacyWallGaps?: Partial<Record<ScreenDoorWall,0|2|4|6>>;
+  /** Concept privacy panel extent relative to its measured opening. */
+  coverPrivacyWallExtents?: Partial<Record<ScreenDoorWall,{startPct?:number;endPct?:number;bottomFt?:number;topFt?:number}>>;
+  /** Indices of selected actual front cover columns; absent defaults to both ends. */
+  coverDownspoutPosts?:number[];
   coverDoorEnabled?:boolean;
   coverDoorSide?:ScreenDoorWall;
   coverDoorPositionPercent?:number;
@@ -49,6 +55,8 @@ export interface ConsultationProject {
   coverDoorSwing?:'in'|'out';
   coverDoorPet?:PcaPetDoor;
   coverDoorKickPlateIn?:number;
+  /** Project-specific span values, entered from an approved schedule; never a bundled span table. */
+  coverSpanLimits?:{family:CoverFamily;variant:NonNullable<ConsultationProject['coverFraming']>;projectionFt:number;configurationKey:string;maxBeamBayFt:number;maxProjectionFt:number;reference:string};
   coverPostCount?: number;
   coverWidthFt?: number;
   coverProjectionFt?: number;

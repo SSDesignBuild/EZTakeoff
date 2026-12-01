@@ -13,7 +13,7 @@ function load(file){
   jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,
  }}).outputText;
  new Function('require','module','exports',js)(name=>name==='react'?
-  {...React,useMemo:fn=>fn(),useEffect:()=>{}}:name.startsWith('.')?
+  {...React,useMemo:fn=>fn(),useEffect:()=>{},useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],useContext:ctx=>ctx._currentValue}:name.startsWith('.')?
    load(path.resolve(path.dirname(full),name)):require(name),module,module.exports);
  return module.exports;
 }

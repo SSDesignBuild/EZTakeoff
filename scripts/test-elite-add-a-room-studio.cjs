@@ -146,7 +146,7 @@ assert.ok(ui.includes('<SunroomSectionEditor')&&ui.includes('onValuesChange={edi
 for(const marker of ['double-horizontal-sliders','vertical-sliders','casement',
  '<option value="picture-window">','doorWidthIn','doorHinge'])assert.ok(adminEditor.includes(marker));
 const cover=source('src/components/visual3d/RenaissanceCover3D.tsx');
-assert.ok(cover.includes("project.coverScreenStyle==='elite-add-a-room'&&isSolid"));
+assert.ok(cover.includes("wallAnchors.eliteRuns.map")&&cover.includes("{isSolid&&"));
 assert.ok(cover.includes('planRenaissanceCoverWalls'));
 assert.ok(cover.includes('EliteAddARoomWall3D'));
 assert.ok(source('src/lib/estimatingBridge.ts').includes("eliteSunroomTakeoff(project,eliteWalls)"));

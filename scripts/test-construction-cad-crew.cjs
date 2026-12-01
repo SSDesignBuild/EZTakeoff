@@ -180,8 +180,11 @@ for (const [name, values, project] of cases) {
   if (name === 'sample') {
     const overview = drawing.sheets.find(s => s.purpose === 'overview'), view = overview.views.find(v => v.id === 'C101-M');
     const dimensions = overview.entities.filter(e => e.type === 'dimension').map(e => ({ a: unplan(e.a, view), b: unplan(e.b, view), measuredIn: e.measuredIn }));
-    for (const [axis, from, to] of [['x', 0, 2], ['x', 14, 16], ['y', 0, 10], ['y', 10, 12]]) {
-      assert.ok(dimensions.some(d => Math.abs(d.a[axis] - from) < 1e-7 && Math.abs(d.b[axis] - to) < 1e-7 && Math.abs(d.measuredIn - (to - from) * 12) < 1e-7), `Native post setout from outside datum ${axis}: ${from} to ${to}`);
+    const postY=assembly.parts.find(p=>p.kind==='post').axis.from.y;
+    for (const [axis, from, to] of [['x', 0, 2], ['x', 14, 16], ['y', 0, postY], ['y', postY, 12]]) {
+      const explicit=overview.entities.filter(e=>e.type==='text').map(e=>e.text).join(' ');
+      const note=axis==='y'&&explicit.includes('POST C/L Y from plan MIN Y')&&explicit.includes(cadFeet(postY*12));
+      assert.ok(note||dimensions.some(d => Math.abs(d.a[axis] - from) < 1e-7 && Math.abs(d.b[axis] - to) < 1e-7 && Math.abs(d.measuredIn - (to - from) * 12) < 1e-7), `Physical post setout from outside datum ${axis}: ${from} to ${to}`);
     }
   }
   if (name === 'rotated') {

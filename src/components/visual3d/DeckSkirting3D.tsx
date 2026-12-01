@@ -1,3 +1,5 @@
+import { FinishPhotoMaterial } from './EveningSurfaceMaterial';
+import { SKIRT_GATE_HARDWARE } from '../../lib/skirtingGateHardware';
 import { useEffect,useMemo } from 'react';
 import * as THREE from 'three';
 import type { DeckModel } from '../../lib/deckModel';
@@ -34,7 +36,7 @@ function SkirtPart({part,center,texture}:{part:ConstructionPart;center:P2;textur
  const color=frame?'#927654':part.material.includes('PVC')?'#d8dad6':synthetic?'#bcb5aa':'#b19a79';
  return <mesh name={part.id} geometry={geometry} castShadow receiveShadow
    userData={{constructionPartId:part.id,stockReference:part.stockReference}}>
-   {synthetic&&texture?<meshBasicMaterial color="#ffffff" map={texture} toneMapped={false} side={THREE.DoubleSide}/>:
+   {synthetic&&texture?<FinishPhotoMaterial map={texture} side={THREE.DoubleSide}/>:
     <meshStandardMaterial color={color} roughness={.82} side={THREE.DoubleSide}/>}
  </mesh>;
 }
@@ -50,15 +52,26 @@ function GateHardware({connection,parts,center}:{connection:ConstructionConnecti
  const yaw=-Math.atan2(uy,ux);
  const at=(s:number,z:number):[number,number,number]=>[
   connection.point.x+ux*s+nx*.095-center[0],z,connection.point.y+uy*s+ny*.095-center[1]];
- return <group name="placed-hinged-skirting-access-gate-hardware">
+ const steel='#242527',inch=1/12;
+ const hingeLength=SKIRT_GATE_HARDWARE.hinge.lengthIn*inch,slideLength=SKIRT_GATE_HARDWARE.slide.lengthIn*inch,caneLength=SKIRT_GATE_HARDWARE.cane.lengthIn*inch;
+ return <group name="placed-hinged-skirting-access-gate-hardware-concept">
    {Array.from({length:count},(_,i)=><group key={i} position={at(0,bottom+(upper-bottom)*(i+1)/(count+1))} rotation={[0,yaw,0]}>
-     <Block position={[0,0,0]} size={[.14,.13,.10]} color="#565b5f" metalness={.4}/>
+     {/* Nominal 3.5-in T-strap silhouette; other dimensions and holes illustrative. */}
+     <Block position={[-.065,0,0]} size={[.12,.23,.012]} color={steel} metalness={.35}/>
+     <Block position={[hingeLength/2,0,0]} size={[hingeLength,.075,.012]} color={steel} metalness={.35}/>
+     <Block position={[.045,0,0]} size={[.09,.18,.013]} color={steel} metalness={.35}/>
+     <mesh position={[0,0,.035]}><cylinderGeometry args={[.034,.034,.265,16]}/><meshStandardMaterial color={steel} metalness={.35} roughness={.45}/></mesh>
    </group>)}
-   <group position={at(length,(bottom+upper)/2)} rotation={[0,yaw,0]}>
-    <Block position={[0,0,0]} size={[.11,.13,.10]} color="#555c60" metalness={.42}/>
+   <group name="slide-bolt-and-keeper-concept" position={at(length,(bottom+upper)/2)} rotation={[0,yaw,0]}>
+    <Block position={[-.19,0,0]} size={[slideLength,.12,.025]} color={steel} metalness={.42}/>
+    <Block position={[.07,0,0]} size={[.11,.13,.025]} color={steel} metalness={.42}/>
+    <mesh position={[-.075,0,.045]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[.020,.020,slideLength,12]}/><meshStandardMaterial color={steel} metalness={.4} roughness={.4}/></mesh>
+    <Block position={[-.23,.055,.055]} size={[.035,.12,.04]} color={steel} metalness={.4}/>
    </group>
-   {connection.hardware.some(h=>h.name.includes('cane bolt'))&&<group position={at(length-.14,bottom+.25)} rotation={[0,yaw,0]}>
-    <Block position={[0,0,0]} size={[.045,.5,.055]} color="#555c60" metalness={.42}/>
+   {connection.hardware.some(h=>h.name.includes('cane bolt'))&&<group name="cane-drop-bolt-with-guides-concept" position={at(length-.14,bottom+caneLength/2)} rotation={[0,yaw,0]}>
+    <mesh position={[0,0,.045]}><cylinderGeometry args={[.022,.022,caneLength,12]}/><meshStandardMaterial color={steel} metalness={.4} roughness={.4}/></mesh>
+    <Block position={[.07,caneLength/2,.045]} size={[.18,.045,.045]} color={steel} metalness={.42}/>
+    {[-caneLength*.3,caneLength*.24].map(z=><Block key={z} position={[0,z,0]} size={[.12,.065,.07]} color={steel} metalness={.42}/>)}
    </group>}
  </group>;
 }

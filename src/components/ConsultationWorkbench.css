@@ -127,3 +127,22 @@
   .studio-workspace .consultation-footer .ghost-btn,.studio-workspace .consultation-footer .secondary-btn { padding:9px 12px;font-size:12px; }
 }
 @media(prefers-reduced-motion:reduce) { .studio-workspace * { scroll-behavior:auto!important;transition:none!important; } }
+
+/* R5: Studio footprint editor must not inherit the desktop two-column
+   enhanced-grid specificity on narrow phones. Keep the complete square SVG
+   in flow; its native viewBox preserves the existing drafting coordinates. */
+.studio-workspace .deck-designer-card,.studio-workspace .deck-designer-grid.cad-designer-grid,
+.studio-workspace .deck-designer-controls { min-width:0;max-width:100%; }
+.studio-workspace .deck-canvas-wrap.full-grid-canvas-wrap { min-width:0;max-width:100%;min-height:0;height:auto; }
+.studio-workspace .designer-scroll-shell.fixed-canvas-shell.no-scroll-shell { width:100%;height:auto;min-width:0;max-width:100%; }
+.studio-workspace .fixed-canvas-shell.no-scroll-shell .deck-canvas { display:block;width:100%;max-width:100%;height:auto;min-width:0!important;min-height:0!important;aspect-ratio:1/1; }
+@media(max-width:1100px){
+ .studio-workspace .deck-designer-grid.enhanced-deck-grid.cad-designer-grid { grid-template-columns:minmax(0,1fr);align-items:start; }
+ .studio-workspace .deck-canvas-wrap.full-grid-canvas-wrap { display:block;padding:.4rem; }
+ .studio-workspace .deck-designer-controls { max-height:none;overflow:visible; }
+}
+@media(max-width:700px){
+ .studio-workspace .deck-designer-card { padding:.55rem; }
+ .studio-workspace .deck-designer-controls .form-grid.compact-grid { grid-template-columns:minmax(0,1fr); }
+ .studio-workspace .deck-designer-controls input,.studio-workspace .deck-designer-controls select { min-width:0;max-width:100%; }
+}

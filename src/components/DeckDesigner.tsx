@@ -151,7 +151,8 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   useEffect(()=>{
     if(requestedMode&&(requestedMode!=='concrete'||allowSiteConcrete))setMode(requestedMode);
   },[requestedMode,allowSiteConcrete]);
-  const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+  // Keep the gesture synchronous; a coordinate update can replace the SVG point.
+  const draggingPointRef = useRef<{ index: number; pointerId: number } | null>(null);
   const [draggingBeamIndex, setDraggingBeamIndex] = useState<number | null>(null);
   // Pointer refs are synchronous across React batching and model rebuilds.
   // This fixes missed drags when starting a pointer gesture also persists a
@@ -652,13 +653,16 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   };
 
   const onPointPointerDown = (event: PointerEvent<SVGCircleElement>, index: number) => {
-    if (drawingSequence) return;
+    if (drawingSequence || mode !== 'points' || event.button !== 0 || !event.isPrimary || draggingPointRef.current) return;
     event.preventDefault();
+    event.stopPropagation();
+    draggingPointRef.current = { index, pointerId: event.pointerId };
+    // Capture on the persistent SVG, not the circle that is replaced on movement.
+    try { svgRef.current?.setPointerCapture(event.pointerId); } catch { /* synthetic or inactive pointer */ }
     setMode('points');
     setSelectedIndex(index);
     pushHistory();
     setFuture([]);
-    setDraggingIndex(index);
   };
 
   // Reusable station update for both dragging and click-to-place; the first
@@ -777,8 +781,10 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
       movePostToStation(beamIndex,id,station,true);
       return;
     }
-    if (draggingIndex !== null) {
-      const next = points.map((current, index) => index === draggingIndex ? constrainedPoint(index, point) : current);
+    const activePointDrag = draggingPointRef.current;
+    if (activePointDrag !== null) {
+      if (activePointDrag.pointerId !== event.pointerId) return;
+      const next = points.map((current, index) => index === activePointDrag.index ? constrainedPoint(index, point) : current);
       onValuesChange((current) => ({ ...current, [activeShapeKey]: JSON.stringify(next) }));
       return;
     }
@@ -805,10 +811,10 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   };
 
   useEffect(() => {
-    const release = () => {
+    const release = (event: globalThis.PointerEvent) => {
+      if (draggingPointRef.current?.pointerId === event.pointerId) draggingPointRef.current = null;
       draggingBeamRef.current = null;
       draggingPostRef.current = null;
-      setDraggingIndex(null);
       setDraggingBeamIndex(null);
       setDraggingPost(null);
       setDraggingStair(false);
@@ -859,7 +865,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
           <div className="designer-scroll-shell fixed-canvas-shell no-scroll-shell">
           {points.length === 0 && <div className="empty-designer-state"><p>Click anywhere on the canvas to place point P1. Each next click places the next corner. Click back on P1 to close the shape.</p></div>}
           {drawingSequence && points.length > 0 && <div className="empty-designer-state drawing-hint drawing-hint-bottom"><p>Place point P{points.length + 1}. When ready, click P1 to close the deck. Live segment: {previewDelta ? `${feetAndInches(previewDelta.distance)} · ΔX ${feetAndInches(Math.abs(previewDelta.dx))} · ΔY ${feetAndInches(Math.abs(previewDelta.dy))}` : 'move the cursor to preview the next segment'}</p></div>}
-          <svg ref={svgRef} viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`} className="deck-canvas" onClick={handleCanvasClick} onPointerMove={handlePointerMove} onPointerLeave={() => setPreviewPoint(null)}>
+          <svg ref={svgRef} viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`} className="deck-canvas" onClick={handleCanvasClick} onPointerMove={handlePointerMove} onPointerLeave={() => setPreviewPoint(null)} onLostPointerCapture={event => { if (event.target === event.currentTarget && draggingPointRef.current?.pointerId === event.pointerId) draggingPointRef.current = null; }}>
             <rect x={PADDING} y={PADDING} width={VIEW_SIZE - PADDING * 2} height={VIEW_SIZE - PADDING * 2} className="canvas-background" rx="8" />
             {(() => {
               const inchXs: number[] = [];
@@ -981,7 +987,8 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
                     </g>;
                   })}
                   {beam.postSpecs.map((post, postIndex) => {
-                    const p = pointOnBeam(post.x);
+                    const installed=model.postLocations.find(p=>p.beamIndex===index&&p.id===post.id);
+                    const p = installed?toSvgPoint(installed):pointOnBeam(post.x);
                     const active = selectedPost?.beamIndex === index && selectedPost.id === post.id;
                     return <g key={post.id}>
                       <rect x={p.x - 7} y={p.y - 7} width={14} height={14} rx={2}
@@ -999,9 +1006,9 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
             {!drawingSequence && model.angledBeamLines?.map((beam, index) => {
               const a = toSvgPoint(beam.start);
               const b = toSvgPoint(beam.end);
-              return <g key={`angled-beam-${index}`}><line x1={a.x} y1={a.y - 3} x2={b.x} y2={b.y - 3} className="beam-line beam-line-editable" /><line x1={a.x} y1={a.y + 3} x2={b.x} y2={b.y + 3} className="beam-line beam-line-secondary" />{beam.postPoints.map((post, postIndex) => { const p = toSvgPoint(post); return <rect key={`angled-post-${index}-${postIndex}`} x={p.x - 4} y={p.y - 4} width={8} height={8} className="post-lock" />; })}</g>;
+              return <g key={`angled-beam-${index}`}><line x1={a.x} y1={a.y - 3} x2={b.x} y2={b.y - 3} className="beam-line beam-line-editable" /><line x1={a.x} y1={a.y + 3} x2={b.x} y2={b.y + 3} className="beam-line beam-line-secondary" />{beam.postPoints.map((post, postIndex) => { const p = toSvgPoint(model.postLocations.find(p=>p.id===`angled-${beam.edgeIndex}-${postIndex}`)??post); return <rect key={`angled-post-${index}-${postIndex}`} x={p.x - 4} y={p.y - 4} width={8} height={8} className="post-lock" />; })}</g>;
             })}
-            {points.map((point, index) => { const svgPoint = toSvgPoint(point); const isClosePoint = drawingSequence && index === 0 && points.length >= 3; return <g key={`${point.x}-${point.y}-${index}`}><circle cx={svgPoint.x} cy={svgPoint.y} r={selectedIndex === index ? 9 : 7} className={selectedIndex === index ? 'deck-point active' : isClosePoint ? 'deck-point close-target' : 'deck-point'} pointerEvents={mode === 'points' ? 'auto' : 'none'} onPointerDown={(event) => onPointPointerDown(event, index)} onClick={(event) => { event.stopPropagation(); if (drawingSequence && !isClosePoint) return; if (isClosePoint) { finishDrawing(); return; } setSelectedIndex(index); }} /><text x={svgPoint.x + 10} y={svgPoint.y - 10} className="deck-point-label">P{index + 1}{isClosePoint ? ' · close' : ''}</text></g>; })}
+            {points.map((point, index) => { const svgPoint = toSvgPoint(point); const isClosePoint = drawingSequence && index === 0 && points.length >= 3; return <g key={`${point.x}-${point.y}-${index}`}><circle cx={svgPoint.x} cy={svgPoint.y} r={selectedIndex === index ? 9 : 7} className={selectedIndex === index ? 'deck-point active' : isClosePoint ? 'deck-point close-target' : 'deck-point'} pointerEvents={mode === 'points' ? 'auto' : 'none'} style={{touchAction:'none'}} onPointerDown={(event) => onPointPointerDown(event, index)} onClick={(event) => { event.stopPropagation(); if (drawingSequence && !isClosePoint) return; if (isClosePoint) { finishDrawing(); return; } setSelectedIndex(index); }} /><text x={svgPoint.x + 10} y={svgPoint.y - 10} className="deck-point-label">P{index + 1}{isClosePoint ? ' · close' : ''}</text></g>; })}
             {!drawingSequence && stairFootprints.map(flight => {
               const corners = flight.corners.map(toSvgPoint);
               const center = toSvgPoint(flight.center);

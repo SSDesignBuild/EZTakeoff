@@ -12,7 +12,7 @@ assert.ok(!cover.includes('RenaissanceLuminoWall3D'),
 assert.ok(!cover.includes("project.coverScreenStyle==='lumino-sunroom'"),
   'No active Lumino render branch');
 assert.ok(cover.includes('EliteAddARoomWall3D'));
-assert.ok(cover.includes("['dolce-open-view','dolce-standard'].includes(project.coverScreenStyle??'none')"),
+assert.ok(cover.includes("wallAnchors.screenRuns.map")&&read("src/lib/enclosurePerimeter.ts").includes("project.coverScreenStyle==='lumino-sunroom'"),
   'Only Dolce styles may construct mesh and PCA screen doors');
 const ui=read('src/components/ConsultationVisualPickers.tsx');
 assert.ok(!ui.includes('<option value="lumino-sunroom">'),

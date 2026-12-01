@@ -57,7 +57,9 @@ const withLight=planLightingAddons(base),withoutLight=planLightingAddons(mutate(
 assert.equal(withLight.placedCounts.fan,1);
 assert.equal(withLight.fixtures.filter(f=>f.category==='fan'&&f.hasLight).length,1);
 assert.ok(withLight.materials.find(m=>m.category==='Patio fans').name.includes('with integrated light'));
-assert.equal(withLight.materials.reduce((n,m)=>n+m.quantity,0),withLight.fixtures.length,'Integrated fan light does not duplicate fixture quantities');
+const panels=withLight.materials.filter(m=>m.category==='Roof system - fan-beam allowance');
+assert.equal(panels.reduce((n,m)=>n+m.quantity,0),1,'One separate fan-beam panel allowance for the panel-mounted fan');
+assert.equal(withLight.materials.filter(m=>m.category!=='Roof system - fan-beam allowance').reduce((n,m)=>n+m.quantity,0),withLight.fixtures.length,'Integrated fan light does not duplicate fixture quantities');
 assert.ok(!withoutLight.fixtures.find(f=>f.category==='fan').hasLight);
 let saved='';global.window={localStorage:{setItem:(_key,value)=>saved=value,getItem:()=>saved}};
 saveConsultations([base]);const restored=loadConsultations()[0];
@@ -95,7 +97,7 @@ try{console.error=()=>{};
 assert.equal((evening.match(/emissive="#(?:ffd78a|ffdc9b)"/g)||[]).length,luminous.length,
  'All selected can, riser, post, cap and fan lenses illuminate in evening');
 assert.equal((day.match(/emissive="#000000"/g)||[]).length,luminous.length);
-assert.ok(!day.includes('<pointLight'),'Day mode turns off the preview light sources');
+assert.doesNotMatch(day,/<(?:pointLight|spotLight)\b/,'Day mode turns off the preview light sources');
 const intersectsWall=(point,half,wall)=>{
  const dx=wall.to[0]-wall.from[0],dz=wall.to[1]-wall.from[1],length=Math.hypot(dx,dz),normal=[-dz/length,dx/length];
  const wallCorners=[wall.from,wall.to].flatMap(p=>[-1,1].map(s=>[p[0]+normal[0]*wall.halfDepthFt*s,p[1]+normal[1]*wall.halfDepthFt*s]));

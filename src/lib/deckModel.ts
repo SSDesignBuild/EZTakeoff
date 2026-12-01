@@ -1,3 +1,4 @@
+import { oneSidedPostSetout, reviewPostBearing, type NotchedPostSetout, type BearingRun } from './postBearing';
 import { DeckEdgeSegment, DeckPoint, DeckRailCoverage, LockedPostPoint } from './types';
 import { ExactSupportPost, parseExactPostLayouts, validateExactPostLayout } from './exactPostLayouts';
 import { stockBoardSegments } from './finishStockGeometry';
@@ -172,7 +173,7 @@ export interface DeckModel {
   footingBagsPerPost: number;
   footingVolumeCuFt: number;
   concreteBag80lbYieldCuFt: number;
-  postLocations: { id: string; reference: string; beamIndex: number | null; x: number; y: number; locked: boolean }[];
+  postLocations: ({ id: string; reference: string; beamIndex: number | null; locked: boolean } & NotchedPostSetout)[];
   postLayoutIssues: string[];
   postEngineeringNotes: string[];
   lockedPosts: LockedPostPoint[];
@@ -195,7 +196,7 @@ export interface DeckModel {
   joistHangers: number;
   angledJoistHangers: number;
   rafterTies: number;
-  carriageBolts: number;
+  structuralScrewAllowance: number;
   lateralLoadBrackets: number;
   sdsCorners: number;
   deckFastenerCount: number;
@@ -495,7 +496,7 @@ function pointInDeck(points:DeckPoint[],point:DeckPoint){
   return inside;
 }
 
-function insetAngledBeamForSegment(segment: DeckEdgeSegment, points: DeckPoint[], maxSpacing: number): AngledBeamLine | null {
+function insetAngledBeamForSegment(segment: DeckEdgeSegment, points: DeckPoint[], maxSpacing: number, postWidthFt: number, cantileverFt: number): AngledBeamLine | null {
   if (segment.orientation !== 'angled' || segment.length < 1) return null;
   const dx = segment.end.x - segment.start.x;
   const dy = segment.end.y - segment.start.y;
@@ -534,17 +535,34 @@ function insetAngledBeamForSegment(segment: DeckEdgeSegment, points: DeckPoint[]
   if(!intervals.length)return null;
   const chosen=intervals[0];
   const start=at(chosen.start),end=at(chosen.end);
-  const run = round2(Math.hypot(end.x - start.x, end.y - start.y));
+  const run = Math.hypot(end.x - start.x, end.y - start.y);
   if (run < 0.5) return null;
-  const postCount = Math.max(2, Math.ceil(run / Math.max(3, maxSpacing)) + 1);
+  // A post centered at a beam end loses half its seat. Use the existing
+  // automatic end-inset convention, with enough clearance for the whole
+  // dressed post. Keep the exact projected station, never rounded X/Y.
+  // A run too short to seat its posts is explicitly blocked by bearing QA.
+  const postInset = Math.min(Math.max(cantileverFt, postWidthFt / 2), run / 4);
+  const usable = Math.max(0,run - 2 * postInset);
+  const postCount = Math.max(2, Math.ceil(round2(run) / Math.max(3,maxSpacing)) + 1);
   const postPoints = Array.from({ length: postCount }, (_, index) => {
-    const ratio = postCount === 1 ? 0.5 : index / (postCount - 1);
-    return { x: round2(start.x + (end.x - start.x) * ratio), y: round2(start.y + (end.y - start.y) * ratio) };
+    const ratio = (postInset + usable * index / (postCount - 1)) / run;
+    return { x: start.x + (end.x - start.x) * ratio, y: start.y + (end.y - start.y) * ratio };
   });
   return { edgeIndex: segment.index, start, end, length: run, postPoints };
 }
 
-export function buildDeckModel(inputs: DeckInputs): DeckModel {
+// Small value-keyed cache: all callers consume the shared model as read-only.
+// A changed input (including any saved geometry) produces a new calculation.
+const deckModelCache=new Map<string,DeckModel>();
+export function buildDeckModel(inputs:DeckInputs):DeckModel{
+ const key=JSON.stringify(Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b)));
+ const hit=deckModelCache.get(key);
+ if(hit){deckModelCache.delete(key);deckModelCache.set(key,hit);return hit;}
+ const result=computeDeckModel(inputs);deckModelCache.set(key,result);
+ while(deckModelCache.size>3)deckModelCache.delete(deckModelCache.keys().next().value!);
+ return result;
+}
+function computeDeckModel(inputs: DeckInputs): DeckModel {
   const points = parseDeckShape(inputs.deckShape);
   const { minX, minY, maxX, maxY } = getBounds(points);
   const width = round2(maxX - minX);
@@ -753,19 +771,21 @@ export function buildDeckModel(inputs: DeckInputs): DeckModel {
     const stations = line.postXs.filter((x) => x >= run.startX - 0.005 && x <= run.endX + 0.005).sort((a,b)=>a-b);
     return stations.slice(1).map((x,i) => round2(x-stations[i]));
   })));
+  const postSize: DeckModel['postSize'] = String(inputs.postSizeChoice ?? '6x6') === '8x8' ? '8x8' : '6x6';
+  const postWidthFt=(postSize==='8x8'?7.5:5.5)/12;
   const angledBeamLines = exposedSegments
     .filter((segment) => segment.orientation === 'angled' && !houseEdgeIndices.includes(segment.index))
-    .map((segment) => insetAngledBeamForSegment(segment, points, Math.max(4, maxPostSpacingForDouble2x10(maxSpan || segment.length))))
+    .map((segment) => insetAngledBeamForSegment(segment, points, Math.max(4, maxPostSpacingForDouble2x10(maxSpan || segment.length)),postWidthFt,beamCantilever))
     .filter(Boolean) as AngledBeamLine[];
   const postLocations = [
     ...beamLines.flatMap((beam, beamIndex) => beam.postSpecs.map((post, index) => ({
       id: post.id, reference: 'B' + (beamIndex + 1) + '-P' + (index + 1), beamIndex,
-      x: joistDirection === 'vertical' ? post.x : beam.y,
-      y: joistDirection === 'vertical' ? beam.y : post.x, locked: post.locked,
+      ...oneSidedPostSetout({x:joistDirection === 'vertical' ? post.x : beam.y,y:joistDirection === 'vertical' ? beam.y : post.x},
+        joistDirection==='vertical'?{x:1,y:0}:{x:0,y:1},postWidthFt,points), locked: post.locked,
     }))),
     ...angledBeamLines.flatMap((line) => line.postPoints.map((point, index) => ({
       id: 'angled-' + line.edgeIndex + '-' + index, reference: 'A' + (line.edgeIndex + 1) + '-P' + (index + 1),
-      beamIndex: null, x: point.x, y: point.y, locked: false,
+      beamIndex: null, ...oneSidedPostSetout(point,{x:line.end.x-line.start.x,y:line.end.y-line.start.y},postWidthFt,points), locked: false,
     }))),
   ];
   const postCount = postLocations.length;
@@ -798,8 +818,14 @@ export function buildDeckModel(inputs: DeckInputs): DeckModel {
   const angledJoistHangers = segments.filter((segment) => segment.orientation === 'angled').reduce((sum, segment) => sum + Math.max(1, Math.ceil(segment.length / JOIST_SPACING)), 0);
   const rafterTies = joistCount * Math.max(1, beamLines.length);
   const postLength = chooseStockLength(Number(inputs.deckHeight ?? 8) + 2, [8, 10, 12, 16]);
-  const postSize: DeckModel['postSize'] = String(inputs.postSizeChoice ?? '6x6') === '8x8' ? '8x8' : '6x6';
   const footingDiameterIn = clamp(Number(inputs.footingDiameterIn ?? 18) || 18, 8, 48);
+  const bearingRuns:BearingRun[]=beamLines.flatMap((line,i)=>line.segments.map((segment,j)=>({
+    id:`B${i+1}-S${j+1}`,group:`B${i+1}`,
+    from:joistDirection==='vertical'?{x:segment.startX,y:line.y}:{x:line.y,y:segment.startX},
+    to:joistDirection==='vertical'?{x:segment.endX,y:line.y}:{x:line.y,y:segment.endX},
+  })));
+  bearingRuns.push(...angledBeamLines.map(line=>({id:`BA${line.edgeIndex+1}`,group:`A${line.edgeIndex+1}`,from:line.start,to:line.end})));
+  postLayoutIssues.push(...reviewPostBearing(bearingRuns,postLocations,postWidthFt,footingDiameterIn/12));
   const footingDepthIn = clamp(Number(inputs.footingDepthIn ?? 12) || 12, 12, 96);
   const footingTubeStockIn = footingDepthIn <= 48 ? 48 : 96;
   const footingTubeCount = Math.ceil(postCount / Math.max(1, Math.floor(footingTubeStockIn / footingDepthIn)));
@@ -921,14 +947,14 @@ export function buildDeckModel(inputs: DeckInputs): DeckModel {
   }
   const railingType = String(inputs.railingType ?? 'aluminum');
   const railingPosts = railingType === 'aluminum' ? 0 : Math.max(0, topRailSegments.reduce((sum, item) => sum + Math.max(0, Math.ceil((item.end - item.start) / 8) - 1), 0) + topRailSegments.length * 2 + (stairCount > 0 && stairRailSideCount > 0 ? Math.max(stairRailSideCount * 2, Math.ceil(stairRunFt / 8) * stairRailSideCount + stairRailSideCount) : 0));
-  const carriageBolts = postCount * 2 + (railingPosts > 0 ? railingPosts * 2 : 0);
+  const structuralScrewAllowance = postCount * 2;
   const lateralLoadBrackets = isFreestanding ? 0 : Math.max(2, Math.ceil(houseContactLength / 2));
   const sdsCorners = Math.max(4, segments.length) * 4;
   const deckFastenerCount = joistLengthsRaw.reduce((sum, length) => sum + Math.ceil(length / JOIST_SPACING) * 2, 0);
   const deckFastenerBoxes = String(inputs.deckingType ?? 'composite') === 'pressure-treated' ? Math.ceil(deckFastenerCount / 365) : Math.ceil(deckFastenerCount / 1750);
   const fastenerType = String(inputs.deckingType ?? 'composite') === 'pressure-treated' ? 'top screws' : 'hidden camo screws';
 
-  const model={ points, area: round2(polygonArea(points)), perimeter: round2(polygonPerimeter(points)), width, depth, minX, minY, maxX, maxY, attachment, isFreestanding, boardRun, joistDirection, deckingDirection, deckingSurface, deckBoardFaceFt, deckBoardThicknessFt, pictureFrameFaceFts, pictureFrameThicknessFts, breakerFaceFts, breakerThicknessFts, fasciaThicknessFt, fasciaFaceFt, boardGroups, borderGroups, exposedPerimeter, houseContactLength, joistSpacingFt: JOIST_SPACING, joistCount, joistPositions: joistAxisPositions, supportSpans, joistSize, automaticJoistSize, joistStockLength, joistLengthGroups, beamLines, angledBeamLines, beamMemberSize, automaticBeamSize, beamBoardGroups: beamBoardGroupsMerged, beamSegmentsCount, postCount, postSize, footingDiameterIn, footingDepthIn, footingTubeStockIn, footingTubeCount, footingBagsPerPost, footingVolumeCuFt, concreteBag80lbYieldCuFt, postLocations, postLayoutIssues, postEngineeringNotes, lockedPosts, beamEdits, postLength, doubleBandLf, doubleBandGroups: bandSegments, blockingRows, blockingCount, blockingLf, blockingBoardCount, finishSupport, pictureFrameCount, pictureFrameHouseSide, pictureFrameSegments, breakerBoardCount, breakerBoardPositions, requiredFieldBoardBreaks, joistTapeLf, joistHangers, angledJoistHangers, rafterTies, carriageBolts, lateralLoadBrackets, sdsCorners, deckFastenerCount, deckFastenerBoxes, fastenerType, concreteBags, postBases, concreteAnchors, fasciaHouseSide, fasciaSegments, fasciaLf, fasciaPieces, stairCount, stairRiseFt, stairRisers, stairTreadsPerRun, stairRunFt, stairTreadGroups, stairStringers, stairStringerBoardCount, stairStringerLength, stairStringerCutLength, stairRailingLeft, stairRailingRight, stairRailSideCount, railingRun, railingSections6, railingSections8, railingPosts, edgeSegments: segments, exposedSegments, railCoverage, manualRailingEdges: Array.from(new Set(railCoverage.map((item) => item.edgeIndex))).sort((a,b)=>a-b), houseEdgeIndices, stairPlacement, stairPlacements } as DeckModel;
+  const model={ points, area: round2(polygonArea(points)), perimeter: round2(polygonPerimeter(points)), width, depth, minX, minY, maxX, maxY, attachment, isFreestanding, boardRun, joistDirection, deckingDirection, deckingSurface, deckBoardFaceFt, deckBoardThicknessFt, pictureFrameFaceFts, pictureFrameThicknessFts, breakerFaceFts, breakerThicknessFts, fasciaThicknessFt, fasciaFaceFt, boardGroups, borderGroups, exposedPerimeter, houseContactLength, joistSpacingFt: JOIST_SPACING, joistCount, joistPositions: joistAxisPositions, supportSpans, joistSize, automaticJoistSize, joistStockLength, joistLengthGroups, beamLines, angledBeamLines, beamMemberSize, automaticBeamSize, beamBoardGroups: beamBoardGroupsMerged, beamSegmentsCount, postCount, postSize, footingDiameterIn, footingDepthIn, footingTubeStockIn, footingTubeCount, footingBagsPerPost, footingVolumeCuFt, concreteBag80lbYieldCuFt, postLocations, postLayoutIssues, postEngineeringNotes, lockedPosts, beamEdits, postLength, doubleBandLf, doubleBandGroups: bandSegments, blockingRows, blockingCount, blockingLf, blockingBoardCount, finishSupport, pictureFrameCount, pictureFrameHouseSide, pictureFrameSegments, breakerBoardCount, breakerBoardPositions, requiredFieldBoardBreaks, joistTapeLf, joistHangers, angledJoistHangers, rafterTies, structuralScrewAllowance, lateralLoadBrackets, sdsCorners, deckFastenerCount, deckFastenerBoxes, fastenerType, concreteBags, postBases, concreteAnchors, fasciaHouseSide, fasciaSegments, fasciaLf, fasciaPieces, stairCount, stairRiseFt, stairRisers, stairTreadsPerRun, stairRunFt, stairTreadGroups, stairStringers, stairStringerBoardCount, stairStringerLength, stairStringerCutLength, stairRailingLeft, stairRailingRight, stairRailSideCount, railingRun, railingSections6, railingSections8, railingPosts, edgeSegments: segments, exposedSegments, railCoverage, manualRailingEdges: Array.from(new Set(railCoverage.map((item) => item.edgeIndex))).sort((a,b)=>a-b), houseEdgeIndices, stairPlacement, stairPlacements } as DeckModel;
   const hardware=planDeckHardware(model,joistCuts,rimCuts);
   model.hardware=hardware;
   model.frameAssemblyFastenerAllowance=deckFastenerCount;

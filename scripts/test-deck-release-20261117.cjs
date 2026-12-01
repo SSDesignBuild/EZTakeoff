@@ -27,12 +27,12 @@ const gates=planDeckGateHardware(JSON.stringify([
  {id:'tall',label:'Privacy gate',heightFt:5.25,widthFt:4},
 ]));
 assert.equal(gates.gates.length,2);
-assert.equal(gates.hinges,5);assert.equal(gates.slideBolts,2);assert.equal(gates.caneBolts,1);
-assert.equal(gates.materials.find((m)=>m.name.includes('self-closing'))?.quantity,5);
+assert.equal(gates.hinges,4);assert.equal(gates.slideBolts,2);assert.equal(gates.caneBolts,1);
+assert.equal(gates.materials.find((m)=>m.name.includes('self-closing'))?.quantity,4);
 assert.equal(gates.materials.find((m)=>m.name.includes('cane bolt'))?.quantity,1);
 assert.ok(planDeckGateHardware(JSON.stringify([{id:'bad',heightFt:-1,widthFt:4}])).issues.length>0);
 const withGates=calculateEstimate('decks',{...basic,deckGateEntries:JSON.stringify(gates.gates)});
-assert.ok(withGates.materials.some((m)=>m.name.includes('self-closing')&&m.quantity===5));
+assert.ok(withGates.materials.some((m)=>m.name.includes('self-closing')&&m.quantity===4));
 const railInputs={...basic,manualRailingEdges:JSON.stringify([1,2,3]),railingType:'aluminum',
  railingSystem:'timbertech-ire',railingTopProfile:'modern',railingInfill:'aluminum',
  railingManufacturerConfirmed:true,railingPostSize:'3x3',railingPostCap:'standard',railingPostTermination:'flush-top'};

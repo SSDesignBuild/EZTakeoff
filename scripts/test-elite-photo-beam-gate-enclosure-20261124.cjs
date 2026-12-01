@@ -71,8 +71,8 @@ assert.ok(expectedDepth>.03&&expectedDepth<skirting.options.faceIn/12-.025,
 const lastCourse=side.courses.find(c=>c.row===partialRow&&
  c.start<=gateOffset+.0001&&c.end>=gateOffset+gateWidth-.0001);
 assert.ok(lastCourse,'Gate header needs one CONTINUOUS full-span skirting course');
-assert.ok(Math.abs(lastCourse.depthFt-expectedDepth)<.015,
- 'Board face must be correctly ripped to the leaf header; no visible stripe/hole');
+assert.ok(Math.abs(lastCourse.depthFt-skirting.options.faceIn/12)<.015,
+ 'Retain the full wall course face away from the gate notch');
 assert.ok(!side.finishCuts.some(c=>c.location.includes('fixed upper infill above access gate')),
  'Do not order independent patch stock above horizontal access gate');
 const gateRenderer=read('src/components/visual3d/DeckSkirting3D.tsx');
@@ -82,7 +82,15 @@ const physicalHeader=side.physicalMembers.find(member=>member.cutId===side.finis
  cut.placement?.role==='horizontal-finish'&&cut.placement.row===partialRow&&
  cut.placement.startFt<=gateOffset+.0001&&cut.placement.endFt>=gateOffset+gateWidth-.0001)?.id);
 assert.ok(physicalHeader,'The actual rendered profile retains the full-width header course');
-assert.ok(Math.abs(physicalHeader.faceFt-expectedDepth)<.015);
+const top=Math.max(...physicalHeader.profile.map(p=>p[1]));
+const depthAt=x=>{
+ const hits=[];const points=physicalHeader.profile;
+ for(let i=0;i<points.length;i++){const [a,b]=[points[i],points[(i+1)%points.length]];
+  if((a[0]<=x&&x<b[0])||(b[0]<=x&&x<a[0]))hits.push(a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]));}
+ return top-Math.min(...hits);
+};
+assert.ok(Math.abs(depthAt(gateOffset+gateWidth/2)-expectedDepth)<.015,'Only above gate is the course locally notched');
+assert.ok(Math.abs(depthAt(gateOffset+gateWidth+.1)-skirting.options.faceIn/12)<.015,'Adjacent wall retains full board face');
 const select=read('src/components/ConsultationVisualPickers.tsx');
 const cover3D=read('src/components/visual3d/RenaissanceCover3D.tsx');
 assert.ok(!select.includes('<option value="lumino-sunroom">'));
@@ -91,8 +99,8 @@ assert.ok(!cover3D.includes('RenaissanceLuminoWall3D'));
 assert.ok(cover3D.includes('EliteAddARoomWall3D'));
 const deckRenderer=read('src/components/visual3d/ManufacturerDeck3D.tsx');
 const {lightingScreenIntegrated}=load('src/lib/lightingAddons');
-assert.ok(deckRenderer.includes('screenIntegrated=covered&&lightingScreenIntegrated(project)')&&
- deckRenderer.includes('screenIntegrated={screenIntegrated}'),
+assert.ok(deckRenderer.includes('visibleEnclosureRailModel(model,project,deckHeight)')&&
+ deckRenderer.includes('model={visibleRailModel}'),
  'Deck renderer must consume the shared level-rail enclosure authority');
 for(const treatment of ['integrated-kick','integrated-picket','inside','outside','screens-only']){
  const coveredProject={...modelProject,kind:'covered-deck',coverFamily:'Moderno',coverScreenRailTreatment:treatment};
