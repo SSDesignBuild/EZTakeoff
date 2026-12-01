@@ -543,7 +543,7 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
 
   return (
     <>
-    {serviceSlug === 'decks' && <ConstructionCadPanel values={values} items={displayItems} computedItems={items} issues={validationIssues} blocked={hasBlockingIssues} project={project} />}
+    {serviceSlug === 'decks' && <ConstructionCadPanel onValuesChange={onValuesChange} values={values} items={displayItems} computedItems={items} issues={validationIssues} blocked={hasBlockingIssues} project={project} />}
     <div className="table-card material-table-card order-review" aria-busy={exportBusy}>
       <div className="visual-header material-table-header">
         <div>
@@ -567,7 +567,7 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
       </div>
 
       {validationIssues.length > 0 && <div role="alert" style={{ border: '1px solid #dc2626', borderRadius: 8, padding: 12, marginBottom: 12 }}>
-        <strong>Material export blocked — correct drawing errors</strong>
+        <strong>Purchasing export blocked — resolve open design and material items</strong>
         {validationIssues.map((issue, index) => <p key={index}>{issue}</p>)}
       </div>}
       {hasBlockingIssues && !validationIssues.length && <p role="alert" className="order-review-error">{blockingMessage}</p>}

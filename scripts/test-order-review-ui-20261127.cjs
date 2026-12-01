@@ -184,7 +184,7 @@ async function main() {
   const { makeConsultationProject } = load('src/lib/consultationProject');
   const { calculateEstimate } = load('src/lib/estimate');
   const project = makeConsultationProject('anonymous-crew-review');
-  project.values = { ...project.values, poJobName: 'Anonymous crew review', deckHeight: 5, attachment: 'freestanding',
+  project.values = { ...project.values, poJobName: 'Anonymous crew review', deckHeight: 4, attachment: 'freestanding',
     deckShape: JSON.stringify([{x:0,y:0},{x:16,y:0},{x:16,y:12},{x:0,y:12}]),
     stairCount: 1, stairEdgeIndex: 2, stairOffset: 6, stairWidth: 4, manualRailingEdges: '[0,1,2,3]' };
   const estimate = calculateEstimate('decks', project.values);
@@ -221,6 +221,17 @@ async function main() {
   await cad.click('Download DXF'); await Promise.resolve(); cad.render();
   assert.equal(cadExports.at(-1).set.sheets[0].id, detailChoices.at(-1).props.value, 'Filtered detail exports the actual chosen sheet');
   cad.props = { ...cad.props, blocked: true }; cad.render(); assert.ok(cad.button('Download PDF').props.disabled);
+  const long={...project.values,deckHeight:5},longOrder=calculateEstimate('decks',long);
+  cad.props={...cad.props,values:long,items:longOrder.materials,computedItems:longOrder.materials,project:{...project,values:long},blocked:false,issues:[]};cad.render();
+  assert.ok(cad.button('Download PDF').props.disabled,'Actual long-flight support issue blocks unapproved CAD export');
+  assert.equal(cad.button('Project drawings PDF').props.disabled,false,'Review export is independent of purchasing approval');
+  await cad.click('Project drawings PDF'); await Promise.resolve(); cad.render();
+  const engineering=cadExports.at(-1).set;
+  assert.ok(engineering.issues.length); assert.ok(engineering.sheets.some(s=>s.id.startsWith('EP-'))); assert.ok(engineering.sheets.every(s=>!s.entities.some(e=>e.type==='text'&&/not for construction|engineering approval/i.test(e.text))));
+  assert.match(downloads.at(-1).filename,/project-drawings-rev-/); assert.ok((await blobs.at(-1).text()).startsWith('%PDF'));
+  await cad.click('Project status register PDF'); await Promise.resolve(); cad.render(); assert.ok(cadExports.at(-1).set.sheets.every(s=>s.id.startsWith('PR-'))); assert.match(downloads.at(-1).filename,/project-status-register-rev-/);
+  assert.ok(cad.button('Download PDF').props.disabled); assert.ok(cad.button('Download DXF').props.disabled);
+  cad.props={...cad.props,values:project.values,items:estimate.materials,computedItems:estimate.materials,project,blocked:false};cad.render();
   if (process.env.UI_QA_DIR) {
     const dir = path.resolve(process.env.UI_QA_DIR); fs.mkdirSync(dir, { recursive: true });
     const css = fs.readFileSync(path.join(root,'src/styles/global.css'),'utf8') + fs.readFileSync(path.join(root,'src/components/OrderReview.css'),'utf8');

@@ -133,7 +133,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   const fposts=[...cover.frontPosts].sort((a,b)=>a[0]-b[0]);for(let i=1;i<fposts.length;i++)dimension(frontElevation,fpt(fposts[i-1][0],height),fpt(fposts[i][0],height),23);
   dimension(frontElevation,fpt(roof.left,height),fpt(roof.right,height),52,ft(plan.roofWidthFt)+' ROOF WIDTH');
   dimension(frontElevation,fpt(roof.left,height),fpt(roof.left,plan.frontTopFt),-35,ft(plan.frontTopFt-height)+' HEADER CROWN');
-  notes(frontElevation,'COVER ELEVATION BASIS',[product.name+' / '+(plan.gable?'gable':'lean-to')+' / '+String(project.coverFraming??'standard'),'Post centers match E101. Header envelope '+cover.profile.headerHeightIn+' x '+cover.profile.headerDepthIn+' in; column envelope '+cover.profile.postOutsideIn+' in.','Final post cuts and roof connections follow approved Renaissance details. No generic intermediate support is authorized by this drawing.']);
+  notes(frontElevation,'COVER ELEVATION BASIS',[product.name+' / '+(plan.gable?'gable':'lean-to')+' / '+String(project.coverFraming??'standard'),'Post centers match E101. Header envelope '+cover.profile.headerHeightIn+' x '+cover.profile.headerDepthIn+' in; column envelope '+cover.profile.postOutsideIn+' in.','Post cuts and roof connections follow Renaissance details. Intermediate support geometry is included only when specified.']);
   const sideScale=scaleFor(Math.max(plan.roofProjectionFt*864/690,(Math.max(plan.backTopFt,plan.ridgeTopFt)-height+2)*864/400));
   const side=newSheet('E103','PATIO COVER / SIDE ELEVATION + ROOF PITCH',sideScale),sf=864/sideScale,sx=108+(690-plan.roofProjectionFt*sf)/2;
   const sp=(x:number,z:number)=>({x:sx+(x-roof.rear)*sf,y:566-(z-height)*sf});
@@ -144,7 +144,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   dimension(side,sp(roof.rear,height),sp(roof.front,height),42,ft(plan.roofProjectionFt)+' ROOF PROJECTION');
   dimension(side,sp(roof.rear,height),sp(roof.rear,rz),-38,ft(rz-height)+' REAR ENVELOPE');
   dimension(side,sp(roof.front,height),sp(roof.front,fz),38,ft(fz-height)+' FRONT ENVELOPE');
-  notes(side,'ROOF SETOUT',[plan.gable?'Gable roof: side projection shows eave line. Use front elevation for ridge.':'Lean-to pitch '+plan.pitchInPerFt+' in per foot. Roof envelope centerline shown.',plan.attached?'Wall attachment requires verified house substrate and connection details.':'Freestanding: rear support row shown.','Confirm supplier panel lengths, support spacing, drainage and connections before fabrication.']);
+  notes(side,'ROOF SETOUT',[plan.gable?'Gable roof: side projection shows eave line. Use front elevation for ridge.':'Lean-to pitch '+plan.pitchInPerFt+' in per foot. Roof envelope centerline shown.',plan.attached?'Wall attachment: verify structural substrate and connection details.':'Freestanding: rear support row shown.','Confirm supplier panel lengths, support spacing, drainage and connections before fabrication.']);
   if(['solid-studio','solid-truss-ends','full-trusses'].includes(product.family)){
     const modules=studioRoofModules(project,plan.gable?plan.roofProjectionFt:plan.roofWidthFt);modules.seamsFt.forEach(station=>plan.gable?line(overview,at(roof.left,roof.rear+station),at(roof.right,roof.rear+station),'HIDDEN',.45):line(overview,at(roof.left+station,roof.rear),at(roof.left+station,roof.front),'HIDDEN',.45));
   }
@@ -165,8 +165,8 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     notes(sheet,'SCREEN WALL BASIS',['Measured run '+run.id+' starts at X '+ft(run.from[0])+' / Y '+ft(run.from[1])+'.','Treatment: '+treatment+'. Elevations and mullions derive from the same clear opening as 3D and takeoff.','Confirm frame/channel deductions, door rough opening, kick or picket details and guard/wind approval with supplier.']);
   });
   const register: string[][] = columns.map(([x, y], i) => ['E-CP' + String(i + 1).padStart(2, '0'),
-    'Cover post / base center', 'X ' + ft(x) + ' / Y ' + ft(y), cover.profile.postOutsideIn + ' in outside', 'Base at finished deck; use approved base/anchor detail.']);
-  for(const c of cover.corners)register.push([c.id,c.kind==='screen'?'2 x 2-7/8 corner frame':'Elite corner review envelope','X '+ft(c.center[0])+' / Y '+ft(c.center[1]),ft(c.topY-c.bottomY),'One of two corner members; verify receiver details.']);
+    'Cover post / base center', 'X ' + ft(x) + ' / Y ' + ft(y), cover.profile.postOutsideIn + ' in outside', 'Base at finished deck; refer to base/anchor detail.']);
+  for(const c of cover.corners)register.push([c.id,c.kind==='screen'?'2 x 2-7/8 corner frame':'Elite corner framing envelope','X '+ft(c.center[0])+' / Y '+ft(c.center[1]),ft(c.topY-c.bottomY),'One of two corner members; verify receiver details.']);
   for(const r of cover.screenRuns)register.push(['E-SCREEN-'+r.id.toUpperCase(),'Screen wall / '+wallTreatment(project,r.id),ft(Math.hypot(r.to[0]-r.from[0],r.to[1]-r.from[1]))+' clear run',ft(r.topFrom-height)+' / '+ft(r.topTo-height),'Modeled setout; confirm manufacturer deductions.']);
   ceiling.forEach((f, i) => register.push(['E-L' + String(i + 1).padStart(2, '0'), f.category + (f.hasLight ? ' + light' : ''),
     'X ' + ft(f.position[0]) + ' / Y ' + ft(f.position[2]), 'Z ' + ft(f.position[1]), f.label]));

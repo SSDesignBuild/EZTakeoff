@@ -75,16 +75,34 @@ export function DeckStructure3D({model,center,height}:{
     {/* Connection-location indicators use the shared physical contact plan.
         They are not supplier-specific connector geometry or hole patterns. */}
     <group name="framing-hardware-contact-symbols-field-verify">
-      {model.hardware.joistEnds.map(c=><mesh key={c.id} name="joist-hanger-location" position={[c.point.x-center[0],joistBottom+.055,c.point.y-center[1]]}><boxGeometry args={[.19,.11,.19]}/><meshStandardMaterial color="#858b8c" metalness={.68} roughness={.5}/></mesh>)}
+      {model.hardware.joistEnds.map(c=>{
+        const joist=joists.find(j=>j.id===c.joistId);if(!joist)return null;
+        const p=c.point,atFrom=Math.hypot(p.x-joist.from.x,p.y-joist.from.y)<Math.hypot(p.x-joist.to.x,p.y-joist.to.y),other=atFrom?joist.to:joist.from;
+        const a=Math.atan2(other.y-p.y,other.x-p.x),seat=Math.min(2/12,joist.lengthFt/4),w=joist.widthFt,th=.05/12,h=joistD*.82,flange=.9/12;
+        // Generic formed U-seat with side and face flanges, sized to actual
+        // members. Skewed members keep a location marker, not a square hanger.
+        if(c.angled)return <mesh key={c.id} name="skewed-hanger-location" position={[p.x-center[0],joistBottom+.055,p.y-center[1]]}><boxGeometry args={[.19,.11,.19]}/><meshStandardMaterial color="#929b9e" metalness={.7} roughness={.48}/></mesh>;
+        return <group key={c.id} name="joist-hanger-location-formed-seat" position={[p.x-center[0],joistBottom,p.y-center[1]]} rotation={[0,-a,0]}>
+          <mesh position={[seat/2,-th/2,0]}><boxGeometry args={[seat,th,w+2*th]}/><meshStandardMaterial color="#aab2b6" metalness={.7} roughness={.45}/></mesh>
+          {[-1,1].map(sign=><group key={sign}><mesh position={[seat/2,h/2,sign*(w+th)/2]}><boxGeometry args={[seat,h,th]}/><meshStandardMaterial color="#aab2b6" metalness={.7} roughness={.45}/></mesh><mesh position={[th/2,h/2,sign*(w/2+flange/2)]}><boxGeometry args={[th,h,flange]}/><meshStandardMaterial color="#b1b9bd" metalness={.7} roughness={.45}/></mesh></group>)}
+        </group>;
+      })}
       {model.hardware.beamContacts.map(c=>{
         const joist=joists.find(j=>j.id===c.joistId);if(!joist)return null;
-        const dx=joist.to.x-joist.from.x,dz=joist.to.y-joist.from.y,angle=Math.atan2(dz,dx);
-        return <group key={c.id} name="hurricane-tie-location-formed-steel-envelope" position={[c.point.x-center[0],joistBottom,c.point.y-center[1]]} rotation={[0,-angle,0]}>
-          {/* Sheet-metal tabs at the joist side and beam face; location allowance,
-              not a supplier-specific connector or approved fastener pattern. */}
-          <mesh position={[0,.125,.067]}><boxGeometry args={[.20,.25,.009]}/><meshStandardMaterial color="#a5acaf" metalness={.65} roughness={.48}/></mesh>
-          <mesh position={[.128,-.125,.067]}><boxGeometry args={[.009,.25,.20]}/><meshStandardMaterial color="#a5acaf" metalness={.65} roughness={.48}/></mesh>
-          <mesh position={[.063,0,.067]}><boxGeometry args={[.126,.035,.035]}/><meshStandardMaterial color="#a5acaf" metalness={.65} roughness={.48}/></mesh>
+        const beamDefs=model.beamLines.flatMap((line,i)=>line.segments.map((segment,j)=>({id:`B${i+1}-S${j+1}`,from:vertical?{x:segment.startX,y:line.y}:{x:line.y,y:segment.startX},to:vertical?{x:segment.endX,y:line.y}:{x:line.y,y:segment.endX}}))).concat(model.angledBeamLines.map(line=>({id:`BA${line.edgeIndex+1}`,from:line.start,to:line.end})));
+        const beam=beamDefs.find(b=>b.id===c.beamId);if(!beam)return null;
+        const dx=joist.to.x-joist.from.x,dz=joist.to.y-joist.from.y,jl=Math.hypot(dx,dz),bx=beam.to.x-beam.from.x,bz=beam.to.y-beam.from.y,bl=Math.hypot(bx,bz);if(jl<1e-6||bl<1e-6)return null;
+        const ux=dx/jl,uz=dz/jl,vx=bx/bl,vz=bz/bl,nx=-vz,nz=vx;
+        // Exact outer beam face on the side nearest the contact and actual
+        // joist side face. No claim of an H-series part or nail hole pattern.
+        const s=(c.point.x-beam.from.x)*nx+(c.point.y-beam.from.y)*nz,side=s<0?-1:1,delta=side*1.5/12-s;
+        const denom=ux*nx+uz*nz;if(Math.abs(denom)<.12)return null;
+        const x=c.point.x+ux*delta/denom,z=c.point.y+uz*delta/denom,th=.05/12,w=joist.widthFt/2;
+        const along=(x-joist.from.x)*ux+(z-joist.from.y)*uz;if(along<-.001||along>jl+.001)return null;
+        const jt=Math.min(3/12,joistD),bt=Math.min(3/12,beamD),tab=1.5/12;
+        return <group key={c.id} name="hurricane-tie-location-formed-steel-envelope">
+          <mesh position={[x-uz*(w+th/2)-center[0],joistBottom+jt/2,z+ux*(w+th/2)-center[1]]} rotation={[0,-Math.atan2(uz,ux),0]}><boxGeometry args={[tab,jt,th]}/><meshStandardMaterial color="#a5acaf" metalness={.65} roughness={.48}/></mesh>
+          <mesh position={[x+nx*side*th/2-center[0],beamTop-bt/2,z+nz*side*th/2-center[1]]} rotation={[0,-Math.atan2(vz,vx),0]}><boxGeometry args={[tab,bt,th]}/><meshStandardMaterial color="#a5acaf" metalness={.65} roughness={.48}/></mesh>
         </group>;
       })}
     </group>

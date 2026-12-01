@@ -1,6 +1,7 @@
 import { VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planConstructionFasciaPurchase} from './constructionFasciaPurchase';
 import { planConstructionStair } from './constructionStairs';
+import { planDeckStairSupport } from './deckStairSupport';
 import { planPhysicalDeckBoards } from './deckPhysicalFinish';
 import { isWoodDeckFinish } from './deckFinishFasteners';
 import { FINISH_SUPPORT_SCREW_NAME } from './deckFinishSupportCarriers';
@@ -568,6 +569,8 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
     +(lowerDeck?stairBoardRunLf(lowerDeck)*(lowerDeck.stairTreadsPerRun*2+(!stairRiserUsesFascia?lowerDeck.stairRisers*2:0)):0);
   const lowerFinishCustom=inputs.lowerUseCustomSettings===true||String(inputs.lowerUseCustomSettings)==='true';
   const fastenerTiers=[{id:'M',model:deck,height:Number(inputs.deckHeight??0),values:inputs},...(lowerDeck?[{id:'L',model:lowerDeck,height:Number(inputs.lowerDeckHeight??inputs.deckHeight??0),values:{...inputs,deckingType:lowerFinishCustom?(inputs.lowerDeckingType??inputs.deckingType):inputs.deckingType,railingType:valuesLowerRailingType(inputs)}}]:[])];
+  const stairSupportPlans=fastenerTiers.flatMap(t=>t.model.stairPlacements.flatMap((placement,i)=>{const stair=planConstructionStair(t.model,placement,t.height,t.values);return stair?[{id:`${t.id}-ST${(placement.sourceIndex??i)+1}`,plan:planDeckStairSupport(t.model,placement,stair,t.height)}]:[];}));
+  const stairHeaderStock=packSkirtCuts(stairSupportPlans.flatMap(({id,plan})=>plan.header.map(h=>({id:id+'-'+h.id,edgeIndex:-1,material:'2x8',lengthFt:h.lengthFt,location:id+' drop header'}))),[8,12,16,20]);
   const fasciaPurchase=planConstructionFasciaPurchase(fastenerTiers);
   const totalFasciaBoardLf=fasciaPurchase.totalLinearFt;
   let syntheticFieldFasteners=0,ptSurfaceFasteners=0,syntheticTrimFasteners=0;
@@ -812,6 +815,7 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
       `12 ft stock; actual ${group.thicknessIn} × ${group.faceIn} in`,splitDeckStyle(group.material).color,
       `${group.cuts.length} actual perimeter/stair fascia or riser cuts, globally packed by compatible material and dressed section. Selected finish: ${group.material}. Includes1/8-in kerf and1/4-in end trim. See cutting list; verify cut profiles before installation.`),group.stock,'Fascia/riser cut plan')]:[]),
   );
+  for(const length of [...new Set(stairHeaderStock.stock.map(b=>b.stockLengthFt))]){const boards=stairHeaderStock.stock.filter(b=>b.stockLengthFt===length);materials.push(withMaterialCutPlan(toMaterial('2x8 pressure-treated stair drop header','Stairs',boards.length,'boards',`${length} ft stock`,framingWoodGrade,'Measured two-ply drop header cuts; fastening/load path requires reviewed detail.'),boards,'Stair header cut plan'));}
   if (deck.stairStringers > 0) {
     materials.push(toMaterial('2x12 stringers', 'Stairs', deck.stairStringerBoardCount, 'boards', `${deck.stairStringerLength} ft stock`, framingWoodGrade, `${deck.stairStringers} stringer cut(s) at about ${feetAndInches(deck.stairStringerCutLength)} each · 12 in. O.C. · ${deck.stairRisers} risers / ${deck.stairTreadsPerRun} treads per run`));
   }
@@ -1013,7 +1017,7 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
         boards.length,'boards',length+' ft stock',undefined,
         'Wide face horizontal; 1.5 in vertical thickness. Continuous side picture-frame / breaker backing, clear of upright joists and double rims. '+
         scheduled.length+' support cuts; individual rip widths in cutting list. '+
-        'Includes 1/8 in saw kerf and 1/4 in end trim. Ends, stock splices and intermediate stations bear on separately scheduled lowered carriers.',
+        'Includes 1/8 in saw kerf and 1/4 in end trim. Direct attachment to actual rim/joist faces is the default; any explicitly selected carrier detail is listed separately.',
         scheduled.map(cut=>cut.id).join(', ')), boards, 'Flat picture-frame / breaker backing'));
     }
   }
@@ -1034,7 +1038,7 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
   const supportAttachmentScrews=supportModels.reduce((sum,tier)=>sum+tier.model.finishSupport.attachmentScrews,0);
   if(supportAttachmentScrews)materials.push(toMaterial(FINISH_SUPPORT_SCREW_NAME,'Hardware',supportAttachmentScrews,'ea',
     'Approved exterior-grade screw selection',undefined,
-    'Two screws per modeled carrier-end or flat-nailer/carrier attachment. Count is a connection allowance; final diameter, length, embedment and hole layout require the approved detail. Do not substitute nails.'));
+    'Two screws per modeled direct face or selected carrier attachment station. Preliminary allowance only; final diameter, length, embedment, edge distances and hole layout require the approved detail. Do not substitute nails.'));
   materials.push(...gatePlan.materials);
   return {
     summary: [
@@ -1054,6 +1058,8 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
     validationIssues: [
       ...deck.postLayoutIssues.map((issue) => 'Main deck: ' + issue),
       ...finishSupportIssues,
+      ...stairSupportPlans.flatMap(({id,plan})=>plan.issues.map(i=>id+': '+i)),
+      ...stairHeaderStock.issues,
       ...woodDrinkRailIssues,
       ...stairFinishIssues,
       ...finishStockIssues,
@@ -1077,6 +1083,7 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
       'Main deck support references: ' + deck.postLocations.map((post) => post.reference + ' at X ' + feetAndInches(post.x) + ', Y ' + feetAndInches(post.y)).join('; '),
       ...deck.postEngineeringNotes,
       ...deck.finishSupport.notes,
+      ...stairSupportPlans.flatMap(({id,plan})=>plan.notes.map(n=>id+': '+n)),
       ...(lowerDeck?lowerDeck.finishSupport.notes.map(note=>'Lower tier: '+note):[]),
       `Concrete volume assumes full-depth round piers and ${deck.concreteBag80lbYieldCuFt.toFixed(2)} cu ft per 80 lb bag; final footing design, soil bearing and frost depth require field/engineer approval.`,
       ...(skirtingPlan.enabled ? skirtingPlan.notes : []),

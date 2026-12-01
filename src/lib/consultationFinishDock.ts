@@ -29,7 +29,9 @@ export type BoardFinishTarget = 'deck'|'picture-frame'|'breaker'|'stairs'|
 /** Missing enclosures start in the cover selector; their detail editor only
  * exists once the compatible room has actually been added to the design. */
 export function finishDockDetailSection(project:ConsultationProject,section:string):
-  'deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates' {
+  'deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates'|'house'|'wood' {
+  if(section==='house'||section==='wood')return section;
+  if((section==='sunroom'||section==='screen')&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')&&project.coverFamily==='none')return 'wood';
   if(section==='sunroom')return hasSunroomWalls(project)?'sunroom':'cover';
   if(['stairs','risers','stair-fascia'].includes(section))return 'stairs';
   if(['railing','drink-rail'].includes(section))return 'railing';

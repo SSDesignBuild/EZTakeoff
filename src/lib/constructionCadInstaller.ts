@@ -27,7 +27,7 @@ const overlaps = (a: Bounds, b: Bounds) => a.minX <= b.maxX && a.maxX >= b.minX 
 const kindLabel = (kind: string) => kind.replace(/-/g, ' ').toUpperCase();
 const inches = (n: number) => Number(n.toFixed(4));
 const layerFor = (part: Part): CadLayer => ({ footing: 'FOOTINGS', post: 'POSTS', beam: 'BEAMS', joist: 'JOISTS', rim: 'RIMS', 'flat-nailer': 'FINISH_SUPPORT', 'support-carrier': 'JOISTS',
-  'field-board': 'DECKING', subfloor: 'DECKING', 'picture-frame': 'DECK_JOINT', breaker: 'DECK_JOINT', fascia: 'RIMS', 'stair-stringer': 'STAIRS', tread: 'DECKING', riser: 'RIMS',
+  'field-board': 'DECKING', subfloor: 'DECKING', 'picture-frame': 'DECK_JOINT', breaker: 'DECK_JOINT', fascia: 'RIMS', 'stair-header': 'RIMS', 'stair-stringer': 'STAIRS', tread: 'DECKING', riser: 'RIMS',
   'stair-fascia': 'RIMS', landing: 'LANDING', 'rail-post': 'RAILING', rail: 'RAILING', picket: 'RAILING', glass: 'RAILING', cable: 'RAILING',
   'drink-rail': 'RAILING', 'skirt-board': 'DECKING', 'skirt-support': 'RIMS', gate: 'RAILING' }[part.kind] as CadLayer | undefined) ?? 'OUTLINE';
 
@@ -348,7 +348,7 @@ function pairedElevations(ctx: InstallerSheetContext, tier: Tier, parts: Part[],
   };
   append(front, left, 'FRONT / X PROJECTION'); append(side, right, 'SIDE / Y PROJECTION');
   wrapped(sheet, 62, 118, `Finished surface datum ${cadFeet(tier.heightFt * 12)} above grade. Dressed member faces and Z positions come from the shared assembly. Projected supports may coincide; match their X/Y coordinates in the cut index.`, 1090, 8.5, 12);
-  wrapped(sheet, 62, 155, 'Diagonal hatch identifies concrete cut sections. Lumber bearing and finish buildup are shown at actual model elevations. Stair/rail profiles and approved connection requirements are detailed separately.', 1090, 8, 11);
+  wrapped(sheet, 62, 155, 'Diagonal hatch identifies concrete cut sections. Lumber bearing and finish buildup are shown at actual model elevations. Stair/rail profiles and connection requirements are detailed separately.', 1090, 8, 11);
 }
 
 function skirtSideSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[]) {
@@ -395,14 +395,14 @@ function skirtSideSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[]) 
 }
 
 function stairSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[]) {
-  const stairParts = parts.filter(p => ['stair-stringer', 'tread', 'riser', 'stair-fascia'].includes(p.kind));
+  const stairParts = parts.filter(p => ['stair-stringer', 'stair-header', 'tread', 'riser', 'stair-fascia'].includes(p.kind));
   const flightIds = [...new Set(stairParts.map(p => p.assemblyId))];
   for (const flightId of flightIds) {
-    const flight = stairParts.filter(p => p.assemblyId === flightId), structure = flight.filter(p => p.kind === 'stair-stringer'), finish = flight.filter(p => p.kind !== 'stair-stringer');
+    const flight = stairParts.filter(p => p.assemblyId === flightId), structure = flight.filter(p => p.kind === 'stair-stringer' || p.kind === 'stair-header'), finish = flight.filter(p => p.kind !== 'stair-stringer' && p.kind !== 'stair-header');
     const bounds = pointsBounds(flight.flatMap(p => p.footprint));
     const plan = planSheet(ctx, tier, `${flightId} / TREADS + STRINGER SETOUT`, [...structure, ...finish], { bounds, lengths: false, dimensions: false, tagKinds: ['tread'],
       notes: ['Every tread, riser and stringer is a physical piece. Stringer stations below the finish are dimensioned at the head of the flight.',
-        'The cut profile and piece index retain exact cuts. Final top bearing, landing and attachment follow the selected approved detail.'] });
+        'The cut profile and piece index retain exact cuts. Final top bearing, landing and attachment follow the selected detail.'] });
     const stringerIds = new Set(structure.map(p => p.id));
     plan.sheet.entities.forEach(e => { if (e.sourcePartId && stringerIds.has(e.sourcePartId) && e.graphicRole === 'part-outline') e.layer = 'HIDDEN'; });
     dimension(plan.sheet, plan.at({ x: bounds.minX, y: bounds.minY }), plan.at({ x: bounds.maxX, y: bounds.minY }), -56);
@@ -503,7 +503,7 @@ function railSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[], conne
 }
 function connectionSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[], connections: Connection[]) {
   if (!connections.length) return;
-  const supportParts = parts.filter(p => ['post', 'beam', 'joist', 'rim', 'flat-nailer', 'support-carrier', 'stair-stringer', 'rail-post', 'landing'].includes(p.kind));
+  const supportParts = parts.filter(p => ['post', 'beam', 'joist', 'rim', 'flat-nailer', 'support-carrier', 'stair-stringer', 'stair-header', 'rail-post', 'landing'].includes(p.kind));
   const bounds = pointsBounds([...tier.deck.points, ...connections.map(c => c.point), ...supportParts.filter(p => p.kind === 'landing').flatMap(p => p.footprint)]);
   const { sheet: s, at } = planSheet(ctx, tier, 'CONNECTION LOCATION REGISTER', [], { bounds, context: supportParts, connections, lengths: false,
     notes: ['Each small diamond is a connection anchor at its saved X/Y location. Use the location register for connected part IDs; Deck parts CSV gives 6-decimal-inch X/Y/Z coordinates.',
@@ -533,13 +533,13 @@ function connectionSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[],
       text(page, left, 114, `${offset + column + 1} / ${kindLabel(c.kind)}`, 10, 'NOTES', true);
       wrapped(page, left, 136, `Occurrence ${c.id}; parts ${c.partIds.join(' + ')}.`, 500, 8, 11);
       wrapped(page, left, 172, c.hardware.map(h => `${h.quantity} ${h.unit} ${h.name}${h.spec ? ` / ${h.spec}` : ''}`).join('; '), 500, 8, 11);
-      if (c.kind === 'post-to-beam') wrapped(page, left, 198, 'UNRESOLVED / FIELD VERIFY: approved notch, cap and bearing detail before cutting.', 500, 7.5, 10, true);
+      if (c.kind === 'post-to-beam') wrapped(page, left, 198, 'FIELD VERIFY: notch, cap and bearing detail.', 500, 7.5, 10, true);
       text(page, left, 218, `ANCHOR XYZ: ${center.x.toFixed(4)}, ${center.y.toFixed(4)}, ${center.z.toFixed(4)} ft`, 8);
       const q = detailAt(center);
       page.entities.push({ type: 'circle', center: q, radius: 7, layer: 'HARDWARE', sourceConnectionId: c.id, graphicRole: 'connection-location' });
       crosshair(page, q, 15);
     });
-    wrapped(page, 70, 625, 'Crosshair/circle = assembly placement reference, not a drill hole. Connected wood faces are exact; the connector envelope, manufacturer hole pattern, embedment and edge distances require the selected approved detail.', 850, 8, 11);
+    wrapped(page, 70, 625, 'Crosshair/circle = assembly placement reference, not a drill hole. Connected wood faces are exact; the connector envelope, manufacturer hole pattern, embedment and edge distances require the selected detail.', 850, 8, 11);
   }
   const repeated = connections.filter(c => c.kind === 'deck-board-bearing' || c.kind === 'tread-to-stringer');
   const unique = connections.filter(c => c.kind !== 'deck-board-bearing' && c.kind !== 'tread-to-stringer');
@@ -593,7 +593,7 @@ function contactMatrix(ctx: InstallerSheetContext, tier: Tier, parts: Part[], co
         });
         line(page, { x: 42, y: y + 3 }, { x: left + columns.length * cell, y: y + 3 }, 'CENTER', .2);
       });
-      wrapped(page, 48, 639, 'Column stations are feet rounded to 0.01 ft. Member axes/contact coordinates: Deck parts CSV, 6 decimal inch places. XY* denotes a sloped/angled support. Product-specific fastener spacing and holes remain the approved installation detail.', 1120, 7.5, 10);
+      wrapped(page, 48, 639, 'Column stations are feet rounded to 0.01 ft. Member axes/contact coordinates: Deck parts CSV, 6 decimal inch places. XY* denotes a sloped/angled support. Product-specific fastener spacing and holes remain the manufacturer installation detail.', 1120, 7.5, 10);
     }
   }
 }

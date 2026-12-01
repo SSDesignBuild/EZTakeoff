@@ -32,11 +32,11 @@ const inches = (value: number) => `${Number(value.toFixed(3))} in`;
 const kindName = (kind: string) => kind.replace(/-/g, ' ');
 const layerFor = (part: Part): CadLayer => ({ footing: 'FOOTINGS', post: 'POSTS', beam: 'BEAMS', joist: 'JOISTS', rim: 'RIMS', 'flat-nailer': 'FINISH_SUPPORT',
   'nailer-carrier': 'JOISTS', 'support-carrier': 'JOISTS', 'field-board': 'DECKING', subfloor: 'DECKING', 'picture-frame': 'DECK_JOINT', breaker: 'DECK_JOINT', fascia: 'RIMS',
-  'stair-stringer': 'STAIRS', tread: 'DECKING', riser: 'RIMS', 'stair-fascia': 'RIMS', landing: 'LANDING', 'rail-post': 'RAILING', rail: 'RAILING',
+  'stair-header': 'RIMS', 'stair-stringer': 'STAIRS', tread: 'DECKING', riser: 'RIMS', 'stair-fascia': 'RIMS', landing: 'LANDING', 'rail-post': 'RAILING', rail: 'RAILING',
   picket: 'RAILING', glass: 'RAILING', cable: 'RAILING', 'drink-rail': 'RAILING', 'skirt-board': 'DECKING', 'skirt-support': 'JOISTS', gate: 'RAILING' } as Record<string, CadLayer>)[part.kind] ?? 'OUTLINE';
 const isFinish = (p: Part) => ['field-board', 'picture-frame', 'breaker', 'subfloor', 'fascia'].includes(p.kind);
 const isFraming = (p: Part) => ['joist', 'rim', 'beam', 'flat-nailer', 'nailer-carrier', 'nailer-support', 'support-carrier'].includes(p.kind);
-const isStair = (p: Part) => ['stair-stringer', 'tread', 'riser', 'stair-fascia', 'landing'].includes(p.kind);
+const isStair = (p: Part) => ['stair-stringer', 'stair-header', 'tread', 'riser', 'stair-fascia', 'landing'].includes(p.kind);
 const isRail = (p: Part) => ['rail-post', 'rail', 'picket', 'glass', 'cable', 'drink-rail', 'gate'].includes(p.kind);
 const isSkirt = (p: Part) => ['skirt-board', 'skirt-support'].includes(p.kind);
 const connectionPurpose = (c: Connection): ConstructionSheetPurpose =>
@@ -44,7 +44,7 @@ const connectionPurpose = (c: Connection): ConstructionSheetPurpose =>
     /board/.test(c.kind) ? 'decking' : 'framing';
 const connectionTitle = (kind: string) => ({ 'post-base': 'POST BASE / ANCHOR', 'post-to-beam': 'POST / BEAM', 'joist-end': 'JOIST ENDS',
   'joist-to-beam': 'JOIST / BEAM', 'deck-board-bearing': 'BOARD / SUPPORT', 'board-fastener-allowance': 'BOARD FASTENERS',
-  'flat-support-bearing': 'NAILER / CARRIER', 'support-carrier-end': 'CARRIER ENDS',
+  'flat-nailer-direct': 'NAILER / JOIST OR RIM', 'flat-support-bearing': 'NAILER / CARRIER', 'support-carrier-end': 'CARRIER ENDS',
   'stringer-to-rim': 'STRINGER TOP', 'tread-to-stringer': 'TREAD / STRINGER', 'riser-to-support': 'RISER / SUPPORT',
   'rail-post-mount': 'RAIL POST BASE', 'rail-to-post': 'RAIL / POST' } as Record<string, string>)[kind] ?? kindName(kind).toUpperCase();
 
@@ -123,7 +123,7 @@ function hardwareRows(sheet: ConstructionSheet, connections: Connection[], prefi
     const needed = Math.ceil((row.key.length + row.kind.length + hardware.length + 6) / 48) * 10 + 18;
     if (y + needed > maxY) { wrapped(sheet, 927, y, 'Additional connection allowances: Deck parts CSV / detailed mode.', 244, 7.5, 10); break; }
     text(sheet, 927, y, `${row.key}  ${connectionTitle(row.kind)}`, 8.5, 'NOTES', true); y += 13;
-    y = wrapped(sheet, 927, y, hardware || 'Use the approved connection detail.', 244, 8, 10.5) + 9;
+    y = wrapped(sheet, 927, y, hardware || 'Refer to the connection detail.', 244, 8, 10.5) + 9;
   }
   if (y < maxY - 25) wrapped(sheet, 927, y, 'Quantities above are installed allowances. Saved purchasing edits stay in the material order.', 244, 7.5, 10);
   // Purchase overrides are reported without assigning a stock package to a
@@ -228,7 +228,7 @@ function projectContext(assembly: ConstructionAssembly, source?: ConsultationPro
     if(layout.doorBlocked)issues.push(run.id+': screen door does not fit.');
   }
   for(const corner of cover.corners)shapes.push({id:corner.id,points:corner.footprint.map(([x,y])=>({x,y})),layer:'POSTS',closed:true});
-  if(cover.screenRuns.length)notes.push('Screen runs follow selected deck edges. Paired 2 x 2-7/8 corner framing at unposted turns; confirm receivers and guard approval.');
+  if(cover.screenRuns.length)notes.push('Screen runs follow selected deck edges. Paired 2 x 2-7/8 corner framing at unposted turns; confirm receiver and guard specifications.');
   planLightingAddons(project).fixtures.filter(f => f.mounting === 'ceiling').forEach((fixture, i) => {
     const [x, , y] = fixture.position, r = Math.max(.02, fixture.sizeFt[0] / 2);
     shapes.push({ id: `E-L${String(i + 1).padStart(2, '0')}`, label: `L${i + 1}`, layer: 'HARDWARE', closed: true,
@@ -248,7 +248,7 @@ function overview(ctx: CrewContext, assembly: ConstructionAssembly, materials: M
     'Post-center chains include outside X/Y datum offsets. Dense stations use coordinate notes from the plan minimum X/Y bounds.',
     ...postSetoutNotes(assembly, sheet.scale),
     ...context.notes,
-    'Use Deck parts CSV for every part, cut, endpoint and contact coordinate. Detailed mode retains full engineering registers.',
+    'Use Deck parts CSV for every part, cut, endpoint and contact coordinate. Detailed mode includes full member and connection registers.',
   ]), materials);
   assembly.tiers.forEach((tier, i) => {
     const parts = assembly.parts.filter(p => p.tierId === tier.id), connections = orphan.filter(c => c.tierId === tier.id), box = boxes[i], extent = extents[i];
@@ -334,7 +334,7 @@ function framingSheet(ctx: CrewContext, assembly: ConstructionAssembly, material
   hardwareRows(sheet, connections, 'F', noteList(sheet, [
     ...assembly.tiers.map(t => `${t.label}: ${t.deck.joistSize} joists; double ${t.deck.beamMemberSize} beams. Outlines are actual dressed cuts.`),
     `${nailers.length} flat nailer cuts: hatched wide face HORIZONTAL, top flush with joists. Dashed transverse carriers sit below the flat face. See actual sizes below plan.`,
-    'Rim corner seams are staggered. Post / beam cuts are FIELD VERIFY; approved bearing/notch/cap detail is unresolved.',
+    'Rim corner seams are staggered. Post / beam cuts: field verify bearing, notch and cap specifications.',
   ]), materials);
   assembly.tiers.forEach((tier, i) => {
     const selected = parts.filter(p => p.tierId === tier.id), contacts = connections.filter(c => c.tierId === tier.id), box = boxes[i], posts = assembly.parts.filter(p => p.tierId === tier.id && p.kind === 'post');
@@ -492,7 +492,7 @@ function sideElevation(ctx: CrewContext, assembly: ConstructionAssembly, materia
     const connections = contacts.filter(c => c.tierId === tier.id); view.connectionIds = connections.map(c => c.id);
     contactSymbols(sheet, connections, p => at(station(p), p.z), box, false);
   });
-  noteFooter(sheet, 'ELEVATION DATUM IS THE SAVED GRADE PLANE. Grade slopes, approved footing embedment and post connection cuts require field verification.');
+  noteFooter(sheet, 'ELEVATION DATUM IS THE SAVED GRADE PLANE. Field verify grade slopes, footing embedment and post connection cuts.');
 }
 
 function footingSheet(ctx: CrewContext, assembly: ConstructionAssembly, materials: MaterialItem[]) {
@@ -522,8 +522,8 @@ function footingSheet(ctx: CrewContext, assembly: ConstructionAssembly, material
   hardwareRows(sheet, connections, 'B', noteList(sheet, [
     ...ctx.set.modelFacts.map(t => `${t.tier}: ${t.postCount} round footings, ${t.footingDiameterIn} in diameter x ${t.footingDepthIn} in deep; ${t.concreteBags} x 80 lb bags.`),
     ...landingNotes,
-    'Exact saved dimensions are shown. They are not a universal frost depth or bearing design. Verify soil, frost, base preparation and approved reinforcement.',
-    'Base / anchor symbols locate a connection. Product, embedment, edge distances and drilling require the approved detail.',
+    'Exact saved dimensions are shown. Verify site soil, frost, base preparation and reinforcement.',
+    'Base / anchor symbols locate a connection. Refer to product details for embedment, edge distances and drilling.',
   ]), materials);
   const f = 864 / sheet.scale;
   types.forEach((p, i) => {
@@ -579,8 +579,8 @@ function stairSheet(ctx: CrewContext, assembly: ConstructionAssembly, materials:
   const contacts = assembly.connections.filter(c => connectionPurpose(c) === 'stairs' && c.partIds.some(id => partIds.has(id)));
   hardwareRows(sheet, contacts, 'S', noteList(sheet, [
     'Plan shows individual tread boards, risers, side skins, stringer spacing and selected landing. Profile follows the actual cut stringer, not a schematic stair slope.',
-    ...flights.map(f => `${f.id}: ${f.parts.filter(p => p.kind === 'stair-stringer').length} stringers; cut stock length ${ft(f.stringer.cutLengthFt)}. Verify approved top and bottom bearing.`),
-    'Dimensions label actual run/rise and tread width. Tread support, nosing, guard and landing requirements need the approved project detail.',
+    ...flights.map(f => `${f.id}: ${f.parts.filter(p => p.kind === 'stair-stringer').length} stringers; cut stock length ${ft(f.stringer.cutLengthFt)}. Verify top and bottom bearing details.`),
+    'Dimensions label actual run/rise and tread width. Tread support, nosing, guard and landing requirements follow the project detail.',
   ]), materials);
   flights.forEach((flight, i) => {
     const { parts, stringer, station, stationAxis } = flight, box = planBoxes[i], profileBox = elevationBoxes[i], connections = contacts.filter(c => c.partIds.some(id => parts.some(p => p.id === id)));
@@ -631,7 +631,7 @@ function railingSheet(ctx: CrewContext, assembly: ConstructionAssembly, material
     'Plan shows the configured guard runs, actual post centers, gates and stair rails. Enclosed wall edges suppress replaced level guard runs.',
     `${parts.filter(p => p.kind === 'rail-post').length} actual rail posts; ${parts.filter(p => p.kind === 'rail').length} rail members. Post-center chains reference the saved plan datum.`,
     'Elevation examples retain selected kit envelope and pitch. Kit caps, sleeves and brackets are representative; use supplier shop details for cuts/holes.',
-    'Guard height is a configured model value. Verify the approved guard, attachment and stair handrail requirements for the project.',
+    'Guard height is a configured model value. Verify guard, attachment and stair handrail specifications.',
   ]), materials);
   assembly.tiers.forEach((tier, i) => {
     const selected = parts.filter(p => p.tierId === tier.id), connections = contacts.filter(c => c.tierId === tier.id), box = boxes[i], extent = extents[i];
@@ -654,7 +654,7 @@ function railingSheet(ctx: CrewContext, assembly: ConstructionAssembly, material
     dimension(sheet, elev(0, eb.minY), elev(len, eb.minY), 25, ft(len));
     dimension(sheet, elev(eb.minX, eb.minY), elev(eb.minX, eb.maxY), -22, `${ft(eb.maxY - eb.minY)} ENVELOPE`);
   });
-  if (assembly.tiers.length > 1) noteFooter(sheet, 'KIT PROFILES ARE REPRESENTATIVE ENVELOPES. Use approved rail/post connection hardware and selected supplier details.');
+  if (assembly.tiers.length > 1) noteFooter(sheet, 'KIT PROFILES ARE REPRESENTATIVE ENVELOPES. Refer to rail/post connection hardware and selected supplier details.');
 }
 
 export function addCrewAssemblySheets(ctx: CrewContext, assembly: ConstructionAssembly, materials: MaterialItem[], project?: ConsultationProject) {

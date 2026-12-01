@@ -12,6 +12,7 @@ import { planConstructionStair } from './constructionStairs';
 export { DECK_BOARD_FACE_FT, DECK_GAP_FT } from './deckBoardDimensions';
 
 export interface DeckInputs {
+  finishSupportMethod?: string | number | boolean;
   deckShape?: string | number | boolean;
   attachment?: string | number | boolean;
   boardRun?: string | number | boolean;
@@ -809,7 +810,7 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
   const blockingRows = Math.max(0, pictureFrameCount) + Math.max(0, breakerBoardCount);
   const finishSupport=planDeckFinishSupport({points,edgeSegments:segments,joistDirection,
     joistPositions:joistAxisPositions,pictureFrameSegments,pictureFrameCount,breakerBoardCount,breakerBoardPositions,
-    pictureFrameFaceFts,breakerFaceFts,fasciaThicknessFt,joistSize,houseEdgeIndices,pictureFrameHouseSide});
+    pictureFrameFaceFts,breakerFaceFts,fasciaThicknessFt,joistSize,houseEdgeIndices,pictureFrameHouseSide,finishSupportMethod:inputs.finishSupportMethod==='lowered-carriers'?'lowered-carriers':'direct'});
   const blockingLf = round2(finishSupport.totalLinearFt+finishSupport.carriers.reduce((sum,p)=>sum+p.lengthFt,0));
   const blockingCount = finishSupport.pieces.length+finishSupport.carriers.length;
   const blockingBoardCount = [...finishSupport.stock,...finishSupport.carrierStock].reduce((sum,stock)=>sum+stock.quantity,0);

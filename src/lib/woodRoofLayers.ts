@@ -1,0 +1,248 @@
+import {readWoodDrainage} from './woodRoofServices';
+import type {MaterialItem} from './types';
+import {sheathingSupports,placeSheathingPanelFasteners,type WoodSheathingFastener} from './woodSheathingFasteners';
+import type {WoodPartKind,WoodPoint,WoodRoofFace,WoodSolid,WoodValues} from './woodRoofModel';
+import {UNION_PROFILES,UNION_SIGNATURE_200,type UnionProfile,type UnionColor,type WoodRoofCover} from './woodRoofCatalog';
+
+// All dimensions in feet except explicit In properties. These are measured
+// layout quantities, not a substitute for an approved structural assembly.
+const EPS=1e-8, GAP=1/96;
+const num=(v:unknown,d:number,min:number,max:number)=>Number.isFinite(Number(v))?Math.max(min,Math.min(max,Number(v))):d;
+const str=(v:unknown,d='')=>String(v??d).trim();
+export function readWoodLayers(v:WoodValues){
+ const sheet=String(v.woodSheathingIn??'0.4375');
+ return {sheathingIn:[.4375,.5,.625,.75].includes(Number(sheet))?Number(sheet):.4375,
+  sheetSku:str(v.woodSheathingSku,'APA rated roof sheathing (confirm span rating)'),
+  blockingDepthIn:num(v.woodBlockingDepthIn,3.5,1.5,11.25),
+  nailSku:str(v.woodSheathingNailSku),nailEdgeIn:num(v.woodSheathingNailEdgeIn,0,0,12),nailFieldIn:num(v.woodSheathingNailFieldIn,0,0,24),
+  roofColor:str(v.woodShingleColor,'Charcoal'),membraneColor:str(v.woodMembraneColor,'#535357'),
+  polySystem:str(v.woodPolySystem,'Hercules')==='Apollo'?'Apollo':'Hercules',polyColor:str(v.woodPolyColor,'Clear'),polyWidthIn:num(v.woodApolloCoverageIn,0,0,96),polyThicknessMm:num(v.woodApolloThicknessMm,0,0,32),polyMaxSpacingIn:num(v.woodPolySupportSpacingIn,19,6,36),polySupportWidthIn:num(v.woodPolySupportWidthIn,1.5,1.5,5.5),polySupportDepthIn:num(v.woodPolySupportDepthIn,1.5,1.5,5.5),
+  ceilingFaceIn:num(v.woodCeilingFaceIn,5.5,1,16),ceilingThicknessIn:num(v.woodCeilingThicknessIn,.75,.25,1.5),ceilingColor:str(v.woodCeilingColor,'#c4a276'),ceilingDropIn:num(v.woodCeilingDropIn,2,0,18),
+  fasciaHeightIn:num(v.woodTrimFasciaIn,7.25,3.5,14),fasciaThicknessIn:num(v.woodTrimFasciaThicknessIn,.75,.25,2),trimColor:str(v.woodTrimColor,'#f4f2eb'),
+  wrapThicknessIn:num(v.woodWrapThicknessIn,.75,.018,1.5),wrapColor:str(v.woodWrapColor,'#f4f2eb'),
+  soffitFaceIn:num(v.woodSoffitFaceIn,12,3,24),soffitThicknessIn:num(v.woodSoffitThicknessIn,.375,.125,.75),
+  masterRibRidgeLapIn:num(v.woodMasterRibRidgeLapIn,0,0,23.99),
+  rakeBacking:v.woodRakeBacking===true||v.woodRakeBacking==='true',rakeSpacingIn:num(v.woodRakeSpacingIn,24,12,48),rakeDepthIn:num(v.woodRakeDepthIn,3.5,3.5,11.25),ceilingBacking:v.woodCeilingBacking===true||v.woodCeilingBacking==='true',ceilingBackingDepthIn:num(v.woodCeilingBackingDepthIn,1.5,.75,5.5),ceilingHangerSpacingIn:num(v.woodCeilingHangerSpacingIn,48,12,96),
+  gutterDiaIn:num(v.woodGutterDiaIn,6,4,8),gutterThicknessIn:num(v.woodGutterThicknessIn,.032,.02,.05),
+  footingDiameterIn:num(v.woodFootingDiameterIn,0,0,48),footingDepthIn:num(v.woodFootingDepthIn,0,0,72),
+  finishFastenerSku:str(v.woodFinishFastenerSku),finishFastenersPerPart:Math.floor(num(v.woodFinishFastenersPerPart,0,0,1000)),
+ };
+}
+interface Frame {shape:'lean-to'|'gable';cover:WoodRoofCover;metalProfile:UnionProfile;metalColor:UnionColor;ceiling:string;postWrap:string;beamWrap:string;fascia:boolean;soffit:boolean;gutter:boolean;gableEnd:string;clearHeight:number;baseY:number;x:number;z:number;width:number;depth:number;eave:number;rake:number;pitch:number;base:string;mount:string;}
+const pt=(p:WoodPoint)=>p.slice() as WoodPoint;
+const mix=(a:WoodPoint,b:WoodPoint,t:number)=>a.map((x,i)=>x+(b[i]-x)*t) as WoodPoint;
+function prism(a:WoodPoint[],b:WoodPoint[]){const n=a.length;return {vertices:[...a,...b],faces:[Array.from({length:n},(_,i)=>n-i-1),Array.from({length:n},(_,i)=>n+i),...a.map((_,i)=>[i,(i+1)%n,(i+1)%n+n,i+n])]};}
+function box(a:WoodPoint,b:WoodPoint){const ring=(y:number):WoodPoint[]=>[[a[0],y,a[2]],[b[0],y,a[2]],[b[0],y,b[2]],[a[0],y,b[2]]];return prism(ring(a[1]),ring(b[1]));}
+const bounds=(p:WoodSolid)=>({lo:[0,1,2].map(i=>Math.min(...p.vertices.map(v=>v[i]))) as WoodPoint,hi:[0,1,2].map(i=>Math.max(...p.vertices.map(v=>v[i]))) as WoodPoint});
+const fmt=(v:number)=>(v*12).toFixed(3)+' in';
+const cuts=(end:number,step:number)=>{const count=Math.ceil(end/step-EPS);return [...Array.from({length:count},(_,i)=>i*step),end];};
+const atIntervals=(lo:number,hi:number,max:number)=>{if(hi<lo+EPS)return [lo];const n=Math.max(1,Math.ceil((hi-lo)/max-EPS));return Array.from({length:n+1},(_,i)=>lo+(hi-lo)*i/n);};
+/** Select panel joints at measured framing stations, not arbitrary 8 ft cuts.
+ * Rake strips outside framing are explicitly blocked from procurement. */
+export function sheathingJoints(length:number,stations:number[],offset:boolean){
+ const interior=stations.filter(x=>x>EPS&&x<length-EPS).sort((a,b)=>a-b);const result=[0];let start=0;
+ while(length-start>8+EPS){const limit=start+(offset&&result.length===1?4:8);const possible=interior.filter(x=>x>start+EPS&&x<=limit+EPS);const next=possible[possible.length-1];if(next===undefined)return null;result.push(next);start=next;}
+ result.push(length);return result;
+}
+// MasterRib major and minor ribs traced from the manufacturer published profile
+// FL9555.6-R5 p4. 9 in pitch and .75 in major height are dimensioned; intermediate
+// horizontal trace stations and minor ribs are approximate, not die geometry.
+const MASTER_TRACE:[[number,number],...[number,number][]]=[[0,.75],[.20,.75],[.35,.63],[.50,.63],[.92,0],[2.45,0],[2.72,.14],[3.48,.14],[3.75,0],[5.25,0],[5.52,.14],[6.28,.14],[6.55,0],[8.08,0],[8.50,.63],[8.65,.63],[8.80,.75],[9,.75]];
+function nominalRibProfile(profile:UnionProfile,width:number){const spec=UNION_PROFILES[profile],pitch=spec.ribPitchIn;
+ const trace=profile.startsWith('MasterRib')?MASTER_TRACE:[[0,spec.ribHeightIn],[.25,spec.ribHeightIn],[.65,0],[pitch-.65,0],[pitch-.25,spec.ribHeightIn],[pitch,spec.ribHeightIn]];
+ const points:[number,number][]=[];const total=width*12;
+ for(let offset=0;offset<total-EPS;offset+=pitch){for(let j=0;j<trace.length-1;j++){const [x,h]=trace[j],[nx,nh]=trace[j+1],u=offset+x,next=offset+nx;if(u>=total-EPS)break;if(!points.length||u-points[points.length-1][0]>EPS)points.push([u,h]);if(next>=total-EPS){points.push([total,h+(nh-h)*(total-u)/(next-u)]);break;}}}
+ return points.map(([x,h])=>[x/12,h/12] as [number,number]);
+}
+export function addWoodRoofLayers(values:WoodValues,c:Frame,faces:WoodRoofFace[],frameParts:WoodSolid[],schedule:boolean,proposal=false){
+ const d=readWoodLayers(values),parts:WoodSolid[]=[],materials:MaterialItem[]=[],issues:string[]=[],notes:string[]=[];const sheathingFasteners:WoodSheathingFastener[]=[];let roofPanelCount=0,blockingConflicts=0,fastenerIssues=0;
+ const counters=new Map<string,number>();
+ const add=(kind:WoodPartKind,description:string,solid:ReturnType<typeof prism>,lengthFt:number,section:string,color:string,areaSqFt?:number)=>{
+  const n=(counters.get(kind)??0)+1;counters.set(kind,n);const p:WoodSolid={id:`WL-${kind.toUpperCase()}-${String(n).padStart(4,'0')}`,kind,description,...solid,lengthFt,section,color,areaSqFt};parts.push(p);return p;
+ };
+ const row=(name:string,category:string,quantity:number,unit:string,stockRecommendation:string,detail?:string)=>{if(quantity>EPS)materials.push({name,category:'Wood roof / '+category,quantity,unit,stockRecommendation,notes:detail});};
+ const framed=frameParts.filter(p=>p.kind==='rafter');const alongAxis=c.shape==='gable'?2:0,alongOrigin=c.shape==='gable'?c.z:c.x;
+ const baseStations=[...new Set(framed.map(p=>{const b=bounds(p);return Math.round(((b.lo[alongAxis]+b.hi[alongAxis])/2-alongOrigin+c.rake)*1e8)/1e8;}))].sort((a,b)=>a-b);
+ const frameLength=c.shape==='gable'?c.depth:c.width;
+ const cos=1/Math.hypot(1,c.pitch/12);const sh=d.sheathingIn/12;
+ const addBox=(k:WoodPartKind,name:string,a:WoodPoint,b:WoodPoint,len:number,section:string,color:string)=>add(k,name,box(a,b),len,section,color);
+ const alongBox=(kind:WoodPartKind,name:string,a:WoodPoint,b:WoodPoint,width:number,height:number,color:string,section:string)=>{
+  // horizontal or sloped longitudinal member, with plumb ends
+  const dx=b[0]-a[0],dz=b[2]-a[2],horizontal=Math.hypot(dx,dz);if(horizontal<EPS)return;
+  const nx=-dz/horizontal*width/2,nz=dx/horizontal*width/2;
+  const ring=(h:number):WoodPoint[]=>[[a[0]+nx,a[1]+h,a[2]+nz],[b[0]+nx,b[1]+h,b[2]+nz],[b[0]-nx,b[1]+h,b[2]-nz],[a[0]-nx,a[1]+h,a[2]-nz]];
+  return add(kind,name,prism(ring(-height),ring(0)),Math.hypot(horizontal,b[1]-a[1]),section,color);
+ };
+ for(const face of faces){const L=face.lengthFt,S=face.slopeLengthFt,[a,b,,e]=face.corners;
+  // vertical offset equals normal thickness / cos; keeps the same plan edges.
+  const p=(t:number,s:number,h=0):WoodPoint=>{const q=mix(a,b,t/L);return [q[0]+(e[0]-a[0])*s/S,q[1]+(e[1]-a[1])*s/S+h/cos,q[2]+(e[2]-a[2])*s/S];};
+  const slab=(k:WoodPartKind,name:string,t0:number,t1:number,s0:number,s1:number,low:number,high:number,color:string,sec:string)=>{
+   const ring=(h:number)=>[p(t0,s0,h),p(t1,s0,h),p(t1,s1,h),p(t0,s1,h)];return add(k,name,prism(ring(low),ring(high)),Math.max(t1-t0,s1-s0),sec,color,(t1-t0)*(s1-s0));};
+  const rakeReady=c.rake< EPS||(d.rakeBacking&&c.rake>=1.5/12&&d.rakeDepthIn<=Math.min(...framed.map(p=>p.section==='2x6'?5.5:p.section==='2x8'?7.25:p.section==='2x10'?9.25:11.25)));
+  const stationSet=rakeReady&&c.rake>EPS?[.75/12,...baseStations,L-.75/12]:baseStations;
+  if(c.rake>EPS&&rakeReady){
+   // Ladder frame with flush sheathing bearing. The fly members run in the
+   // slope direction; rungs fill the actual clear gap, never over the rafters.
+   for(const t of [0,L-1.5/12]){const solid=slab('rake-backing','Fly rafter — ladder-frame member',t,t+1.5/12,0,S,-d.rakeDepthIn/12,0,'#bd986a',`1.5 x ${d.rakeDepthIn} in actual`);solid.lengthFt=S;}
+   const gaps:[[number,number],[number,number]]=[[1.5/12,baseStations[0]-.75/12],[baseStations[baseStations.length-1]+.75/12,L-1.5/12]];
+   const rowEdges=cuts(S,4);for(const [lo,hi] of gaps){if(hi-lo<=EPS)continue;for(const station of atIntervals(0,S,d.rakeSpacingIn/12)){const s0=Math.max(0,Math.min(S-1.5/12,station-.75/12)),s1=s0+1.5/12;
+    // The sheathing edge-block row already occupies this same bearing strip.
+    if(c.cover!=='polycarbonate'&&rowEdges.some(e=>Math.abs(Math.max(0,Math.min(S-1.5/12,e-.75/12))-s0)<1.5/12-EPS))continue;
+    const solid=slab('rake-backing','Ladder-frame lookout block',lo,hi,s0,s1,-d.rakeDepthIn/12,0,'#bd986a',`1.5 x ${d.rakeDepthIn} in actual`);solid.lengthFt=hi-lo;}}
+  }
+  let roofTop=0;
+  if(c.cover!=='polycarbonate'){
+   const panels:{id:string;t0:number;t1:number;s0:number;s1:number}[]=[];
+   const rows=cuts(S,4);for(let r=0;r<rows.length-1;r++){
+    const js=sheathingJoints(L,stationSet,r%2===1);if(!js){fastenerIssues++;issues.push(`${face.id}: no supported sheathing joint within the 8 ft sheet length.`);continue;}
+    const lo=rows[r]+(r?GAP/2:0),hi=rows[r+1]-(r<rows.length-2?GAP/2:0);
+    for(let j=0;j<js.length-1;j++){const t0=js[j]+(j?GAP/2:0),t1=js[j+1]-(j<js.length-2?GAP/2:0);if(t1-t0<EPS||hi-lo<EPS){fastenerIssues++;issues.push(`${face.id}: degenerate sheathing cut after panel gaps; review roof layout.`);continue;}
+     const panel=slab('sheathing',`${d.sheetSku||'Roof sheathing'} cut`,t0,t1,lo,hi,0,sh,'#b9aa8f',`${d.sheathingIn} in; ${fmt(t1-t0)} x ${fmt(hi-lo)}`);
+     panels.push({id:panel.id,t0,t1,s0:lo,s1:hi});
+    }
+   }
+   // Edge blocks at actual sheathing row boundaries. Both end rows included;
+   // gable ridge blocking stops at the existing ridge structure. Measured
+   // lengths, not an engineering assertion of required blocking depth.
+   const blockDepth=d.blockingDepthIn/12,thick=1.5/12;
+   for(const s of rows){const s0=Math.max(0,Math.min(S-thick,s-thick/2)),s1=s0+thick;for(let j=1;j<stationSet.length;j++){
+    const t0=stationSet[j-1]+.75/12,t1=stationSet[j]-.75/12;if(t1-t0<EPS)continue;
+    const solid=slab('roof-blocking','Sheathing edge blocking',t0,t1,s0,s1,-blockDepth,0,'#bb986a',`1-1/2 x ${d.blockingDepthIn} in`);solid.lengthFt=t1-t0;const bb=bounds(solid);if(frameParts.some(p=>{if(p.kind!=='beam'&&p.kind!=='ridge'&&p.kind!=='ledger'&&p.kind!=='existing-bearing')return false;const b=bounds(p);return b.lo.every((v,i)=>Math.min(b.hi[i],bb.hi[i])-Math.max(v,bb.lo[i])>EPS);})) {parts.pop();blockingConflicts++;}
+   }}
+   if((schedule||proposal)&&d.nailSku&&d.nailEdgeIn>0&&d.nailFieldIn>0&&rakeReady){
+    const supports=sheathingSupports(face,[...frameParts,...parts]);
+    for(const panel of panels){const result=placeSheathingPanelFasteners(face,panel.id,panel,supports,d.nailEdgeIn,d.nailFieldIn,sh);if(result.issue){fastenerIssues++;issues.push(panel.id+': '+result.issue);}else sheathingFasteners.push(...result.fasteners);}
+   }
+   roofTop=sh;
+   // Underlayment coverage only; selected roll laps and starter details must be
+   // confirmed. Keep a distinct layer for section and 3D inspection.
+   const plies=c.cover==='shingles'&&c.pitch<4?2:1;
+   for(let i=0;i<plies;i++)slab('underlayment',c.cover==='membrane'?'Self-adhered base coverage':'Roof deck protection coverage',0,L,0,S,roofTop+i*.001,roofTop+(i+1)*.001,'#53504c','Net sloped coverage; thickness display allowance');
+   roofTop+=plies*.001;
+   if(c.cover==='metal'){
+    const spec=UNION_PROFILES[c.metalProfile],cover=spec.coverageIn/12,count=Math.ceil(L/cover-EPS);
+    for(let j=0;j<count;j++){const from=j*cover,to=Math.min(L,from+cover);if(to-from<EPS)continue;const profile=nominalRibProfile(c.metalProfile,to-from),thickness=(spec.gauge===29?.0142:.0187)/12;
+     const section=profile.map(([t,h])=>[from+t,roofTop+h] as [number,number]);const outline=[...section,...section.slice().reverse().map(([t,h])=>[t,h-thickness] as [number,number])];const ring=(s:number)=>outline.map(([t,h])=>p(t,s,h));
+     add('roof-panel',`${spec.name} ${spec.gauge} ga nominal rib profile`,prism(ring(0),ring(S)),S,`${fmt(to-from)} effective coverage`,UNION_SIGNATURE_200[c.metalColor],(to-from)*S);roofPanelCount++;
+    }
+   }else if(c.cover==='shingles'){
+    const exposure=5.625/12,nominalWidth=39.375/12,courseCount=Math.ceil(S/exposure-EPS),color=({'Charcoal':'#414348','Weathered Wood':'#756e61','Pewter Gray':'#7c8084','Barkwood':'#655346'} as Record<string,string>)[d.roofColor]??'#414348';
+    const reverse=e[1]<a[1]; // lay exposed courses from low to high
+    for(let k=0;k<courseCount;k++){const q0=k*exposure,q1=Math.min(S,q0+exposure),s0=reverse?S-q1:q0,s1=reverse?S-q0:q1;const tJ=[0,...Array.from({length:Math.ceil(L/nominalWidth)+1},(_,j)=>j*nominalWidth+(k%4)*nominalWidth/4).filter(t=>t>EPS&&t<L-EPS),L];for(let j=1;j<tJ.length;j++){
+      // Shingle exposed face geometry is kept distinct from purchase coverage.
+      const shade=(j*13+k*7)%5,base=parseInt(color.slice(1),16),rgb=[(base>>16)&255,(base>>8)&255,base&255].map(x=>Math.max(0,Math.min(255,x+(shade-2)*4)).toString(16).padStart(2,'0')).join('');
+      slab('roof-cover','Timberline HDZ exposed course',tJ[j-1],tJ[j],s0,s1,roofTop,roofTop+.009,'#'+rgb,'Nominal 5-5/8 in exposure');
+    }}
+   }else slab('roof-cover','LIBERTY granulated cap surface',0,L,0,S,roofTop,roofTop+.005,d.membraneColor,'Net cap surface');
+  }else{
+   const herc=d.polySystem==='Hercules',max=Math.min(d.polyMaxSpacingIn,herc?36:24)/12,minPitch=herc?.25:.5;
+   if(c.pitch<minPitch-EPS)issues.push(`${d.polySystem}: roof pitch below manufacturer recommendation ${minPitch}:12.`);
+   const pw=d.polySupportWidthIn/12,ph=d.polySupportDepthIn/12;roofTop=ph;const ss=atIntervals(pw/2,S-pw/2,max);
+   for(const s of ss){const part=slab('purlin','Polycarbonate support purlin',0,L,s-pw/2,s+pw/2,0,ph,'#bf9869',`${d.polySupportWidthIn} x ${d.polySupportDepthIn} in actual`);part.lengthFt=L;}
+   const width=(herc?23.625:d.polyWidthIn)/12,thickness=(herc?8:d.polyThicknessMm)/304.8;
+   if(width<=EPS||thickness<=EPS){issues.push('Apollo panel effective installed width and thickness must be confirmed from selected supplier order. No invented panel cut count.');}
+   else{
+    const count=herc?Math.round(L/width):Math.ceil(L/width-EPS);
+    if(herc&&(count<1||Math.abs(L-count*width)>1/192)){issues.push(`${face.id}: Hercules panels cannot be ripped in width. Roof coverage ${fmt(L)} does not match ${count} x 23-5/8 in; adjust framing and supplier edge profile allowance.`);}
+    else{const color=d.polyColor==='Bronze'?'#957f61':d.polyColor==='Ice White'?'#e1e7e8':'#b4d3dc';for(let j=0;j<count;j++){const t0=j*width,t1=Math.min(L,(j+1)*width);slab('polycarbonate',`${d.polySystem} multiwall panel coverage`,t0,t1,0,S,ph,ph+thickness,color,`${fmt(t1-t0)} coverage / ${herc?8:d.polyThicknessMm} mm`);roofPanelCount++;}
+     row(`${d.polySystem} panel cuts — ${d.polyColor}`,'polycarbonate',count,'panels',fmt(S)+' each',`Face ${face.id}. No width rip of Hercules panels; order matching stock/custom lengths and exact proprietary connectors.`);
+     row(`${d.polySystem} longitudinal seam coverage`,'polycarbonate',Math.max(0,count-1)*S,'lin ft','Net internal seams','Supplier connectors/edge closures, flute tape, clips and approved screws remain required.');
+    }
+   }
+   if(c.shape==='gable')issues.push('Polycarbonate gable ridge closure and expansion details must be confirmed with the selected system supplier.');
+   issues.push('Polycarbonate support/panel connector, thermal expansion, end closures and project load schedule require supplier review; coverage is not a certified kit BOM.');
+  }
+  // Fascia follows each measured roof edge. Vertical plumb fascia, not a
+  // world-space rectangular color panel. Gable ridge is not a fascia edge.
+  const fh=d.fasciaHeightIn/12,ft=d.fasciaThicknessIn/12;
+  const edgeYs=[a[1],e[1]];const highEnd=edgeYs[0]>edgeYs[1]?0:1;const eaves=c.shape==='gable'||c.mount!=='freestanding'?[1-highEnd]:[0,1];
+  if(c.fascia){for(const k of eaves){const s=k*S,pa=p(0,s,roofTop),pb=p(L,s,roofTop);const sign=k?1:-1,ds=(e[0]-a[0])/S,dz=(e[2]-a[2])/S;const h=Math.hypot(ds,dz);for(const q of [pa,pb]){q[0]+=sign*ds/h*ft/2;q[2]+=sign*dz/h*ft/2;}alongBox('fascia','Eave fascia',pa,pb,ft,fh,d.trimColor,`${d.fasciaThicknessIn} x ${d.fasciaHeightIn} in`);}
+   for(const t of [0,L]){const pa=p(t,0,roofTop),pb=p(t,S,roofTop),dir=t===0?-1:1;pa[alongAxis]+=dir*ft/2;pb[alongAxis]+=dir*ft/2;alongBox('fascia','Rake fascia',pa,pb,ft,fh,d.trimColor,`${d.fasciaThicknessIn} x ${d.fasciaHeightIn} in`);}
+  }
+  if(c.soffit&&c.eave>EPS){const depth=Math.min(S,c.eave/cos),faceWidth=d.soffitFaceIn/12;for(const k of eaves){const s=k*S,y=p(0,s,roofTop)[1]-fh;const inward=k===0?1:-1;const runs=cuts(L,faceWidth);for(let j=1;j<runs.length;j++){const corners=[p(runs[j-1],s),p(runs[j],s),p(runs[j],s+inward*depth),p(runs[j-1],s+inward*depth)].map(q=>[q[0],y,q[2]] as WoodPoint);const lower=corners.map(q=>[q[0],q[1]-d.soffitThicknessIn/12,q[2]] as WoodPoint);add('soffit','Eave soffit panel cut',prism(lower,corners),c.eave,`${fmt(runs[j]-runs[j-1])} face; ${d.soffitThicknessIn} in thick`,d.trimColor,(runs[j]-runs[j-1])*c.eave);}}}
+  if(c.gutter){const k=1-highEnd,s=k*S,r=d.gutterDiaIn/24,wall=d.gutterThicknessIn/12,ds=(e[0]-a[0])/S,dz=(e[2]-a[2])/S,h=Math.hypot(ds,dz),sign=k?1:-1,nx=sign*ds/h,nz=sign*dz/h;
+   // Measured half-round trough cross-section, open at top; not a fake solid box.
+   const drain=readWoodDrainage(values),grade=drain.gradeInPerFt/12;
+   const ring=(t:number)=>{const q=p(t,s,roofTop);q[0]+=nx*(r+ft);q[2]+=nz*(r+ft);q[1]-=.06;const endDistance=drain.outlets==='left'?L-t:drain.outlets==='right'?t:drain.outlets==='both'?Math.abs(t-L/2):0;q[1]-=endDistance*grade;const point=(rr:number,theta:number):WoodPoint=>[q[0]+nx*rr*Math.cos(theta),q[1]-rr*Math.sin(theta),q[2]+nz*rr*Math.cos(theta)];return [...Array.from({length:17},(_,i)=>point(r,i*Math.PI/16)),...Array.from({length:17},(_,i)=>point(r-wall,(16-i)*Math.PI/16))];};
+   const intervals=drain.outlets==='both'?[[0,L/2,' left run'],[L/2,L,' right run']] as const:[[0,L,'']] as const;
+   for(const [start,end,label] of intervals)add('gutter','Half-round gutter trough'+label,prism(ring(start),ring(end)),(end-start)*Math.hypot(1,drain.outlets==='none'?0:grade),`${d.gutterDiaIn} in nominal half-round`,d.trimColor);
+  }
+ }
+ // Full-height side skins around a measured post or beam pack. Beam wraps are
+ // fitted to the combined pack, not to each ply (prevents double counting).
+ const wrap=(kind:'post-wrap'|'beam-wrap',name:string,lo:WoodPoint,hi:WoodPoint,axis:0|1|2,material:string)=>{
+  const th=(material==='coil'?Math.min(d.wrapThicknessIn,.032):d.wrapThicknessIn)/12;const dims=[0,1,2].filter(i=>i!==axis);const [u,v]=dims;const len=hi[axis]-lo[axis];
+  const skin=(a:WoodPoint,b:WoodPoint)=>addBox(kind,`${material.toUpperCase()} ${name} face`,a,b,len,`${fmt(th)} thickness; ${fmt(b[u]-a[u])} x ${fmt(b[v]-a[v])}`,d.wrapColor);
+  for(const side of [-1,1]){const a=pt(lo),b=pt(hi);a[u]=side<0?lo[u]-th:hi[u];b[u]=a[u]+th;skin(a,b);}
+  for(const side of [-1,1]){const a=pt(lo),b=pt(hi);a[v]=side<0?lo[v]-th:hi[v];b[v]=a[v]+th;a[u]-=th;b[u]+=th;skin(a,b);}
+ };
+ if(c.postWrap!=='none')for(const p of frameParts.filter(p=>p.kind==='post')){const b=bounds(p);wrap('post-wrap','post wrap',b.lo,b.hi,1,c.postWrap);}
+ if(c.beamWrap!=='none'){
+  const groups:{lo:WoodPoint;hi:WoodPoint;kind:string}[]=[];const transverse=c.shape==='gable'?0:2;
+  for(const p of frameParts.filter(p=>p.kind==='beam'||p.kind==='ridge').sort((a,b)=>bounds(a).lo[transverse]-bounds(b).lo[transverse])){
+   const b=bounds(p),prior=groups.find(g=>g.kind===p.kind&&Math.abs(g.lo[1]-b.lo[1])<EPS&&Math.abs(g.hi[1]-b.hi[1])<EPS&&Math.abs(g.lo[alongAxis]-b.lo[alongAxis])<EPS&&Math.abs(g.hi[alongAxis]-b.hi[alongAxis])<EPS&&Math.abs(g.hi[transverse]-b.lo[transverse])<EPS);
+   if(prior)prior.hi[transverse]=b.hi[transverse];else groups.push({...b,kind:p.kind});
+  }
+  for(const b of groups)wrap('beam-wrap','beam pack wrap',b.lo,b.hi,alongAxis,c.beamWrap);
+ }
+ // Flat ceiling below the lowest beam bottom, with measured individual boards.
+ // Not a structural suspended-ceiling approval; no hidden phantom ceiling beams.
+ if(c.ceiling!=='none'){
+  const y=c.baseY+c.clearHeight-d.ceilingDropIn/12,th=d.ceilingThicknessIn/12,step=d.ceilingFaceIn/12;
+  const across=c.shape==='gable'?c.width:c.depth;const slices=cuts(across,step);for(let i=1;i<slices.length;i++){
+   const lo:WoodPoint=c.shape==='gable'?[c.x+slices[i-1],y-th,c.z]:[c.x,y-th,c.z+slices[i-1]],hi:WoodPoint=c.shape==='gable'?[c.x+slices[i],y,c.z+c.depth]:[c.x+c.width,y,c.z+slices[i]];
+   // Leave a tiny visual groove between board faces; exact effective width in BOM.
+   hi[c.shape==='gable'?0:2]-=Math.min(.015/12,(slices[i]-slices[i-1])*.05);
+   addBox('ceiling',c.ceiling==='tongue-groove'?'Tongue-and-groove ceiling board':'Vinyl beadboard ceiling panel',lo,hi,frameLength,`${fmt(slices[i]-slices[i-1])} effective face / ${d.ceilingThicknessIn} in`,c.ceiling==='vinyl-beadboard'?'#f3f2eb':d.ceilingColor);
+  }
+  if(d.ceilingBacking){
+   const height=d.ceilingBackingDepthIn/12,width=1.5/12,topY=y+height,axis=alongAxis,cross=axis===0?2:0,acrossOrigin=cross===0?c.x:c.z;
+   const structural=frameParts.filter(p=>['post','beam','ridge','rafter','ledger','existing-bearing'].includes(p.kind)).map(p=>({p,...bounds(p)}));
+   if(topY>c.baseY+c.clearHeight+EPS)issues.push('Ceiling backing extends into the lowest beam elevation. Increase ceiling drop or reduce backing depth.');
+   else {
+    const rafterStations=[...new Set(framed.map(p=>{const b=bounds(p);return Math.round((b.lo[axis]+b.hi[axis])/2*1e8)/1e8;}))];
+    for(const t of rafterStations){
+     const conflicts=structural.filter(p=>p.p.kind==='post'&&t+width/2>p.lo[axis]+EPS&&t-width/2<p.hi[axis]-EPS&&topY>p.lo[1]+EPS&&y<p.hi[1]-EPS).map(p=>[p.lo[cross],p.hi[cross]]).sort((a,b)=>a[0]-b[0]);
+     let spans:[[number,number]]|[number,number][]=[[acrossOrigin,acrossOrigin+across]];
+     for(const [lo,hi] of conflicts)spans=spans.flatMap(([a,b])=>b<=lo||a>=hi?[[a,b]]:[[a,Math.max(a,lo)],[Math.min(b,hi),b]].filter(q=>q[1]-q[0]>EPS) as [number,number][]);
+     for(const [a,b] of spans){if(b-a<width)continue;
+      const point=(u:number,h:number,v:number):WoodPoint=>axis===0?[v,h,u]:[u,h,v];
+      const backing=addBox('ceiling-backing','Flat ceiling backing member',point(a,y,t-width/2),point(b,topY,t+width/2),b-a,`1.5 x ${d.ceilingBackingDepthIn} in actual`,'#b79565');
+      // Use actual structural underside intersections, including rafter
+      // bearing cuts. Do not infer a hanger where the top member is absent.
+      const underside=(u:number)=>{const candidates=structural.filter(q=>q.p.kind!=='post'&&t>=q.lo[axis]-EPS&&t<=q.hi[axis]+EPS&&u>=q.lo[cross]-EPS&&u<=q.hi[cross]+EPS);let lowest=Infinity;for(const q of candidates){if(q.p.kind!=='rafter'){lowest=Math.min(lowest,q.lo[1]);continue;}const vs=q.p.vertices,n=vs.length/2;for(let j=0;j<n;j++){const a=vs[j],b=vs[(j+1)%n],lo=Math.min(a[cross],b[cross]),hi=Math.max(a[cross],b[cross]);if(u<lo-EPS||u>hi+EPS)continue;const h=Math.abs(b[cross]-a[cross])<EPS?Math.min(a[1],b[1]):a[1]+(b[1]-a[1])*(u-a[cross])/(b[cross]-a[cross]);lowest=Math.min(lowest,h);}}return lowest;};
+      let hits=0;for(const u of atIntervals(a+width/2,b-width/2,d.ceilingHangerSpacingIn/12)){const u0=u-width/2,u1=u+width/2,h0=underside(u0),h1=underside(u1);if(!Number.isFinite(h0)||!Number.isFinite(h1)||Math.min(h0,h1)<topY-EPS){issues.push(`${backing.id}: ceiling backing station lacks a clear receiving member.`);continue;}const hm=underside(u);if(!Number.isFinite(hm)||Math.abs(hm-(h0+h1)/2)>1/192){issues.push(`${backing.id}: suspension station crosses an underside discontinuity; revise support detail.`);continue;}hits++;if(Math.min(h0,h1)-topY<EPS)continue;
+       const low=[point(u0,topY,t-width/2),point(u1,topY,t-width/2),point(u1,topY,t+width/2),point(u0,topY,t+width/2)],high=[point(u0,h0,t-width/2),point(u1,h1,t-width/2),point(u1,h1,t+width/2),point(u0,h0,t+width/2)];add('ceiling-backing','Ceiling suspension blocking proposal',prism(low,high),Math.max(h0,h1)-topY,'1.5 x 1.5 in actual; sloped top cut','#b79565');
+      }if(!hits)issues.push(`${backing.id}: no supported suspension station.`);
+     }
+    }
+   }
+   issues.push('Ceiling backing and suspension blocking are measured proposals. Confirm attachment, member and fastener schedule, clearances, electrical boxes and ventilation.');
+  }else issues.push('Ceiling finish is measured. Select a ceiling backing layout to generate support members and suspension blocking.');
+ }
+ if(c.gutter)issues.push('Half-round gutter trough is dimensioned for review; verify drainage area, outlet locations, hanger spacing, stock joints and downspout route before purchasing.');
+ if(c.soffit||c.fascia||c.postWrap!=='none'||c.beamWrap!=='none')issues.push('Trim/wrap/soffit dimensions are configured review cuts; confirm closure/support, stock, fastening, and finish compatibility.');
+ const group=new Map<string,{part:WoodSolid;qty:number}>();for(const p of parts.filter(p=>!['roof-panel','roof-cover','polycarbonate','underlayment'].includes(p.kind))){const k=[p.description,p.section,p.lengthFt.toFixed(6)].join('|');const g=group.get(k);if(g)g.qty++;else group.set(k,{part:p,qty:1});}
+ for(const {part:p,qty} of group.values())row(p.description,p.kind,qty,'cuts',`${p.section}; ${fmt(p.lengthFt)} modeled length`,'Measured cut pieces; stock/offcut quantities separate.');
+ const totalArea=faces.reduce((n,f)=>n+f.areaSqFt,0);
+ if(c.cover==='metal'){for(const f of faces){const spec=UNION_PROFILES[c.metalProfile];row(`${spec.name} ${spec.gauge} ga — ${c.metalColor}`,'metal roofing',Math.ceil(f.lengthFt/(spec.coverageIn/12)-EPS),'panels',`${fmt(f.slopeLengthFt)} slope cut / ${spec.coverageIn} in coverage`,'Confirm supplier end laps, edge cuts, trim and fastener schedule.');}notes.push('Metal ribs use nominal dimensioned pitch and height; MasterRib follows traced public profile, other nominal rib shapes are not exact roll-forming dies.');}
+ if(c.cover==='shingles')row('GAF Timberline HDZ field shingles','roof covering',Math.ceil(totalArea*3/100-EPS),'bundles',`${totalArea.toFixed(2)} sq ft net; 3 bundles/square; no waste allowance`,'Starter, ridge, waste, selected manufacturer instructions and local wind fastening not included.');
+ if(c.cover==='membrane')row('GAF LIBERTY cap roof coverage','roof covering',totalArea,'sq ft','Net cap sheet area','Primer, laps, roll size, flashing and exact installation schedule pending.');
+ if(blockingConflicts)issues.push(`${blockingConflicts} sheathing blocking stations intersect existing bearing members. Review alternate bearing/blocking detail; conflicting blocks omitted and sheathing fastener count withheld.`);
+ if(c.cover!=='polycarbonate'){
+  row(c.cover==='membrane'?'GAF LIBERTY base sheet coverage':'Roof underlayment', 'underlayment',totalArea*(c.cover==='shingles'&&c.pitch<4?2:1),'sq ft','Net layered coverage; roll/lap allowance unresolved');
+  const valid=!!(d.nailSku&&d.nailEdgeIn>0&&d.nailFieldIn>0&&(c.rake<EPS||(d.rakeBacking&&parts.some(p=>p.kind==='rake-backing')))&&!blockingConflicts&&!fastenerIssues&&sheathingFasteners.length);
+  if(schedule&&valid)row(d.nailSku,'reviewed sheathing fasteners',sheathingFasteners.length,'ea',`${d.nailEdgeIn} in edge / ${d.nailFieldIn} in field`,'Individual 3/8 in inset stations on actual modeled support top faces; supplied project-specific schedule only. Verify connector substrate and installation before ordering.');
+  else if(proposal&&valid)issues.push(`Proposed sheathing schedule: ${sheathingFasteners.length} measured nail stations for engineering review only. No purchase quantities; confirm project wind, substrate, spacing, nail type and approval.`);
+  else {sheathingFasteners.length=0;issues.push('Roof sheathing fastening schedule not supplied/current or bearing/rake support unresolved; nail count withheld.');}
+ }
+ const finishParts=parts.filter(p=>['ceiling','fascia','soffit','post-wrap','beam-wrap','gutter'].includes(p.kind));
+ // No universal per-part screw allowance: a verified schedule may be entered
+ // for a single selected finish class; other connection types remain unresolved.
+ if(schedule&&d.finishFastenerSku&&d.finishFastenersPerPart>0&&finishParts.length&&new Set(finishParts.map(p=>p.kind)).size===1)row(d.finishFastenerSku,'reviewed finish fasteners',finishParts.length*d.finishFastenersPerPart,'ea',`${d.finishFastenersPerPart} per configured ${finishParts[0].kind} piece`, 'Supplied current schedule only.');
+ if(d.footingDiameterIn>0&&d.footingDepthIn>0&&c.base==='ground'){
+  const radius=d.footingDiameterIn/24,height=d.footingDepthIn/12;const posts=frameParts.filter(p=>p.kind==='post');for(const post of posts){const b=bounds(post),x=(b.lo[0]+b.hi[0])/2,z=(b.lo[2]+b.hi[2])/2;const ring=(y:number):WoodPoint[]=>Array.from({length:32},(_,i)=>[x+radius*Math.cos(i*Math.PI/16),y,z+radius*Math.sin(i*Math.PI/16)]);add('footing','Configured circular footing',prism(ring(c.baseY-height),ring(c.baseY)),height,`${d.footingDiameterIn} in diameter x ${d.footingDepthIn} in depth`,'#a5a8a9');}
+  row('Concrete for '+posts.length+' configured roof footings','foundation',posts.length*Math.PI*radius*radius*height/27,'cu yd','Net volume only','Net footing volume. Soil bearing, frost, reinforcement and anchor specifications separate. No slab/deck foundation included.');
+ }
+ return {parts,materials,issues,notes,roofPanelCount,sheathingFasteners:schedule?sheathingFasteners:[],proposedSheathingFasteners:!schedule&&proposal?sheathingFasteners:[]};
+}

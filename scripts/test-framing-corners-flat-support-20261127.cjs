@@ -14,7 +14,7 @@ const defaults=load('src/data/services').SERVICES.find(s=>s.slug==='decks').defa
 const near=(a,b,label,tol=1e-7)=>assert.ok(Math.abs(a-b)<=tol,`${label}: ${a} vs ${b}`);
 const rect=(w=16,d=12,x=0,y=0)=>[{x,y},{x:x+w,y},{x:x+w,y:y+d},{x,y:y+d}];
 const values=(patch={})=>({...defaults,deckShape:JSON.stringify(rect()),attachment:'freestanding',deckHeight:5,stairCount:0,
-  manualRailingEdges:'[]',pictureFrameCount:1,breakerBoardCount:0,pictureFrameHouseSide:true,deckingMaterial:'TimberTech Legacy - Ashwood',...patch});
+  manualRailingEdges:'[]',pictureFrameCount:1,breakerBoardCount:0,finishSupportMethod:'lowered-carriers',pictureFrameHouseSide:true,deckingMaterial:'TimberTech Legacy - Ashwood',...patch});
 const area=p=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a.x*b.y-b.x*a.y;},0)/2);
 const triangles=p=>triangulateDeckFace(p.map(q=>[q.x,q.y])).map(t=>t.map(q=>({x:q[0],y:q[1]})));
 function intersection(a,b){
@@ -162,11 +162,11 @@ assert.ok([...new Set(long.deck.finishSupport.pieces.map(p=>p.bayId))].some(bay=
 }),'Long supports split into supported physical pieces that fit stock with kerf/trim');
 // Depth fitting is independent of current UI choices, including a shallow2x6.
 for(const [joistSize,carrierSize,depth]of [['2x6','2x4',3.5],['2x8','2x6',5.5],['2x12','2x6',5.5]]){
- const model=buildDeckModel(values()),p=planDeckFinishSupport({...model,joistSize});assert.deepEqual(p.issues,[]);
+ const model=buildDeckModel(values()),p=planDeckFinishSupport({...model,joistSize,finishSupportMethod:'lowered-carriers'});assert.deepEqual(p.issues,[]);
  assert.ok(p.carriers.length&&p.carriers.every(c=>c.nominalSize===carrierSize));
  for(const c of p.carriers){near(c.depthFt*12,depth,'Cavity-fit carrier section');assert.ok(c.depthFt-c.topOffsetFt<=framingDepthFt(joistSize));}
 }
-assert.ok(planDeckFinishSupport({...buildDeckModel(values()),joistSize:'2x4'}).issues.some(s=>s.includes('insufficient room')),'Never extend an unfittable carrier into the beam');
+assert.ok(planDeckFinishSupport({...buildDeckModel(values()),joistSize:'2x4',finishSupportMethod:'lowered-carriers'}).issues.some(s=>s.includes('insufficient room')),'Never extend an unfittable carrier into the beam');
 const multiValues=values({pictureFrameCount:3,breakerBoardCount:2,multiTierEnabled:true,lowerDeckShape:JSON.stringify(rect(8,6,4,12)),lowerDeckHeight:3,
  lowerPictureFrameCount:2,lowerBreakerBoardCount:1,lowerStairCount:0});
 const multi=buildConstructionAssembly(multiValues),estimate=calculateEstimate('decks',multiValues);

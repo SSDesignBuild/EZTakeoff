@@ -5,18 +5,26 @@ import {framingDepthFt} from './constructionFraming';
 import {CAD_SHEET_WIDTH,CAD_SHEET_HEIGHT,poly,line,text,dimension,wrapped,type ConstructionSheet} from './constructionCadScene';
 import type { MaterialItem } from './types';
 import { buildConstructionDrawingSet } from './constructionCad';
+import {planStudioWoodRoof} from './studioWoodRoof';
+import {buildWoodRoofReviewDrawings} from './woodRoofCad';
 import { buildEnclosureConstructionSheets } from './constructionEnclosureCad';
+import {buildStairProposalSheets} from './stairProposalCad';
 
 /** One entry point for UI review and both download buttons. Studio's full
  * enclosure context accompanies the editable Admin copy all the way here. */
 export function buildProjectConstructionDrawingSet(
   values: Parameters<typeof buildConstructionDrawingSet>[0], items: MaterialItem[],
-  options: Parameters<typeof buildConstructionDrawingSet>[2] = {},
+  options: Parameters<typeof buildConstructionDrawingSet>[2] & {engineeringProposal?:boolean} = {},
 ) {
   // Crew mode includes lightweight cover/wall context on its overview. The
   // enclosure booklet and engineering registers are an explicit detail option.
-  if ((options.mode ?? 'crew') === 'crew') return buildConstructionDrawingSet(values, items, options);
+  const wood=options.project?planStudioWoodRoof({...options.project,values}):null;
+  const appendWood=(drawing:ReturnType<typeof buildConstructionDrawingSet>)=>{
+    if(wood){drawing.issues=[...new Set([...drawing.issues,...wood.issues])];if(wood.model){const review=buildWoodRoofReviewDrawings(wood.values,wood.model,wood.issues);drawing.sheets.push(...review.sheets);drawing.warnings.push(...review.warnings);drawing.assemblyPartIds=[...new Set([...(drawing.assemblyPartIds??[]),...(review.assemblyPartIds??[])])];drawing.assemblyConnectionIds=[...new Set([...(drawing.assemblyConnectionIds??[]),...(review.assemblyConnectionIds??[])])];}}return drawing;
+  };
+  if ((options.mode ?? 'crew') === 'crew') return appendWood(buildConstructionDrawingSet(values, items, options));
   const enclosure = buildEnclosureConstructionSheets(values, options.project);
+  const proposal=options.engineeringProposal?buildStairProposalSheets(values,options.project):{sheets:[],issues:[],warnings:[],partIds:[]};
   const notchSheets:ConstructionSheet[]=[];
   for(const [i,m] of [buildDeckModel(values),buildLowerTierDeckModel(values)].entries()){
     const p=m?.postLocations[0];if(!m||!p)continue;
@@ -29,14 +37,14 @@ export function buildProjectConstructionDrawingSet(
     dimension(s,at(base[0],-.5),at(base[1],-.5),42);dimension(s,at(seat[0],beamD),at(seat[1],beamD),-20,'3 in BEAM PACK');dimension(s,at(shoulder[0],0),at(shoulder[1],0),23,(width*12-3).toFixed(2)+' in SHOULDER');
     line(s,at(0,-.5),at(0,-.66),'CENTER');text(s,90,115,'ACTUAL DRESSED POST / BEAM SECTION',12,'NOTES',true);
     wrapped(s,650,160,'View across the beam at '+p.reference+'. The bearing datum is the beam pack center; the post center is offset. The full 3-inch double-ply beam sits against one outside face. Retained shoulder is on the opposite side.',465,11,16);
-    wrapped(s,650,266,'Field verify lumber dimensions, notch depth, bearing, connector requirements and engineered approval. This is a coordination section, not an authorization to notch or drill.',465,10,15);
+    wrapped(s,650,266,'Verify field lumber dimensions, notch depth and bearing. Refer to the connection schedule for connector specifications.',465,10,15);
     notchSheets.push(s);
   }
   const drawing = buildConstructionDrawingSet(values, items, { ...options,
-    issues: [...(options.issues ?? []), ...enclosure.issues],
-    extraSheets: [...(options.extraSheets ?? []), ...notchSheets, ...enclosure.sheets],
+    issues: [...(options.issues ?? []), ...enclosure.issues, ...proposal.issues],
+    extraSheets: [...(options.extraSheets ?? []), ...notchSheets, ...enclosure.sheets, ...proposal.sheets],
   });
-  drawing.warnings.push(...enclosure.warnings);
-  drawing.assemblyPartIds = [...new Set([...(drawing.assemblyPartIds ?? []), ...enclosure.partIds])];
-  return drawing;
+  drawing.warnings.push(...enclosure.warnings,...proposal.warnings);
+  drawing.assemblyPartIds = [...new Set([...(drawing.assemblyPartIds ?? []), ...enclosure.partIds,...proposal.partIds])];
+  return appendWood(drawing);
 }

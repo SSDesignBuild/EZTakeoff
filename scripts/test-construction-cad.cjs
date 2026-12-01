@@ -28,7 +28,10 @@ const values = { ...defaults, deckShape: rectangle(16, 12), deckHeight: 5, board
 const estimate = calculateEstimate('decks', values);
 const model = buildDeckModel(values);
 const drawing = buildConstructionDrawingSet(values, estimate.materials, { mode: 'detail', computedItems: estimate.materials, revision: 'QA' });
-assert.equal(drawing.issues.length, 0);
+assert.equal(drawing.issues.length, 1);
+assert.match(drawing.issues[0], /Cut stringer horizontal run.*intermediate support.*withheld/);
+const short={...values,deckHeight:4};
+assert.deepEqual(buildConstructionDrawingSet(short,calculateEstimate('decks',short).materials,{mode:'detail'}).issues,[],'Short flight retains normal drawing export');
 assert.equal(drawing.modelFacts[0].postCount, model.postCount);
 assert.equal(drawing.modelFacts[0].footingDiameterIn, 18);
 assert.equal(drawing.modelFacts[0].footingDepthIn, 12);

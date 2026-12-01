@@ -12,7 +12,7 @@ export interface FinishSupportCarrier {
   depthFt:number;topOffsetFt:number;nominalSize:'2x4'|'2x6';supportedPieceIds:string[];
 }
 export interface FinishSupportConnection {
-  id:string;kind:'flat-support-bearing'|'support-carrier-end';partIds:string[];
+  id:string;kind:'flat-support-bearing'|'support-carrier-end'|'flat-nailer-direct';partIds:string[];
   point:DeckPoint;elevationOffsetFt:number;screws:2;
 }
 type P=DeckFacePoint;

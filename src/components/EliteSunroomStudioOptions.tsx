@@ -1,4 +1,4 @@
-import { wallLabel } from '../lib/enclosurePerimeter';
+import { measuredWallLabels,wallLabel } from '../lib/enclosurePerimeter';
 import {useMemo,useState} from 'react';
 import { SunroomSectionEditor } from './SunroomSectionEditor';
 import type { DeckModel } from '../lib/deckModel';
@@ -22,6 +22,7 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
  const deckHeight=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
  const walls=useMemo(()=>planRenaissanceCoverWalls(model,project,center,deckHeight).eliteRuns,
   [model,project,center[0],center[1],deckHeight]);
+ const names=measuredWallLabels(model,walls);
  const side=walls.some(w=>w.id===selectedSide)?selectedSide:(walls[0]?.id??'front');
  const wall=walls.find(w=>w.id===side);
  const configured=wall?eliteWallSections(project,wall):[];
@@ -91,12 +92,12 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
      {walls.map(run=><button type="button" key={run.id}
        className={'ghost-btn small-btn'+(run.id===side?' active':'')}
        aria-pressed={run.id===side} onClick={()=>setSelectedSide(run.id)}>
-       {wallLabel(run.id)} · {run.widthFt.toFixed(2)} ft
+       {names[run.id]??wallLabel(run.id)} · {run.widthFt.toFixed(2)} ft
      </button>)}
    </div>
    {wall&&<>
      <div className="elite-studio-wall-status">
-       <strong>{wallLabel(side)} — {configured.length===1?'one complete physical opening':configured.length+' saved sections (rebuild required)'}</strong>
+       <strong>{names[side]??wallLabel(side)} — {configured.length===1?'one complete physical opening':configured.length+' saved sections (rebuild required)'}</strong>
        <span>Measured between Renaissance posts: {wall.widthFt.toFixed(2)} ft.
          Entered total: {configured.reduce((n,s)=>n+s.width,0).toFixed(2)} ft.
          {' '}Internal uprights: {configured.reduce((n,s)=>n+s.uprights,0)}.

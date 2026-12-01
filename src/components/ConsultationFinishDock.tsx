@@ -497,6 +497,8 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
     {label:'Stairs',action:()=>requestDetails('stairs')},
     {label:'Railing',action:()=>installedTabs.some(tab=>tab.category==='railing')?openCategory('railing'):requestDetails('railing')},
     {label:'Patio cover',action:()=>openCategory('cover')},
+    {label:'Wood roof',action:()=>requestDetails('wood')},
+    {label:'House context',action:()=>requestDetails('house')},
     {label:'Screen room',action:()=>requestDetails('screen')},
     {label:'Sunroom',action:()=>requestDetails('sunroom')},
     {label:'Concrete area',action:()=>areas.length?openCategory('concrete'):requestDetails('concrete')},

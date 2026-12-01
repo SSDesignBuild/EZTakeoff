@@ -5,6 +5,7 @@ import { clipDeckFace, subtractDeckFace, mergeDeckFaces, deckFaceArea, triangula
 import { stockBoardSegments } from './finishStockGeometry';
 import { packSkirtCuts } from './deckSkirting';
 import { planJoistCuts,planRimPlies,framingDepthFt } from './constructionFraming';
+import { planDirectFinishSupport } from './deckFinishSupportDirect';
 import { planFinishSupportCarriers,type FinishSupportCarrier,type FinishSupportConnection } from './deckFinishSupportCarriers';
 
 export type FinishSupportLumber='2x6'|'2x8'|'2x10'|'2x12';
@@ -26,7 +27,7 @@ export interface DeckFinishSupportPlan {
 }
 type SupportModel=Pick<DeckModel,'points'|'edgeSegments'|'joistDirection'|'joistPositions'|
   'pictureFrameSegments'|'pictureFrameCount'|'breakerBoardCount'|'breakerBoardPositions'> &
-  Partial<Pick<DeckModel,'pictureFrameFaceFts'|'breakerFaceFts'|'fasciaThicknessFt'|'houseEdgeIndices'|'pictureFrameHouseSide'>> & {joistSize?:string};
+  Partial<Pick<DeckModel,'pictureFrameFaceFts'|'breakerFaceFts'|'fasciaThicknessFt'|'houseEdgeIndices'|'pictureFrameHouseSide'>> & {joistSize?:string;finishSupportMethod?:'direct'|'lowered-carriers'};
 type Zone={kind:DeckFinishSupportPiece['kind'];id:string;face:DeckFacePoint[];direction:DeckFacePoint};
 export const FINISH_SUPPORT_THICKNESS_FT=1.5/12;
 /** Backing for adjacent field-board ends, separate from a structural bearing specification. */
@@ -217,13 +218,14 @@ export function planDeckFinishSupport(model:SupportModel):DeckFinishSupportPlan 
         cutLengthsFt:boards.flatMap(board=>board.cuts.map(cut=>cut.lengthFt))});
     }
   }
-  const carrierPlan=planFinishSupportCarriers(pieces,bays,framing,model.joistDirection,framingDepthFt(model.joistSize??'2x8'));
+  const useCarriers=model.finishSupportMethod==='lowered-carriers';
+  const carrierPlan=useCarriers?planFinishSupportCarriers(pieces,bays,framing,model.joistDirection,framingDepthFt(model.joistSize??'2x8')):planDirectFinishSupport(pieces,framing);
   issues.push(...carrierPlan.issues);
   return {pieces,stock,...carrierPlan,totalLinearFt:pieces.reduce((sum,p)=>sum+p.lengthFt,0),
     coveredAreaSqFt:accepted.reduce((sum,face)=>sum+deckFaceArea(face),0),issues,
     notes:pieces.length?[
       'Continuous pressure-treated flat nailers fill required clear framing bays: wide face horizontal, 1.5 in vertical thickness, top flush with joists. Actual dressed stock is ripped only to the scheduled footprint.',
-      'Lowered transverse carrier blocks support flat-nailer ends, stock splices and intermediate stations at no more than 12 in along each nailer. Carrier depth fits within the selected joist cavity, clear of dropped beams.',
+      ...(useCarriers?['Lowered transverse carrier blocks are explicitly selected; their depth fits within the joist cavity.']:[]),
       'Two exterior-grade screws per modeled attachment are an ordering allowance. Screw selection, embedment, narrow/custom cuts and connection capacity require the approved job detail; placement anchors are not drill-hole patterns.',
       ...(model.pictureFrameSegments.some(edge=>edge.orientation==='angled')?
         ['Angled picture-frame nailers are cut to the shared polygon inside each joist bay. Confirm compound end cuts and connection details; their actual cut stock is included.']:[]),

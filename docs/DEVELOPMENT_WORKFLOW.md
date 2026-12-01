@@ -60,3 +60,11 @@ See [BROWSER_CI.md](BROWSER_CI.md). Keep the existing canonical gate and append 
 ## Studio catalog and performance safeguards
 
 See [STUDIO_OWNER_UPGRADES_20261130.md](STUDIO_OWNER_UPGRADES_20261130.md). Keep EZTakeoff and estimating app separate, with an explicit handoff contract. Review adopted upstream quality/security practices locally; do not blindly install skills or ship their tools to users. Use measurable UI and model regressions, shared geometry, verified catalog references, labeled approximations and bounded caches. Re-profile in a real browser before claiming better performance; large bundles remain a known warning. House context must not enter supplier orders or transmit private photographs. No release until the expanded browser contract and actual evidence review pass.
+
+## Engineering submission before project approval (R6)
+
+Project-specific engineering approval is obtained after the engineer receives the measured proposal. Separate engineering review exports from installer/construction and purchasing exports. Provide dimensioned proposed geometry, site assumptions, member/connection/footing setout, quantity registers and all open items, with neutral project title blocks. Record jurisdiction instructions, open issues and release status in a separate companion register, not as blanket CAD stamps. The team can record drawings-only or engineer-submission paths without changing geometry or resolving actual technical holds. Do not require approval merely to submit a valid proposal. Never invent missing capacity, attachment dimensions or manufacturer hole/fastener patterns, or release unresolved proposals to the construction/purchase workflow. Actual software QA and verified production release remain required independently of any individual job's engineering approval.
+
+## Consolidated release discipline (R6)
+
+Treat related requested changes as one release batch. Save internal recovery checkpoints as needed, but do not repeatedly ask the owner to transfer partial milestones. Provide the final checksummed overlay and build only after local validation, then use one checked normal Git transfer (if needed), exact-head preview verification, pinned merge and published-main confirmation. Known limitations must remain explicit; do not equate a local build with a published release.

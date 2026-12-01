@@ -1,7 +1,7 @@
 import { FinishPhotoMaterial } from './EveningSurfaceMaterial';
 import * as THREE from 'three';
 /** White powder-coated metal reflects light diffusely rather than like silver bare metal. */
-export const paintedMetalness=(color:string,metalness:number)=>color.toLowerCase()==='#ffffff'?Math.min(.035,metalness):metalness;
+export const paintedMetalness=(color:string,metalness:number)=>['#ffffff','#c7b99e'].includes(color.toLowerCase())?Math.min(.035,metalness):metalness;
 export type P2=[number,number];
 export type P3=[number,number,number];
 export function Block({position,size,color,metalness=0,roughness=.72,texture,name}:{

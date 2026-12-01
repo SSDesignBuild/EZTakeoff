@@ -44,7 +44,7 @@ function OvalFixture({size,color,on,small=false}:{size:LightingPoint;color:strin
     </mesh>
   </>;
 }
-function PatioFan({fixture,on}:{fixture:LightingFixture;on:boolean}){
+export function PatioFan({fixture,on}:{fixture:LightingFixture;on:boolean}){
   const [diameter,drop]=fixture.sizeFt,color=lightingFinishColor(fixture.finish),radius=diameter/2;
   const bladeTip=Math.sqrt(radius*radius-.16*.16);
   // This is the explicitly labeled generic 52-inch design allowance, not
@@ -71,7 +71,7 @@ function PatioFan({fixture,on}:{fixture:LightingFixture;on:boolean}){
     </mesh>}
   </group>;
 }
-function CeilingLight({fixture,on}:{fixture:LightingFixture;on:boolean}){
+export function CeilingLight({fixture,on}:{fixture:LightingFixture;on:boolean}){
   const radius=fixture.sizeFt[0]/2,color=lightingFinishColor(fixture.finish);
   return <group name="generic-4-inch-recessed-can-light" position={fixture.position} rotation={fixture.rotation}>
     <mesh position={[0,.025,0]} castShadow>
@@ -137,7 +137,7 @@ function RailOrRiserLight({fixture,on}:{fixture:LightingFixture;on:boolean}){
     </>}
   </group>;
 }
-function PreviewLamp({source}:{source:LightingPreviewSource}){
+export function PreviewLamp({source}:{source:LightingPreviewSource}){
  const target=useMemo(()=>{const o=new THREE.Object3D();o.position.set(...source.position.map((v,i)=>v+(source.direction?.[i]??0)*3) as LightingPoint);return o;},[source]);
  const name='evening-illumination-'+source.category;
  if(source.direction)return <><primitive object={target}/><spotLight name={name} position={source.position} target={target} color="#ffe0a3"

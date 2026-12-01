@@ -1,3 +1,4 @@
+import {planStudioWoodRoof} from './studioWoodRoof';
 import {wallLabel,wallSystem,wallTreatment} from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { createEstimateHandoff } from './estimatingBridge';
@@ -106,7 +107,7 @@ export function consultationTakeoffEstimate(snapshot:ConsultationTakeoffSnapshot
     // Drawing errors block exports. Manufacturer/scope caveats accompany the
     // review copy as notes; exporting a review is not an order approval.
     validationIssues:Array.from(new Set([...(base.validationIssues??[]),...concrete.validationIssues,
-      ...concrete.finishWarnings,...lighting.issues])),
+      ...concrete.finishWarnings,...lighting.issues,...(planStudioWoodRoof(project)?.issues??[])])),
     orderNotes:Array.from(new Set([...handoff.assumptions,...consultationTakeoffScopeNotes(project),...handoff.blockers,
       'Studio source revision '+snapshot.sourceRevision+'. This editable Admin copy does not update the original Studio design.',
       ...(snapshot.project.coverFamily!=='none'?[

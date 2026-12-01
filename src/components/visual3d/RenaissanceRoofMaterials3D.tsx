@@ -1,4 +1,5 @@
-import { useEffect,useState } from 'react';
+import { useEffect,useState,useLayoutEffect } from 'react';
+import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   getCoverRoofFinish,getCoverCeilingFinish,getCoverCeilingPhoto,
@@ -22,10 +23,14 @@ function loadWoodPhoto(url:string){
 }
 function useCeilingPhoto(finish:CoverCeilingFinish):THREE.Texture|null{
  const url=getCoverCeilingPhoto(finish);
+ const invalidate=useThree(s=>s.invalidate);
  const [loaded,setLoaded]=useState<{url:string;texture:THREE.Texture}|null>(null);
  useEffect(()=>{let active=true;if(url)loadWoodPhoto(url).then(texture=>{if(active)setLoaded({url,texture});}).catch(()=>{});
  return ()=>{active=false;};},[url]);
- return loaded?.url===url?loaded?.texture??null:null;
+ const map=loaded?.url===url?loaded?.texture??null:null;
+ // Demand rendering must explicitly repaint after async texture arrival and finish switches.
+ useLayoutEffect(()=>{invalidate();},[invalidate,map,finish]);
+ return map;
 }
 /** BoxGeometry order: +X, -X, +Y, -Y, +Z, -Z. */
 export function RenaissancePanelMaterials({roof,ceiling}:{
@@ -37,7 +42,7 @@ export function RenaissancePanelMaterials({roof,ceiling}:{
     <meshStandardMaterial attach="material-0" color="#eef0ef" metalness={.23} roughness={.4}/>
     <meshStandardMaterial attach="material-1" color="#eef0ef" metalness={.23} roughness={.4}/>
     <meshStandardMaterial attach="material-2" color={roofColor} metalness={.22} roughness={.44}/>
-    <meshStandardMaterial key={ceiling} attach="material-3" color={ceilingMap?'#ffffff':ceilingColor}
+    <meshStandardMaterial key={ceiling+String(!!ceilingMap)} attach="material-3" color={ceilingMap?'#ffffff':ceilingColor}
       map={ceilingMap} metalness={ceilingMap?0:.16} roughness={ceilingMap? .72 : .43}/>
     <meshStandardMaterial attach="material-4" color="#eef0ef" metalness={.23} roughness={.4}/>
     <meshStandardMaterial attach="material-5" color="#eef0ef" metalness={.23} roughness={.4}/>

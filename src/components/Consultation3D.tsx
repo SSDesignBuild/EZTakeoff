@@ -1,3 +1,5 @@
+import {StudioWoodRoof3D} from './visual3d/StudioWoodRoof3D';
+import {studioWoodEnabled} from '../lib/studioWoodRoof';
 import {HouseContext3D} from './visual3d/HouseContext3D';
 import { Suspense, useMemo, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
@@ -29,7 +31,7 @@ function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest}:{proje
     project.coverHeightFt,project.coverMount,project.coverSideOverhangFt,project.coverFrontOverhangFt,
     project.coverTrussMount,project.coverAccentEnd,
     concrete.areas.map(area=>[area.points,area.thicknessIn,area.elevationFt]),
-    photoMode,Object.entries(project.values).filter(([key])=>key.startsWith('house')),
+    photoMode,Object.entries(project.values).filter(([key])=>key.startsWith('house')||key.startsWith('wood')),
   ]);
   return <>
     <ambientLight intensity={lightingPreview?.18:.9}/>
@@ -46,6 +48,7 @@ function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest}:{proje
       deckHeight={Math.max(.35,Math.min(26,Number(project.values.lowerDeckHeight??3)))}
       covered={false} lowerTier/>}
     <SiteConcrete3D areas={concrete.areas} center={center}/>
+    {studioWoodEnabled(project.values)&&<StudioWoodRoof3D project={project} center={center} lightingPreview={lightingPreview}/>}
     {!photoMode&&<HouseContext3D model={model} values={project.values} center={center}/>}
     <LightingAddons3D project={project} center={center} lightingPreview={lightingPreview}/>
     </group>
@@ -101,7 +104,7 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
       </Suspense>
     </div>
     <div className="consultation-render-stamp">
-      {photoMode?'Concept photo overlay · align to site':
+      {studioWoodEnabled(project.values)?'Wood roof coordination review · not for construction':photoMode?'Concept photo overlay · align to site':
         lightingPreview?'Evening lighting preview':'Design preview · confirm physical samples'}
     </div>
     <div className="consultation-render-specs">

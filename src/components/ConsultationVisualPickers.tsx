@@ -1,7 +1,9 @@
+import {privacyGuardGeometryKey} from '../lib/renaissancePrivacyWallGeometry';
+import type { ScreenDoorWall } from "../lib/pcaScreenDoorGeometry";
 import { OWNER_CALC_BASIS,OWNER_CALC_PANELS,ownerCalcComparison,type OwnerCalcPanelId } from '../lib/renaissanceOwnerEstimate';
 import { buildDeckModel } from '../lib/deckModel';
 import { planRenaissanceCoverWalls,spanConfigurationKey } from '../lib/renaissanceCoverWallLayout';
-import { wallLabel,wallSystem,wallTreatment,wallUprights,wallChairRail,wallOpenView,isSolidEnclosureRoof,hasScreenWalls,hasSunroomWalls,type WallSectionChoice } from '../lib/enclosurePerimeter';
+import { measuredWallLabels,wallLabel,wallSystem,wallTreatment,wallUprights,wallChairRail,wallOpenView,isSolidEnclosureRoof,hasScreenWalls,hasSunroomWalls,type WallSectionChoice } from '../lib/enclosurePerimeter';
 import { screenDoorWallId } from '../lib/screenWallScope';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { railingPhotos, coverPhotos, type PhotoReference } from '../data/consultationPhotos';
@@ -235,7 +237,10 @@ export function ManufacturerCoverPicker({project,onChange}:{
 }){
   const selected=getCoverVisualProduct(project.coverFamily);
   const [ownerCalcPanel,setOwnerCalcPanel]=useState<OwnerCalcPanelId>('3-024-1');
-  const wallPlan=useMemo(()=>{const model=buildDeckModel(project.values);return planRenaissanceCoverWalls(model,project,[0,0],Math.max(.35,Math.min(26,Number(project.values.deckHeight??5))));},[project]);
+  const wallModel=useMemo(()=>buildDeckModel(project.values),[project.values]);
+  const wallPlan=useMemo(()=>planRenaissanceCoverWalls(wallModel,project,[0,0],Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)))),[wallModel,project]);
+  const wallNames=useMemo(()=>measuredWallLabels(wallModel,wallPlan.rawRuns),[wallModel,wallPlan]);
+  const displayWall=(id:ScreenDoorWall)=>wallNames[id]??(id.includes(':bay-')?(wallNames[id.split(':bay-')[0]]??wallLabel(id.split(':bay-')[0] as ScreenDoorWall))+' / bay '+id.split(':bay-')[1]:wallLabel(id));
   const setWall=(id:typeof wallPlan.rawRuns[number]['id'],patch:WallSectionChoice)=>onChange({coverWallSections:{...project.coverWallSections,[id]:{...project.coverWallSections?.[id],...patch}}});
   const referenceCharted=hasRenaissanceReferenceChart(project.coverFamily);
   const maxOverhang=maxReferenceOverhangFt(project.coverFamily);
@@ -356,7 +361,7 @@ export function ManufacturerCoverPicker({project,onChange}:{
           {wallPlan.issues.map(issue=><p key={issue} className="consultation-visual-note" role="alert">{issue}</p>)}
           <div className="consultation-skirting-finish">
             {wallPlan.rawRuns.map(run=><div key={run.id} className="renaissance-screen-options">
-              <strong>{wallLabel(run.id)} · {Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]).toFixed(2)} ft</strong>
+              <strong>{displayWall(run.id)} · {Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]).toFixed(2)} ft</strong>
               <label>Wall system<select value={project.coverWallSections?.[run.id]?.system??'inherit'} onChange={e=>setWall(run.id,{system:e.target.value as WallSectionChoice['system']})}>
                 <option value="inherit">Use room default</option><option value="open">Leave open</option><option value="screen">Screen room</option>
                 {isSolidEnclosureRoof(project)&&<option value="sunroom">Elite sunroom</option>}
@@ -378,7 +383,7 @@ export function ManufacturerCoverPicker({project,onChange}:{
             </div>)}
           </div>
           {wallPlan.screenRuns.filter(w=>w.id.includes(':bay-')).map(run=><div key={run.id} className="consultation-skirting-finish">
-            <strong>{wallLabel(run.id)} · {run.widthFt.toFixed(2)} ft clear</strong>
+            <strong>{displayWall(run.id)} · {run.widthFt.toFixed(2)} ft clear</strong>
             <label>Intermediate uprights <input type="number" min={0} max={24} value={wallOpenView(project,run.id)?0:wallUprights(project,run.id)} onChange={e=>setWall(run.id,{uprights:Number(e.target.value)})}/></label>
             <small>Guard type follows the wall setting above. Select this clear bay in the door controls.</small>
           </div>)}
@@ -388,7 +393,7 @@ export function ManufacturerCoverPicker({project,onChange}:{
           <p className="consultation-visual-note">Choose individual sides. Each privacy wall REPLACES the Dolce screen on that side; no mesh overlap. Manufacturer 2″ shade tubes, 2.1″ receiver channels and spacers use 2″, 4″ or 6″ clear gaps. Structural spans and full stock cuts require review.</p>
           <div className="consultation-skirting-finish">
             {wallPlan.rawRuns.map(({id:side})=>
-              <label key={'privacy-gap-'+side}>{wallLabel(side)} privacy
+              <label key={'privacy-gap-'+side}>{displayWall(side)} privacy
                 <select value={project.coverPrivacyWallGaps?.[side]??0}
                   onChange={e=>onChange({coverPrivacyWallGaps:{
                     ...project.coverPrivacyWallGaps,[side]:Number(e.target.value) as 0|2|4|6,
@@ -404,13 +409,16 @@ export function ManufacturerCoverPicker({project,onChange}:{
             const ext=project.coverPrivacyWallExtents?.[w.id]??{};
             const update=(patch:typeof ext)=>onChange({coverPrivacyWallExtents:{...project.coverPrivacyWallExtents,[w.id]:{...ext,...patch}}});
             return <div key={'privacy-extent-'+w.id} className="consultation-skirting-finish">
-              <strong>{wallLabel(w.id)} panel extent</strong>
+              <strong>{displayWall(w.id)} panel extent</strong>
+              <label>Privacy material<select value={project.coverPrivacyMaterial?.[w.id]??'aluminum'} onChange={e=>onChange({coverPrivacyMaterial:{...project.coverPrivacyMaterial,[w.id]:e.target.value as 'aluminum'|'wood-1x6'}})}><option value="aluminum">Renaissance shade tubes</option><option value="wood-1x6">1 × 6 wood slats</option></select></label>
+              {project.coverPrivacyMaterial?.[w.id]==='wood-1x6'&&<><label>Support post (review)<select value={project.coverPrivacyWoodPostSize?.[w.id]??'4x4'} onChange={e=>onChange({coverPrivacyWoodPostSize:{...project.coverPrivacyWoodPostSize,[w.id]:e.target.value as '4x4'|'6x6'}})}><option value="4x4">4 × 4</option><option value="6x6">6 × 6</option></select></label><label>Requested max support bay (ft)<input type="number" min={2} max={12} step={.5} value={project.coverPrivacyWoodBayFt?.[w.id]??6} onChange={e=>onChange({coverPrivacyWoodBayFt:{...project.coverPrivacyWoodBayFt,[w.id]:Math.min(12,Math.max(2,Number(e.target.value)))}})}/></label><small>Actual dressed 3/4 × 5-1/2 in slats. Support and connection sizes require review; independent deck guards remain unless a measured transition proposal is recorded.</small></>}
               <label>Start along wall (%) <input type="number" min={0} max={99} value={ext.startPct??0} onChange={e=>update({startPct:Number(e.target.value)})}/></label>
               <label>End along wall (%) <input type="number" min={1} max={100} value={ext.endPct??100} onChange={e=>update({endPct:Number(e.target.value)})}/></label>
               <label>Bottom above deck (ft) <input type="number" min={0} step={.25} value={ext.bottomFt??0} onChange={e=>update({bottomFt:Number(e.target.value)})}/></label>
               <label>Top above deck (ft) <input type="number" min={0} step={.25} placeholder="Roof" value={ext.topFt??''} onChange={e=>update({topFt:e.target.value===''?undefined:Number(e.target.value)})}/></label>
               <button type="button" onClick={()=>update({startPct:0,endPct:100,bottomFt:0,topFt:undefined})}>Full opening</button>
-              <small>Concept only: partial panels require an approved receiver support; the remaining wall is open.</small>
+              <small>Partial panels retain independent railing outside the measured panel.</small>
+              {project.coverPrivacyMaterial?.[w.id]==='wood-1x6'&&project.coverPrivacyWallGaps?.[w.id]===2&&<><label>Guard transition reference<input value={project.coverPrivacyGuardProposal?.[w.id]?.reference??''} placeholder="Proposed detail / project reference" onChange={e=>onChange({coverPrivacyGuardProposal:{...project.coverPrivacyGuardProposal,[w.id]:{reference:e.target.value,geometryKey:''}}})}/></label><button type="button" className="secondary-btn small-btn" disabled={!project.coverPrivacyGuardProposal?.[w.id]?.reference.trim()} onClick={()=>{const run=wallPlan.wallRuns.find(r=>r.id===w.id);if(!run)return;onChange({coverPrivacyGuardProposal:{...project.coverPrivacyGuardProposal,[w.id]:{reference:project.coverPrivacyGuardProposal![w.id]!.reference,geometryKey:privacyGuardGeometryKey(run,wallPlan.bottomY,2,ext,project.coverPrivacyWoodPostSize?.[w.id],project.coverPrivacyWoodBayFt?.[w.id],Math.max(36,Math.min(42,Number(project.values.railingHeightIn??36))))}}});}}>Record proposed guard transition</button><small>Candidate geometry only. Check load resistance, connections, gaps and final guard requirements before issuing installation or purchasing.</small></>}
             </div>;
           })}
           {project.coverDoorEnabled!==false&&
@@ -429,7 +437,7 @@ export function ManufacturerCoverPicker({project,onChange}:{
           <p className="consultation-visual-note">Set INTERMEDIATE uprights only. Structural corner columns remain; bays are even on either side of the screen door.</p>
           <div className="consultation-skirting-finish">
             {wallPlan.rawRuns.map(({id:side})=>
-              <label key={'uprights-'+side}>{wallLabel(side)} uprights
+              <label key={'uprights-'+side}>{displayWall(side)} uprights
                 <input type="number" min={0} max={12} step={1}
                   value={project.coverScreenUprights?.[side]??(side==='front'||side==='rear'?2:1)}
                   onChange={e=>onChange({coverScreenUprights:{
@@ -464,7 +472,7 @@ export function ManufacturerCoverPicker({project,onChange}:{
                 onChange={e=>onChange({coverDoorSide:e.target.value as
                   NonNullable<ConsultationProject['coverDoorSide']>,coverDoorPositionPercent:50})}>
                 <option value="" disabled>Choose an active screen wall</option>
-                {wallPlan.screenRuns.map(run=><option key={run.id} value={run.id}>{wallLabel(run.id)}</option>)}
+                {wallPlan.screenRuns.map(run=><option key={run.id} value={run.id}>{displayWall(run.id)}</option>)}
               </select></label>
             {wallPlan.screenRuns.some(r=>r.stairCentersFt?.length)?<p className="consultation-visual-note">Entry follows the stair center in its clear bay. Review any column clearance warnings.</p>:<label>Position along wall · {project.coverDoorPositionPercent??50}%
               <input type="range" min={10} max={90} step={5}

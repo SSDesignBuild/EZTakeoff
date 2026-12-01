@@ -63,6 +63,7 @@ const renderer = { exports: {} };
 new Function('require', 'module', 'exports', rendererCode)(request => request === 'react'
   ? { ...React, useMemo: fn => fn(), useEffect: () => {}, useRef: value => ({ current: value }),
     useState: value => [typeof value === 'function' ? value() : value, () => {}] }
+  : request === '@react-three/fiber' ? {useThree:selector=>selector({invalidate:()=>{}})}
   : request.startsWith('.') ? load(path.resolve(path.dirname(rendererPath), request)) : require(request), renderer, renderer.exports);
 const { VisibleDeckBoards } = renderer.exports;
 

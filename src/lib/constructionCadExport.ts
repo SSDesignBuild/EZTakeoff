@@ -209,8 +209,12 @@ export function constructionDxf(set: ConstructionDrawingSet): string {
         // in CAD must not leave a hard-coded, stale numeric text override.
         const formatted = cadFeet(e.measuredIn);
         const nativeText = e.label.includes(formatted) ? e.label.replace(formatted, '<>') : e.label.replace(/^[0-9.]+ in\b/, '<>');
-        put([70, 33], [1, nativeText.includes('<>') ? nativeText : '<>'], [3, `SNS_${sheet.scale}`], [42, e.measuredIn], [100, 'AcDbAlignedDimension']);
+        // Native rotated-linear dimension aligned to the actual segment in WCS.
+        // Paper Y is inverted into DXF Y; omit the angle and CAD readers
+        // measure only the horizontal component (vertical dimensions become 0).
+        put([70, 32], [1, nativeText.includes('<>') ? nativeText : '<>'], [3, `SNS_${sheet.scale}`], [42, e.measuredIn], [100, 'AcDbAlignedDimension']);
         point(13, at(e.a)); point(14, at(e.b));
+        put([50, (Math.atan2(-dy, dx) * 180 / Math.PI + 360) % 360], [100, 'AcDbRotatedDimension']);
       } else primitive(e, modelRecord, factor, x, sheet.height);
       reference(e, sheet.id);
     }

@@ -38,8 +38,8 @@ for(const variant of ['standard','hd','wide','wide-insert']){
   'Front insulated window assembly must stop at header UNDERside');
  assert.ok(rear.topFrom<=rearBottom+1e-5&&rear.topTo<=rearBottom+1e-5,
   'Rear glass wall must stop at actual header UNDERside');
- assert.ok(front.topFrom<result.wallRuns.find(w=>w.id==='front').topFrom,
-  'Previously front glazing ran INTO structural header up to roof soffit');
+ assert.ok(front.topFrom<result.soffitRuns.find(w=>w.id==='front').topFrom,
+  'Front glazing must remain below the uncapped panel soffit; raw wall layout now also stops at beam underside');
  const config=makeDefaultEliteWallSections(front);
  assert.equal(config.length,1);
  assert.ok(config[0].height<=front.topFrom-front.bottomY+.01,

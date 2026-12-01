@@ -15,6 +15,12 @@ export const wallLabel=(id:ScreenDoorWall):string=>{
  const base=wallBaseId(id),label=base.startsWith('edge-')?'Deck edge '+(Number(base.slice(5))+1):base.charAt(0).toUpperCase()+base.slice(1)+' wall';
  return id===base?label:label+' · bay '+id.split(':bay-')[1];
 };
+/** Human-facing labels only; saved stable edge IDs remain unchanged. */
+export function measuredWallLabels(model:DeckModel,runs:readonly PerimeterWall[]):Record<string,string>{
+ const area=model.points.reduce((n,p,i)=>{const q=model.points[(i+1)%model.points.length];return n+p.x*q.y-q.x*p.y;},0),sign=area>=0?1:-1;
+ const groups=new Map<string,PerimeterWall[]>();for(const r of runs){const edge=model.edgeSegments.find(e=>e.index===r.edgeIndex);if(!edge)continue;const dx=edge.end.x-edge.start.x,dz=edge.end.y-edge.start.y,nx=sign*dz,nz=-sign*dx;const label=Math.abs(nx)>Math.abs(nz)?nx>0?'Right':'Left':nz>0?'Front':'Rear';groups.set(label,[...(groups.get(label)??[]),r]);}
+ const result:Record<string,string>={};for(const [label,rs] of groups){const ordered=[...rs].sort((a,b)=>label==='Left'||label==='Right'?(a.from[1]+a.to[1])-(b.from[1]+b.to[1]):(a.from[0]+a.to[0])-(b.from[0]+b.to[0]));ordered.forEach((r,i)=>result[r.id]=label+(ordered.length>1?' '+(i+1):'')+' wall');}return result;
+}
 const wallChoice=(project:ConsultationProject,id:ScreenDoorWall)=>({...project.coverWallSections?.[wallBaseId(id)],...project.coverWallSections?.[id]});
 export function wallSystem(project:ConsultationProject,id:ScreenDoorWall):EnclosureSystem{
  id=wallBaseId(id);
