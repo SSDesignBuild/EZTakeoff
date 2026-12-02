@@ -41,7 +41,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const stairCount=deck.stairCount+(lowerDeck?.stairCount??0);
   const siteConcrete=planSiteConcrete(project.values);
   const takeoffValues=lightingEstimateValues(project.values);
-  const {housePhotoFacade:_privateFacade,...exportValues}=takeoffValues;
+  const {housePhotoFacade:_privateFacade,housePhotoModel:_privatePhotoGeometry,...exportValues}=takeoffValues;
   // Scope records contain only user-entered measured information, not source pixels or mask coordinates.
   const existingItems=readExistingSiteItems(project.values.existingSiteItems);
   const demolition=existingDemolitionScope(existingItems);

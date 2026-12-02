@@ -1,6 +1,7 @@
 import {AddressParcelLookup} from './AddressParcelLookup';
 import {PropertySitePlan} from './PropertySitePlan';
 import {HouseContextControls} from './HouseContextControls';
+import {PhotoHouseBuilder} from './PhotoHouseBuilder';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
 import { EstimatorLeadPicker } from './EstimatorLeadPicker';
 import { lazy, Suspense, useEffect, useMemo, useState, type ChangeEvent } from 'react';
@@ -129,7 +130,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     setPhotoError('');setNotice('');
     try{
       const saved=await saveHousePhoto(project.id,file);
-      onChange({photoPresent:true,values:{...project.values,housePhotoFacade:''}});setPhotoVersion((n)=>n+1);
+      onChange({photoPresent:true,values:{...project.values,housePhotoFacade:'',housePhotoModel:''}});setPhotoVersion((n)=>n+1);
       setNotice('Photo saved privately on this browser ('+(saved.bytes/1024/1024).toFixed(1)+' MB).');
     }catch(error){setPhotoError(error instanceof Error?error.message:String(error));}
     event.target.value='';
@@ -228,6 +229,13 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           <p className="studio-field-help">Add screens, a sunroom, concrete areas and lighting as you develop the design. Photos are saved on this device; private cloud sync is available under Save & sync.</p>
         </div>
       </div>
+      {photoUrl&&<PhotoHouseBuilder key={photoUrl} url={photoUrl} model={model} stored={project.values.housePhotoModel}
+       onSave={house=>setValue('housePhotoModel',JSON.stringify(house))} onView={()=>{setOverlay(false);changeStep('options');}}/>}
+      {!!project.values.housePhotoModel&&<button type="button" className="ghost-btn small-btn" onClick={()=>{
+       if(window.confirm('Remove the photo-built house from this design? Your property photo will be kept.')){
+        setValue('housePhotoModel','');setPhotoVersion(n=>n+1);
+       }
+      }}>Remove photo-built house from design</button>}
     </section>}
     {step==='layout'&&<section className="consultation-panel">
       <div className="consultation-panel-copy"><p className="eyebrow">Step 2 / Footprint</p>

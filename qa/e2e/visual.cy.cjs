@@ -248,12 +248,37 @@ describe('EZTakeoff browser release gate',()=>{
   });
   cy.contains('.consultation-project-row',contact.name).click();
   cy.location('pathname').should('eq','/consultation/'+id);
-  readSaved(p=>expect(p.ghlContactId).eq(contact.id));
+  cy.window().should(w=>expect(JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id).ghlContactId).eq(contact.id));
   cy.window().then(w=>expect(JSON.parse(w.sessionStorage.getItem('sns-cloud-loaded-versions'))[id]).eq(1));
   cy.visit('/consultation/from-estimator/'+quote);
   cy.contains('This design is unavailable to this Estimator account.').should('be.visible');
   cy.contains(contact.name).should('not.exist');
   cy.then(()=>expect(targetedReads).eq(2));
+ });
+ it(cases[13],()=>{
+  open('photo',1280,900);
+  cy.window().then(async w=>{
+   const c=w.document.createElement('canvas');c.width=360;c.height=240;const g=c.getContext('2d');
+   g.fillStyle='#6c98b0';g.fillRect(0,0,360,240);g.fillStyle='#525550';
+   g.beginPath();g.moveTo(30,63);g.lineTo(180,9);g.lineTo(330,63);g.fill();
+   g.fillStyle='#ded3be';g.fillRect(30,63,300,147);g.fillStyle='#282f34';g.fillRect(80,95,40,52);g.fillRect(224,104,36,96);
+   const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());
+  }).then(contents=>cy.get('input[type=file][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'house.png',mimeType:'image/png'},{force:true}));
+  const img='.photo-house-source img';
+  const tap=(x,y)=>cy.get(img).scrollIntoView().then(el=>cy.wrap(el).click(el.width()*x,el.height()*y));
+  cy.contains('House draft created.').should('be.visible');
+  cy.get('.photo-house-preview canvas').should('be.visible');
+  cy.get('.photo-house-views').scrollIntoView();cy.screenshot('photo-house-draft',{capture:'viewport',overwrite:true});
+  exactButton('Split a house section');tap(.65,.5);cy.contains('label','Wall section 2').find('input').uncheck();
+  exactButton('Outline an item to leave out');tap(.16,.7);tap(.45,.71);tap(.39,.84);tap(.19,.86);
+  exactButton('Close outline and leave out');cy.contains('button','Restore existing deck 1').should('exist');
+  exactButton('Use house in Studio');
+  readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.rise).greaterThan(0);expect(h.sections.map(s=>s.keep)).deep.eq([true,false]);expect(h.exclusions[0].outline.length).eq(4);});
+  render('photo-house-edited');
+  cy.get('.consultation-step-nav button').eq(1).click();cy.get('g[aria-label^="Existing house wall"]').should('exist');
+  cy.get('.consultation-step-nav button').eq(0).click();cy.contains('label','Wall section 2').find('input').should('not.be.checked').check();
+  exactButton('Restore existing deck 1');exactButton('Use house in Studio');
+  readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sections.every(s=>s.keep)).eq(true);expect(h.exclusions).deep.eq([]);});
  });
 });
 

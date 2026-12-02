@@ -1,5 +1,7 @@
 import {useMemo,useEffect,useState} from 'react';
 import {readFacadeCalibration,rectifyFacade} from '../../lib/housePhotoFacade';
+import {readPhotoHouse,housePlacement} from '../../lib/photoHouseModel';
+import {PhotoHouse3D} from './PhotoHouse3D';
 import * as THREE from 'three';
 import type {DeckModel} from '../../lib/deckModel';
 import {readHouseSettings,planHouseWalls,type HouseSiding,type HouseWall} from '../../lib/houseContext';
@@ -31,4 +33,14 @@ function Wall({wall:w,settings:s,center,photoUrl,facade}:{wall:HouseWall;setting
  <group position={[w.lengthFt/2,w.heightFt+rise/2,outward*(s.roofDepthFt-s.soffitFt)/2]} rotation={[-outward*Math.atan2(rise,run),0,0]}><mesh castShadow><boxGeometry args={[w.lengthFt,.16,Math.hypot(run,rise)]}/><meshStandardMaterial color={s.roofMaterial==='metal'?s.roofColor:'#ffffff'} map={s.roofMaterial==='shingle'?roofMap:null} roughness={s.roofMaterial==='metal'?.38:.9} metalness={s.roofMaterial==='metal'?.4:0}/></mesh>{s.roofMaterial==='metal'&&Array.from({length:Math.min(80,Math.ceil(w.lengthFt/1.5))},(_,i)=><mesh key={i} position={[-w.lengthFt/2+(i+.5)*w.lengthFt/Math.min(80,Math.ceil(w.lengthFt/1.5)),.095,0]}><boxGeometry args={[.04,.06,Math.hypot(run,rise)]}/><meshStandardMaterial color={s.roofColor} metalness={.4}/></mesh>)}</group>
  </group>;
 }
-export function HouseContext3D({model,values,center,photoUrl=null}:{model:DeckModel;values:Values;center:[number,number];photoUrl?:string|null}){const walls=useMemo(()=>planHouseWalls(model,values),[model,values]),settings=readHouseSettings(values);return <group name="concept-measured-house-facades">{walls.map(w=><Wall key={w.edgeIndex} wall={w} settings={settings} center={center} photoUrl={photoUrl} facade={values.housePhotoFacade}/>)}</group>;}
+export function HouseContext3D({model,values,center,photoUrl=null}:{model:DeckModel;values:Values;center:[number,number];photoUrl?:string|null}){
+ const walls=useMemo(()=>planHouseWalls(model,values),[model,values]),settings=readHouseSettings(values);
+ const house=useMemo(()=>readPhotoHouse(values.housePhotoModel),[values.housePhotoModel]);
+ const placement=house&&housePlacement(house,model);
+ return <group name="concept-measured-house-facades">
+  {house&&placement&&<group position={[placement.x-center[0],0,placement.y-center[1]]} rotation={[0,placement.angle,0]}>
+   <PhotoHouse3D house={house} photoUrl={photoUrl} depthSign={placement.depthSign}/>
+  </group>}
+  {walls.filter(w=>!placement||w.edgeIndex!==house?.edge).map(w=><Wall key={w.edgeIndex} wall={w} settings={settings} center={center} photoUrl={photoUrl} facade={values.housePhotoFacade}/>)}
+ </group>;
+}

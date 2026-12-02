@@ -2,7 +2,7 @@ import type {HouseWall} from './houseContext';
 export type PhotoPoint={x:number;y:number};
 export const PHOTO_EXCLUSION_KINDS=['Existing deck','Stairs','Railing','Patio cover','Furniture','Vegetation','Other obstruction'] as const;
 export type PhotoExclusionKind=typeof PHOTO_EXCLUSION_KINDS[number];
-export type PhotoExclusion={kind:PhotoExclusionKind;left:number;top:number;right:number;bottom:number};
+export type PhotoExclusion={kind:PhotoExclusionKind;left:number;top:number;right:number;bottom:number;outline?:PhotoPoint[]};
 export type FacadeCalibration={version:1;edgeIndex:number;quad:PhotoPoint[];wallLengthFt:number;wallHeightFt:number;exclusions?:PhotoExclusion[]};
 /** Selection coordinates are normalized against the original unaltered photo. */
 export function makePhotoExclusion(a:PhotoPoint,b:PhotoPoint,kind:PhotoExclusionKind):PhotoExclusion{
@@ -11,9 +11,28 @@ export function makePhotoExclusion(a:PhotoPoint,b:PhotoPoint,kind:PhotoExclusion
 }
 export function validatePhotoExclusions(raw:unknown):PhotoExclusion[]{
  if(raw===undefined)return [];if(!Array.isArray(raw)||raw.length>24)throw Error('At most 24 photo exclusions are supported.');
- return raw.map(e=>{if(!e||!PHOTO_EXCLUSION_KINDS.includes(e.kind)||![e.left,e.top,e.right,e.bottom].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1)||e.right-e.left<.005||e.bottom-e.top<.005)throw Error('Mark a valid rectangular area of the photograph.');return {kind:e.kind,left:e.left,top:e.top,right:e.right,bottom:e.bottom};});
+ return raw.map(e=>{if(!e||!PHOTO_EXCLUSION_KINDS.includes(e.kind)||![e.left,e.top,e.right,e.bottom].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1)||e.right-e.left<.005||e.bottom-e.top<.005)throw Error('Mark a valid area of the photograph.');
+  if(e.outline!==undefined){
+   if(!Array.isArray(e.outline)||e.outline.length<3||e.outline.length>48||!e.outline.every((p:PhotoPoint)=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=e.left&&p.x<=e.right&&p.y>=e.top&&p.y<=e.bottom))throw Error('Invalid exclusion outline.');
+   const area=e.outline.reduce((sum:number,p:PhotoPoint,i:number)=>{const q=e.outline[(i+1)%e.outline.length];return sum+p.x*q.y-q.x*p.y;},0);
+   if(Math.abs(area)<.0001)throw Error('Trace a larger area around the object.');
+  }
+  return {kind:e.kind,left:e.left,top:e.top,right:e.right,bottom:e.bottom,...(e.outline?{outline:e.outline}:{})};});
 }
-export function isExcludedPhotoPoint(p:PhotoPoint,exclusions:readonly PhotoExclusion[]):boolean{return exclusions.some(e=>p.x>=e.left&&p.x<=e.right&&p.y>=e.top&&p.y<=e.bottom);}
+export function outlineExclusion(points:PhotoPoint[],kind:PhotoExclusionKind):PhotoExclusion{
+ const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+ return validatePhotoExclusions([{kind,left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys),outline:points}])[0];
+}
+export function isExcludedPhotoPoint(p:PhotoPoint,exclusions:readonly PhotoExclusion[]):boolean{return exclusions.some(e=>{
+ if(p.x<e.left||p.x>e.right||p.y<e.top||p.y>e.bottom)return false;
+ if(!e.outline)return true;
+ let inside=false;
+ for(let i=0,j=e.outline.length-1;i<e.outline.length;j=i++){
+  const a=e.outline[i],b=e.outline[j];
+  if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+ }
+ return inside;
+});}
 export function rectifiedFallbackUV(u:number,v:number,wallLengthFt:number,wallHeightFt:number,tileWidthFt:number,tileHeightFt:number){const wrap=(n:number)=>n-Math.floor(n);return {x:wrap(u*wallLengthFt/tileWidthFt),y:1-wrap((1-v)*wallHeightFt/tileHeightFt)};}
 
 const cross=(a:PhotoPoint,b:PhotoPoint,c:PhotoPoint)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);

@@ -3,6 +3,14 @@ const DB_NAME='sns-consultation-media';
 const STORE='home-photos';
 const MAX_INPUT_BYTES=18*1024*1024;
 const SUPPORTED=new Set(['image/jpeg','image/png','image/webp']);
+let lastDigest:{url:string;value:Promise<string>}|undefined;
+export function localPhotoDigest(url:string){
+ if(!url.startsWith('blob:'))throw Error('A local property photograph is required.');
+ if(lastDigest?.url===url)return lastDigest.value;
+ const value=fetch(url).then(response=>response.arrayBuffer()).then(bytes=>crypto.subtle.digest('SHA-256',bytes))
+  .then(hash=>Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join(''));
+ lastDigest={url,value};return value;
+}
 const openDb=()=>new Promise<IDBDatabase>((resolve,reject)=>{
   const req=indexedDB.open(DB_NAME,1);
   req.onupgradeneeded=()=>{

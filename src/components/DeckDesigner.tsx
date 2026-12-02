@@ -1,6 +1,7 @@
 import { MouseEvent, PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { buildDeckModel, parseDeckShape } from '../lib/deckModel';
 import { houseWallPlanReference,planHouseWalls,readHouseSettings } from '../lib/houseContext';
+import { housePlacement,readPhotoHouse,retainedOpenings,retainedSections } from '../lib/photoHouseModel';
 import { DeckPoint, LockedPostPoint } from '../lib/types';
 import { planStairFootprints } from '../lib/stairPlanGeometry';
 import { readSiteConcreteAreas, planSiteConcrete, type SiteConcreteArea } from '../lib/siteConcrete';
@@ -141,7 +142,15 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   const existingHouse=useMemo(()=>{
     if(activeTier!=='main')return [];
     const settings=readHouseSettings(activeDeckValues);
-    return planHouseWalls(model,activeDeckValues).map(wall=>houseWallPlanReference(wall,settings.roofDepthFt,settings.soffitFt));
+    const photo=readPhotoHouse(activeDeckValues.housePhotoModel),placement=photo&&housePlacement(photo,model);
+    const walls=planHouseWalls(model,activeDeckValues).filter(w=>!placement||w.edgeIndex!==photo?.edge)
+      .map(wall=>houseWallPlanReference(wall,settings.roofDepthFt,settings.soffitFt));
+    if(photo&&placement){
+      const openings=retainedOpenings(photo);
+      retainedSections(photo).forEach((s,i)=>walls.push({edgeIndex:photo.edge,from:placement.point(s.from,0),to:placement.point(s.to,0),roof:placement.footprints[i],
+        openings:openings.filter(o=>o.box.left>=s.from&&o.box.right<=s.to).map(o=>({kind:o.kind,measurement:'photo-inferred',from:placement.point(o.box.left,0),to:placement.point(o.box.right,0)}))}));
+    }
+    return walls;
   },[activeDeckValues,activeTier,model]);
   const stairFootprints = useMemo(() => planStairFootprints(model), [model]);
   const concreteAreas = useMemo(() => readSiteConcreteAreas(values.siteConcreteAreas), [values.siteConcreteAreas]);
@@ -947,9 +956,9 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
             {activeTier === 'main' && lowerTierEnabled && lowerPoints.length >= 3 && <polygon points={lowerPoints.map((point) => { const svgPoint = toSvgPoint(point); return `${svgPoint.x},${svgPoint.y}`; }).join(' ')} className="deck-polygon lower-tier-preview" />}
             {activeTier === 'lower' && mainPoints.length >= 3 && <polygon points={mainPoints.map((point) => { const svgPoint = toSvgPoint(point); return `${svgPoint.x},${svgPoint.y}`; }).join(' ')} className="deck-polygon upper-tier-preview" />}
             {(!drawingSequence && points.length >= 3) ? <polygon points={points.map((point) => { const svgPoint = toSvgPoint(point); return `${svgPoint.x},${svgPoint.y}`; }).join(' ')} className="deck-polygon" /> : points.length > 1 ? <polyline points={points.map((point) => { const svgPoint = toSvgPoint(point); return `${svgPoint.x},${svgPoint.y}`; }).join(' ')} className="deck-polyline" fill="none" /> : null}
-            {!drawingSequence&&existingHouse.map(wall=>{
+            {!drawingSequence&&existingHouse.map((wall,i)=>{
               const from=toSvgPoint(wall.from),to=toSvgPoint(wall.to);
-              return <g key={'house-reference-'+wall.edgeIndex} pointerEvents="none" aria-label={'Existing house wall '+(wall.edgeIndex+1)}>
+              return <g key={'house-reference-'+wall.edgeIndex+'-'+i} pointerEvents="none" aria-label={'Existing house wall '+(wall.edgeIndex+1)}>
                 <title>{'Existing house wall '+(wall.edgeIndex+1)+' · modeled roof extent'}</title>
                 <polygon points={wall.roof.map(p=>{const q=toSvgPoint(p);return q.x+','+q.y;}).join(' ')} fill="#958475" fillOpacity=".19" stroke="#85786b" strokeDasharray="5 4"/>
                 <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#6b5340" strokeWidth="8"/>
