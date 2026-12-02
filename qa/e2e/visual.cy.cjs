@@ -318,11 +318,11 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('.patio-sheet-svg [data-panel-kind="cut"]').should($panels=>expect($panels.length).at.least(2));
   cy.get('.patio-sheet-svg [data-panel-kind]').each($group=>{
    const panel=$group[0],rect=panel.querySelector('rect'),label=panel.querySelector('text');
-   const panelBox=rect.getBBox(),labelBox=label.getBBox();
-   expect(labelBox.x,'panel label stays inside its module').at.least(panelBox.x-1);
-   expect(labelBox.x+labelBox.width,'panel label stays inside its module').at.most(panelBox.x+panelBox.width+1);
-   expect(labelBox.y,'panel label starts inside its module').at.least(panelBox.y-1);
-   expect(labelBox.y+labelBox.height,'panel label ends inside its module').at.most(panelBox.y+panelBox.height+1);
+    const panelBox=rect.getBoundingClientRect(),labelBox=label.getBoundingClientRect();
+    expect(labelBox.left,'panel label stays inside its module').at.least(panelBox.left-1);
+    expect(labelBox.right,'panel label stays inside its module').at.most(panelBox.right+1);
+    expect(labelBox.top,'panel label starts inside its module').at.least(panelBox.top-1);
+    expect(labelBox.bottom,'panel label ends inside its module').at.most(panelBox.bottom+1);
    expect(label.textContent).to.contain(panel.getAttribute('data-panel-kind')==='cut'?'cut panel':panel.getAttribute('data-panel-kind')==='fan-beam'?'fan beam':'standard panel');
   });
   cy.screenshot('patio-fan-panels',{capture:'viewport',overwrite:true});

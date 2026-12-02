@@ -1907,6 +1907,8 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
         const panelDescription = `${panelWidthLabel} ${panelTypeLabel}`;
         const labelFontSize = piece.widthIn <= 12 ? 8 : piece.widthIn <= 24 ? 10 : 14;
         const labelX = x + pieceW / 2;
+        const labelMaxWidth = Math.max(1, pieceW - 8);
+        const constrainedTextLength = (text: string) => text.length * labelFontSize * 0.62 > labelMaxWidth ? labelMaxWidth : undefined;
         const fanLineX = piece.kind === 'fan-beam' ? piece.fanPlacement === 'female-offset' ? x + scale : piece.fanPlacement === 'male-offset' ? x + pieceW - scale : x + pieceW / 2 : null;
         const selected = layout.selectedFanOptions.findIndex((slot) => slot.pieceIndex === index) === Math.min(activeFanBeamIndex, Math.max(layout.selectedFanOptions.length - 1, 0));
         return <g key={`panel-${index}`} data-panel-kind={piece.kind} data-panel-width-in={piece.widthIn} aria-label={panelDescription} onClick={() => piece.kind === 'fan-beam' && onValuesChange && onValuesChange((current) => ({ ...current, activeFanBeamIndex: layout.selectedFanOptions.findIndex((slot) => slot.pieceIndex === index) }))}>
@@ -1915,10 +1917,10 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
           <line x1={x} y1={y0} x2={x} y2={y0 + roofD} className="roof-bay" />
           {fanLineX !== null && <line x1={fanLineX} y1={y0 + 8} x2={fanLineX} y2={y0 + roofD - 8} className={selected ? 'fan-axis-line active' : 'fan-axis-line'} />}
           {selected && fanLineX !== null && <circle cx={fanLineX} cy={y0 + 18} r="6" className="fan-beam-handle" />}
-          <text x={labelX} y={y0 + 15} textAnchor="middle" className="svg-note" fontSize={labelFontSize}>
-            <tspan x={labelX}>{panelWidthLabel}</tspan>
-            <tspan x={labelX} dy={labelFontSize + 3}>{piece.kind === 'fan-beam' ? 'fan beam' : panelTypeLabel}</tspan>
-            {piece.kind === 'fan-beam' && <tspan x={labelX} dy={labelFontSize + 3}>{fanSideLabel}</tspan>}
+          <text x={labelX} y={y0 + 15} textAnchor="middle" className="svg-note" style={{ fontSize: `${labelFontSize}px` }}>
+            <tspan x={labelX} textLength={constrainedTextLength(panelWidthLabel)} lengthAdjust="spacingAndGlyphs">{panelWidthLabel}</tspan>
+            <tspan x={labelX} dy={labelFontSize + 3} textLength={constrainedTextLength(piece.kind === 'fan-beam' ? 'fan beam' : panelTypeLabel)} lengthAdjust="spacingAndGlyphs">{piece.kind === 'fan-beam' ? 'fan beam' : panelTypeLabel}</tspan>
+            {piece.kind === 'fan-beam' && <tspan x={labelX} dy={labelFontSize + 3} textLength={constrainedTextLength(fanSideLabel)} lengthAdjust="spacingAndGlyphs">{fanSideLabel}</tspan>}
           </text>
         </g>;
       })}
