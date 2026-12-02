@@ -100,6 +100,16 @@ describe('EZTakeoff browser release gate',()=>{
   // A subsequent move without a down must not continue the completed gesture.
   cy.get(svg).then($el=>{const e=$el[0];dispatchTouch(e,'pointermove',targetPoint(e,13,8));});cy.wait(150);verifyShape(12);
   cy.screenshot('touch-drag',{capture:'viewport',overwrite:true});
+  const empty=seed('room');empty[0].values.deckShape='[]';
+  cy.visit('/consultation/qa-L?stage=layout',{onBeforeLoad(w){w.localStorage.setItem(KEY,JSON.stringify(empty));}});
+  const gesture=(type,x,y)=>cy.get(svg).then($el=>{const root=$el[0],point=root.createSVGPoint();point.x=x;point.y=y;dispatchTouch(root,type,point.matrixTransform(root.getScreenCTM()));});
+  gesture('pointerdown',260,260);gesture('pointerup',260,260);
+  gesture('pointerdown',500,260);gesture('pointermove',650,260);
+  cy.get('.preview-distance-label').should('be.visible');
+  gesture('pointerup',650,260);cy.contains('.drawing-hint','Last segment').should('exist');
+  readSaved(project=>expect(JSON.parse(project.values.deckShape)).length(2));
+  gesture('pointerdown',650,500);gesture('pointercancel',650,500);
+  readSaved(project=>expect(JSON.parse(project.values.deckShape)).length(2));
  });
  it(cases[3],()=>{open('options',1440,950);render('desktop-webgl');});
  it(cases[4],()=>{open('options',1440,950);cy.get('.finish-dock-add-button').click();exactButton('Screen room');let initial;fields().should('have.length',6).then($f=>{initial=[...$f].map(s=>s.value);});fields().eq(1).select('open');fields().eq(2).select('sunroom');fields().should($f=>{const a=[...$f].map(s=>s.value);expect(a[1]).eq('open');expect(a[2]).eq('sunroom');a.forEach((v,i)=>{if(i!==1&&i!==2)expect(v).eq(initial[i]);});});readSaved(p=>{expect(p.coverWallSections['edge-1'].system).eq('open');expect(p.coverWallSections['edge-2'].system).eq('sunroom');});render('mixed-wall-sections');cy.get('.finish-dock-add-button').click();exactButton('Sunroom');cy.get('.elite-studio-options').should('be.visible');cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});});
@@ -150,6 +160,7 @@ describe('EZTakeoff browser release gate',()=>{
  });
  it(cases[10],()=>{
   open('layout',1440,950,'house');const panel=()=>cy.get('.property-site-plan');
+  cy.get('svg.deck-canvas g[aria-label="Existing house wall 1"]').should('exist').find('[aria-label="House door"]').should('exist');
   panel().contains('button','Survey / measured lot').scrollIntoView().click();
   panel().contains('label','Provider').find('input').clear().type('Synthetic survey');
   panel().contains('label','Source reference').find('input').clear().type('Synthetic QA only');
@@ -184,6 +195,17 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('#studio-detail-options').contains('summary','House context').scrollIntoView().click();
   exactButton('Restore item 1');readSaved(p=>expect(JSON.parse(p.values.housePhotoFacade).exclusions).deep.eq([]));
   render('facade-restored',null,'maskedFacade');
+  cy.get('.consultation-step-nav button').eq(0).click();
+  cy.window().then(async w=>{
+   const c=w.document.createElement('canvas');c.width=360;c.height=240;const g=c.getContext('2d');
+   g.fillStyle='#364650';g.fillRect(0,0,360,240);g.fillStyle='#cdc3b4';g.fillRect(35,24,290,192);
+   g.fillStyle='#252525';g.fillRect(215,75,45,50);
+   const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());
+  }).then(contents=>cy.get('input[type="file"][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'synthetic-window.png',mimeType:'image/png'},{force:true}));
+  readSaved(p=>expect(p.values.housePhotoFacade).eq(''));
+  cy.get('.consultation-step-nav button').eq(1).click();cy.contains('summary','House context').click();
+  exactButton('Generate visible house facade');cy.contains('button',/^Apply facade and [1-9]/).click();
+  readSaved(p=>{const openings=JSON.parse(p.values.houseOpenings);expect(openings[0].some(o=>o.kind==='window'&&o.measurement==='photo-inferred')).eq(true);expect(openings[0].some(o=>o.kind==='door')).eq(true);});
  });
  it(cases[12],()=>{
   const rep='8b5cbe8e-a5fe-4ac9-a39d-59fe5818965d',id='e4d465a1-97ca-4a6a-8648-25b0a684b265',quote='26eee519-638e-4019-8985-89e46aaaa6af';

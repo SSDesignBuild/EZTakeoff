@@ -1,5 +1,6 @@
 import { MouseEvent, PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { buildDeckModel, parseDeckShape } from '../lib/deckModel';
+import { houseWallPlanReference,planHouseWalls,readHouseSettings } from '../lib/houseContext';
 import { DeckPoint, LockedPostPoint } from '../lib/types';
 import { planStairFootprints } from '../lib/stairPlanGeometry';
 import { readSiteConcreteAreas, planSiteConcrete, type SiteConcreteArea } from '../lib/siteConcrete';
@@ -137,6 +138,11 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   }, [activeTier, values]);
 
   const model = useMemo(() => buildDeckModel(activeDeckValues), [activeDeckValues]);
+  const existingHouse=useMemo(()=>{
+    if(activeTier!=='main')return [];
+    const settings=readHouseSettings(activeDeckValues);
+    return planHouseWalls(model,activeDeckValues).map(wall=>houseWallPlanReference(wall,settings.roofDepthFt,settings.soffitFt));
+  },[activeDeckValues,activeTier,model]);
   const stairFootprints = useMemo(() => planStairFootprints(model), [model]);
   const concreteAreas = useMemo(() => readSiteConcreteAreas(values.siteConcreteAreas), [values.siteConcreteAreas]);
   const concretePlan = useMemo(() => planSiteConcrete(values), [values]);
@@ -177,6 +183,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   // Stairs and concrete share the deck's measured coordinates and remain visible
   // outside its perimeter. Preserve the 25-foot empty drawing field.
   const extentPoints = [...points, ...stairFootprints.flatMap(flight => flight.corners),
+    ...(!drawingSequence?existingHouse.flatMap(wall=>wall.roof):[]),
     ...(allowSiteConcrete ? concreteAreas.flatMap(area => area.points) : [])];
   const originX = Math.min(0, Math.floor(Math.min(0, ...extentPoints.map(p => p.x))) - (extentPoints.some(p => p.x < 0) ? 1 : 0));
   const originY = Math.min(0, Math.floor(Math.min(0, ...extentPoints.map(p => p.y))) - (extentPoints.some(p => p.y < 0) ? 1 : 0));
@@ -876,7 +883,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
               suppressTouchClick.current=false;
               if(!event.isPrimary||event.pointerType==='mouse'||!drawingSequence||mode!=='points'||(event.target as Element).closest('.deck-point'))return;
               touchDrawing.current=event.pointerId;
-              event.currentTarget.setPointerCapture(event.pointerId);
+              try {event.currentTarget.setPointerCapture(event.pointerId);} catch {/* Capture can expire when a touch is interrupted. */}
               handlePointerMove(event);
             }}
             onPointerUp={event=>{
@@ -885,7 +892,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
               if(point)appendPoint({x:clamp(point.x,limits.minX,limits.maxX),y:clamp(point.y,limits.minY,limits.maxY)});
               touchDrawing.current=null;suppressTouchClick.current=true;setPreviewPoint(null);
             }}
-            onPointerCancel={()=>{touchDrawing.current=null;setPreviewPoint(null);}}
+            onPointerCancel={event=>{if(touchDrawing.current===event.pointerId){touchDrawing.current=null;setPreviewPoint(null);}}}
             onClick={handleCanvasClick} onPointerMove={handlePointerMove} onPointerLeave={() => setPreviewPoint(null)} onLostPointerCapture={event => { if (event.target === event.currentTarget && draggingPointRef.current?.pointerId === event.pointerId) draggingPointRef.current = null; }}>
             <rect x={PADDING} y={PADDING} width={VIEW_SIZE - PADDING * 2} height={VIEW_SIZE - PADDING * 2} className="canvas-background" rx="8" />
             {(() => {
@@ -940,6 +947,15 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
             {activeTier === 'main' && lowerTierEnabled && lowerPoints.length >= 3 && <polygon points={lowerPoints.map((point) => { const svgPoint = toSvgPoint(point); return `${svgPoint.x},${svgPoint.y}`; }).join(' ')} className="deck-polygon lower-tier-preview" />}
             {activeTier === 'lower' && mainPoints.length >= 3 && <polygon points={mainPoints.map((point) => { const svgPoint = toSvgPoint(point); return `${svgPoint.x},${svgPoint.y}`; }).join(' ')} className="deck-polygon upper-tier-preview" />}
             {(!drawingSequence && points.length >= 3) ? <polygon points={points.map((point) => { const svgPoint = toSvgPoint(point); return `${svgPoint.x},${svgPoint.y}`; }).join(' ')} className="deck-polygon" /> : points.length > 1 ? <polyline points={points.map((point) => { const svgPoint = toSvgPoint(point); return `${svgPoint.x},${svgPoint.y}`; }).join(' ')} className="deck-polyline" fill="none" /> : null}
+            {!drawingSequence&&existingHouse.map(wall=>{
+              const from=toSvgPoint(wall.from),to=toSvgPoint(wall.to);
+              return <g key={'house-reference-'+wall.edgeIndex} pointerEvents="none" aria-label={'Existing house wall '+(wall.edgeIndex+1)}>
+                <title>{'Existing house wall '+(wall.edgeIndex+1)+' · modeled roof extent'}</title>
+                <polygon points={wall.roof.map(p=>{const q=toSvgPoint(p);return q.x+','+q.y;}).join(' ')} fill="#958475" fillOpacity=".19" stroke="#85786b" strokeDasharray="5 4"/>
+                <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#6b5340" strokeWidth="8"/>
+                {wall.openings.map((opening,i)=>{const a=toSvgPoint(opening.from),b=toSvgPoint(opening.to);return <line key={i} aria-label={'House '+opening.kind} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={opening.kind==='door'?'#d5a968':'#67abc6'} strokeWidth="11"/>;})}
+              </g>;
+            })}
             {drawingSequence && points.length > 0 && previewPoint && lastPoint && <>
               <line x1={toSvgPoint(lastPoint).x} y1={toSvgPoint(lastPoint).y} x2={toSvgPoint(previewPoint).x} y2={toSvgPoint(previewPoint).y} className="preview-segment" />
               <circle cx={toSvgPoint(previewPoint).x} cy={toSvgPoint(previewPoint).y} r={5} className="preview-point" />

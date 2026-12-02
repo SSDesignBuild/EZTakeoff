@@ -4,8 +4,17 @@ export const HOUSE_SIDINGS=['lap-fiber-cement','brick','stucco','vinyl','board-a
 export type HouseSiding=typeof HOUSE_SIDINGS[number];
 const num=(v:unknown,d:number,min:number,max:number)=>Number.isFinite(Number(v))?Math.max(min,Math.min(max,Number(v))):d;
 const color=(v:unknown,d:string)=>/^#[0-9a-f]{6}$/i.test(String(v))?String(v):d;
-export interface HouseOpening {kind:'door'|'window';stationFt:number;widthFt:number;bottomFt:number;heightFt:number;}
+export interface HouseOpening {measurement?:'photo-inferred'|'field-verified';kind:'door'|'window';stationFt:number;widthFt:number;bottomFt:number;heightFt:number;}
 export interface HouseWall {edgeIndex:number;from:[number,number];to:[number,number];lengthFt:number;originalLengthFt:number;extensionStartFt:number;extensionEndFt:number;outward:[number,number];heightFt:number;openings:HouseOpening[];rejected:number;}
+export function houseWallPlanReference(wall:HouseWall,depthFt:number,soffitFt:number){
+ const station=(distance:number,offset:number)=>({
+  x:wall.from[0]+(wall.to[0]-wall.from[0])*distance/wall.lengthFt+wall.outward[0]*offset,
+  y:wall.from[1]+(wall.to[1]-wall.from[1])*distance/wall.lengthFt+wall.outward[1]*offset,
+ });
+ return {edgeIndex:wall.edgeIndex,from:station(0,0),to:station(wall.lengthFt,0),
+  roof:[station(0,-soffitFt),station(wall.lengthFt,-soffitFt),station(wall.lengthFt,depthFt),station(0,depthFt)],
+  openings:wall.openings.map(o=>({kind:o.kind,from:station(o.stationFt-o.widthFt/2,0),to:station(o.stationFt+o.widthFt/2,0)}))};
+}
 export function readHouseSettings(values:Values){return {enabled:values.houseContextEnabled===true||values.houseContextEnabled==='true',siding:HOUSE_SIDINGS.includes(values.houseSiding as HouseSiding)?values.houseSiding as HouseSiding:'lap-fiber-cement',sidingColor:color(values.houseSidingColor,'#d8d5cb'),soffitColor:color(values.houseSoffitColor,'#f1f0e9'),roofColor:color(values.houseRoofColor,'#47484a'),roofMaterial:values.houseRoofMaterial==='metal'?'metal':'shingle',wallHeightFt:num(values.houseWallHeightFt,Math.max(8,Number(values.deckHeight||0)+9),8,35),fasciaIn:num(values.houseFasciaIn,6,3,12),soffitFt:num(values.houseSoffitFt,1.5,0,4),roofDepthFt:num(values.houseRoofDepthFt,6,2,20),roofPitch:num(values.houseRoofPitch,4,0,12)};}
 export function readHouseOpeningMap(values:Values):Record<string,Partial<HouseOpening>[]> {try{const parsed=JSON.parse(String(values.houseOpenings??'{}'));return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?Object.fromEntries(Object.entries(parsed).filter(([k,v])=>/^\d+$/.test(k)&&Array.isArray(v)).map(([k,v])=>[k,(v as unknown[]).filter((a):a is Partial<HouseOpening>=>!!a&&typeof a==='object'&&!Array.isArray(a)).slice(0,12)])):{};}catch{return {};}}
 export function readHouseExtensionMap(values:Values):Record<string,{startFt:number;endFt:number}>{try{const parsed=JSON.parse(String(values.houseExtensions??'{}'));if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).filter(([k,v])=>/^\d+$/.test(k)&&v&&typeof v==='object').map(([k,v])=>{const e=v as Record<string,unknown>;return [k,{startFt:num(e.startFt,0,0,40),endFt:num(e.endFt,0,0,40)}];}));}catch{return {};}}
