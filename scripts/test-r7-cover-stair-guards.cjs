@@ -1,3 +1,4 @@
+require('./test-r7-patio-panel-layout-20261202.cjs');
 const assert=require('node:assert/strict'),load=require('./load-project-ts.cjs');
 const {makeConsultationProject}=load('src/lib/consultationProject');
 const {buildDeckModel}=load('src/lib/deckModel');

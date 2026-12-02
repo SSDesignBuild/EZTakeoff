@@ -1901,15 +1901,25 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
         const x = cursor;
         cursor += pieceW;
         const cls = piece.kind === 'fan-beam' ? 'fan-beam-panel' : piece.kind === 'cut' ? 'cut-panel' : 'roof-panel';
-        const note = piece.kind === 'fan-beam' ? piece.note ?? 'fan beam' : piece.kind === 'cut' ? `${piece.widthFt} ft cut` : `${piece.panelWidth} ft panel`;
+        const panelWidthLabel = `${Number(piece.widthFt.toFixed(2))} ft`;
+        const fanSideLabel = piece.fanPlacement === 'female-offset' ? 'female side' : piece.fanPlacement === 'male-offset' ? 'male side' : 'center';
+        const panelTypeLabel = piece.kind === 'fan-beam' ? `fan beam, ${fanSideLabel}` : piece.kind === 'cut' ? 'cut panel' : 'standard panel';
+        const panelDescription = `${panelWidthLabel} ${panelTypeLabel}`;
+        const labelFontSize = piece.widthIn <= 12 ? 8 : piece.widthIn <= 24 ? 10 : 14;
+        const labelX = x + pieceW / 2;
         const fanLineX = piece.kind === 'fan-beam' ? piece.fanPlacement === 'female-offset' ? x + scale : piece.fanPlacement === 'male-offset' ? x + pieceW - scale : x + pieceW / 2 : null;
         const selected = layout.selectedFanOptions.findIndex((slot) => slot.pieceIndex === index) === Math.min(activeFanBeamIndex, Math.max(layout.selectedFanOptions.length - 1, 0));
-        return <g key={`panel-${index}`} onClick={() => piece.kind === 'fan-beam' && onValuesChange && onValuesChange((current) => ({ ...current, activeFanBeamIndex: layout.selectedFanOptions.findIndex((slot) => slot.pieceIndex === index) }))}>
+        return <g key={`panel-${index}`} data-panel-kind={piece.kind} data-panel-width-in={piece.widthIn} aria-label={panelDescription} onClick={() => piece.kind === 'fan-beam' && onValuesChange && onValuesChange((current) => ({ ...current, activeFanBeamIndex: layout.selectedFanOptions.findIndex((slot) => slot.pieceIndex === index) }))}>
+          <title>{panelDescription}</title>
           <rect x={x} y={y0} width={pieceW} height={roofD} className={cls} />
           <line x1={x} y1={y0} x2={x} y2={y0 + roofD} className="roof-bay" />
           {fanLineX !== null && <line x1={fanLineX} y1={y0 + 8} x2={fanLineX} y2={y0 + roofD - 8} className={selected ? 'fan-axis-line active' : 'fan-axis-line'} />}
           {selected && fanLineX !== null && <circle cx={fanLineX} cy={y0 + 18} r="6" className="fan-beam-handle" />}
-          <text x={x + 6} y={y0 + 16} className="svg-note">{note}</text>
+          <text x={labelX} y={y0 + 15} textAnchor="middle" className="svg-note" fontSize={labelFontSize}>
+            <tspan x={labelX}>{panelWidthLabel}</tspan>
+            <tspan x={labelX} dy={labelFontSize + 3}>{piece.kind === 'fan-beam' ? 'fan beam' : panelTypeLabel}</tspan>
+            {piece.kind === 'fan-beam' && <tspan x={labelX} dy={labelFontSize + 3}>{fanSideLabel}</tspan>}
+          </text>
         </g>;
       })}
       <line x1={x0 + roofW} y1={y0} x2={x0 + roofW} y2={y0 + roofD} className="roof-bay" />

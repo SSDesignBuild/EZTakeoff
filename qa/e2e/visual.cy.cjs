@@ -301,13 +301,31 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('[data-sheet-id="C101"]').should('exist').click();
   cy.get('[data-testid="construction-cad-sheet"]').scrollIntoView().should('contain.text','PROPOSED SUPPORT BEAM');
   cy.screenshot('crew-overview-support',{capture:'viewport',overwrite:true});
-  for(const sheetId of ['E101','E102','E103']){
+  for(const [sheetId,screenshotName] of [['E101','crew-e101'],['E102','crew-e102'],['E103','crew-e103']]){
    cy.get(`[data-sheet-id="${sheetId}"]`).should('exist').click().should('have.attr','aria-current','page');
    cy.get('[data-testid="construction-cad-sheet"] svg').scrollIntoView().should($svg=>{
     expect($svg[0].querySelectorAll('text,line,polyline,polygon,circle').length,'rendered CAD geometry and labels').greaterThan(10);
    });
-   cy.screenshot('crew-'+sheetId.toLowerCase(),{capture:'viewport',overwrite:true});
+   cy.screenshot(screenshotName,{capture:'viewport',overwrite:true});
   }
+ });
+ it('patio fan-beam panel layout',()=>{
+  cy.viewport(1440,950);cy.visit('/service/patio-covers');
+  cy.contains('label','Width (ft)').find('input').clear().type('19.5');
+  cy.contains('label','Fan beam count').find('input').clear().type('2');
+  cy.get('.patio-sheet-svg').scrollIntoView().should('be.visible');
+  cy.get('.patio-sheet-svg [data-panel-kind="fan-beam"]').should('have.length',2);
+  cy.get('.patio-sheet-svg [data-panel-kind="cut"]').should($panels=>expect($panels.length).at.least(2));
+  cy.get('.patio-sheet-svg [data-panel-kind]').each($group=>{
+   const panel=$group[0],rect=panel.querySelector('rect'),label=panel.querySelector('text');
+   const panelBox=rect.getBBox(),labelBox=label.getBBox();
+   expect(labelBox.x,'panel label stays inside its module').at.least(panelBox.x-1);
+   expect(labelBox.x+labelBox.width,'panel label stays inside its module').at.most(panelBox.x+panelBox.width+1);
+   expect(labelBox.y,'panel label starts inside its module').at.least(panelBox.y-1);
+   expect(labelBox.y+labelBox.height,'panel label ends inside its module').at.most(panelBox.y+panelBox.height+1);
+   expect(label.textContent).to.contain(panel.getAttribute('data-panel-kind')==='cut'?'cut panel':panel.getAttribute('data-panel-kind')==='fan-beam'?'fan beam':'standard panel');
+  });
+  cy.screenshot('patio-fan-panels',{capture:'viewport',overwrite:true});
  });
 });
 
