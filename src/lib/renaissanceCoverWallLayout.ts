@@ -203,7 +203,11 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
     issues.push(r.id+': stair entry conflicts with a structural column. Review the Elite opening before placing a door.');continue;
    }
   }
-  if(screenRuns.includes(r)&&project.coverDoorEnabled===false)issues.push(r.id+': stair has no enabled screen entry. Enable a door before using this enclosure.');
+  if(screenRuns.includes(r)){
+   const entryEnabled=project.coverWallDoors!==undefined
+    ?project.coverWallDoors[r.id]?.enabled===true:project.coverDoorEnabled!==false;
+   if(!entryEnabled)issues.push(r.id+': stair has no enabled screen entry. Enable a door before using this enclosure.');
+  }
   r.stairCentersFt=[...(r.stairCentersFt??[]),d];
   if(d<1.62||r.widthFt-d<1.62)issues.push(r.id+': stair centered door does not clear the column or receiver. Move stair or revise layout.');
   if(r.stairCentersFt.length>1)issues.push(r.id+': multiple stairs in one enclosure bay require a reviewed multiple-door layout.');

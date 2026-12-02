@@ -1,6 +1,6 @@
-import type { ConsultationProject } from './consultationProject';
-import type { ScreenDoorWall } from './pcaScreenDoorGeometry';
-import { PCA_3068,planPcaDoorOnWall } from './pcaScreenDoorGeometry';
+import type { ConsultationProject,ScreenWallDoorChoice } from './consultationProject';
+import type { PcaDoorModel,PcaPetDoor,ScreenDoorWall } from './pcaScreenDoorGeometry';
+import { effectivePcaKickPlateIn,PCA_3068,planPcaDoorOnWall } from './pcaScreenDoorGeometry';
 import type { RenaissanceWallRun } from './renaissanceCoverWallLayout';
 import { wallBaseId,wallTreatment,wallUprights,wallOpenView,wallChairRail,type CornerFramePiece,type ScreenTreatment } from './enclosurePerimeter';
 import { planDolceScreenProfile,showDolceStandardIntermediateRail } from './renaissanceDetailGeometry';
@@ -17,18 +17,81 @@ export const screenDoorWallId=(project:ConsultationProject,runs:readonly Renaiss
   return [...runs].sort((a,b)=>(b.from[1]+b.to[1])-(a.from[1]+a.to[1]))[0]?.id;
  return undefined;
 };
+export const screenDoorConflictsWithPrivacy=(project:ConsultationProject,id:ScreenDoorWall)=>
+ Number(project.coverPrivacyWallGaps?.[id]??project.coverPrivacyWallGaps?.[wallBaseId(id)]??0)>0;
+/** Include dormant saved entries hidden while their wall is replaced by privacy. */
+export function screenDoorPrivacyConflictWalls(project:ConsultationProject,runs:readonly RenaissanceWallRun[]=[]):ScreenDoorWall[]{
+ const selected=project.coverWallDoors!==undefined
+  ?Object.entries(project.coverWallDoors).filter(([,choice])=>choice?.enabled).map(([id])=>id as ScreenDoorWall)
+  :project.coverDoorEnabled===false?[]:[project.coverDoorSide??screenDoorWallId(project,runs)??'front'];
+ return [...new Set(selected.filter(id=>screenDoorConflictsWithPrivacy(project,id)))];
+}
+export interface ScreenDoorSelection {
+ wall:ScreenDoorWall;positionInches:number;positionPercent:number;
+ model:PcaDoorModel;finish:NonNullable<ConsultationProject['coverDoorFinish']>;
+ hinge:'left'|'right';swing:'in'|'out';pet:PcaPetDoor;kickPlateIn:number;
+}
+const defaultDoorChoice=(project:ConsultationProject,run:RenaissanceWallRun):ScreenWallDoorChoice=>{
+ const length=Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]);
+ const percent=project.coverDoorPositionPercent??50;
+ return {enabled:project.coverDoorEnabled!==false,
+  positionPercent:percent,positionInches:length*percent/100*12,
+  model:project.coverDoorModel??'A-100',finish:project.coverDoorFinish??'match',
+  hinge:project.coverDoorHinge??'left',swing:project.coverDoorSwing??'out',
+  pet:project.coverDoorPet??'none',kickPlateIn:project.coverDoorKickPlateIn??8};
+};
+/** Return map values for an editor while migrating the old one-door model in memory. */
+export function screenDoorChoicesForEditing(project:ConsultationProject,
+ runs:readonly RenaissanceWallRun[]):Partial<Record<ScreenDoorWall,ScreenWallDoorChoice>>{
+ if(project.coverWallDoors!==undefined)return {...project.coverWallDoors};
+ const selected=screenDoorWallId(project,runs),choices:Partial<Record<ScreenDoorWall,ScreenWallDoorChoice>>={};
+ for(const run of runs)choices[run.id]={...defaultDoorChoice(project,run),
+  enabled:project.coverDoorEnabled!==false&&run.id===selected};
+ return choices;
+}
+/** Saved independent door settings for a physical wall, including legacy projects. */
+export function screenDoorSelectionForRun(project:ConsultationProject,
+ run:RenaissanceWallRun,runs:readonly RenaissanceWallRun[]):ScreenDoorSelection|null{
+ const saved=project.coverWallDoors!==undefined
+  ?project.coverWallDoors[run.id]
+  :run.id===screenDoorWallId(project,runs)?defaultDoorChoice(project,run):undefined;
+ if(!saved?.enabled)return null;
+ const length=Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]);
+ const legacyPercent=saved.positionPercent??project.coverDoorPositionPercent??50;
+ const positionInches=Number.isFinite(saved.positionInches)
+  ?Number(saved.positionInches):length*legacyPercent/100*12;
+ const positionPercent=length>0?positionInches/(length*12)*100:legacyPercent;
+ return {wall:run.id,positionInches,positionPercent,
+  model:saved.model??project.coverDoorModel??'A-100',
+  finish:saved.finish??project.coverDoorFinish??'match',
+  hinge:saved.hinge??project.coverDoorHinge??'left',
+  swing:saved.swing??project.coverDoorSwing??'out',
+  pet:saved.pet??project.coverDoorPet??'none',
+  kickPlateIn:saved.kickPlateIn??project.coverDoorKickPlateIn??8};
+}
 /** Stair entries take priority over a legacy manual default. Use exact station
  * and reject blocked centers rather than moving the door away from the stair. */
 export function screenDoorPercentForRun(project:ConsultationProject,run:RenaissanceWallRun,runs:readonly RenaissanceWallRun[]):number|null{
- if(project.coverDoorEnabled===false)return null;
- const stairs=runs.some(r=>(r.stairCentersFt?.length??0)>0);
- if(stairs){
-  const d=run.stairCentersFt?.[0];if(d===undefined)return null;
-  const len=Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]);
-  if(d<1.62||len-d<1.62)return null;
-  return d/len*100;
+ if(project.coverWallDoors===undefined){
+  if(project.coverDoorEnabled===false||screenDoorConflictsWithPrivacy(project,run.id))return null;
+  const stairs=runs.some(r=>(r.stairCentersFt?.length??0)>0);
+  if(stairs){
+   const d=run.stairCentersFt?.[0];if(d===undefined)return null;
+   const len=Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]);
+   if(d<1.62||len-d<1.62)return null;
+   return d/len*100;
+  }
+  return screenDoorWallId(project,runs)===run.id?project.coverDoorPositionPercent??50:null;
  }
- return screenDoorWallId(project,runs)===run.id?project.coverDoorPositionPercent??50:null;
+ const selected=screenDoorSelectionForRun(project,run,runs);
+ if(!selected||screenDoorConflictsWithPrivacy(project,run.id))return null;
+ const stair=run.stairCentersFt?.[0];
+ if(stair!==undefined){
+  const len=Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]);
+  if(stair<1.62||len-stair<1.62)return null;
+  return stair/len*100;
+ }
+ return selected.positionPercent;
 }
 export function screenWallClearanceOffset(run:RenaissanceWallRun,center:P,treatment:ScreenTreatment):P{
  const offset=run.id.startsWith('edge-')?0:treatment==='inside'?.28:treatment==='outside'?-.28:0;
@@ -62,10 +125,13 @@ export function screenEndReceivers(run:RenaissanceWallRun,bottom:number){
 export function screenWallMaterials(project:ConsultationProject,runs:readonly RenaissanceWallRun[],corners:readonly CornerFramePiece[],bottom:number){
  const materials:MaterialItem[]=[],issues:string[]=[];
  const color=project.coverScreenColor&&project.coverScreenColor!=='match'?project.coverScreenColor:project.coverColor;
- const add=(name:string,quantity:number,unit:string,stockRecommendation:string,notes:string)=>{if(quantity>0)materials.push({name,category:'Screen room - measured allowances',quantity,unit,stockRecommendation,color,notes});};
+ const add=(name:string,quantity:number,unit:string,stockRecommendation:string,notes:string,itemColor:string=color)=>{if(quantity>0)materials.push({name,category:'Screen room - measured allowances',quantity,unit,stockRecommendation,color:itemColor,notes});};
  const cut=(name:string,length:number,id:string)=>add(name,1,'pieces',`${(length*12).toFixed(3)} in custom cut`,id+'; field-verify end cuts and receiver deductions.');
  for(const run of runs){
   const treatment=wallTreatment(project,run.id),openView=wallOpenView(project,run.id);
+  const door=screenDoorSelectionForRun(project,run,runs);
+  if(door&&screenDoorConflictsWithPrivacy(project,run.id))
+   issues.push(run.id+': a screen entry cannot share the same wall as the privacy panel.');
   const layout=screenRunPieces(run,bottom,openView,wallUprights(project,run.id),screenDoorPercentForRun(project,run,runs));
   if(layout.doorBlocked)issues.push(run.id+': PCA door does not fit the clear wall width/height.');
   for(const jamb of screenEndReceivers(run,bottom))cut('1x2 7/8 screen side receiver',jamb.height,run.id+' '+jamb.id);
@@ -83,7 +149,10 @@ export function screenWallMaterials(project:ConsultationProject,runs:readonly Re
    for(const [i,jamb] of layout.jambs.entries())cut('2x2 7/8 screen door jamb',jamb.height,run.id+' jamb '+(i+1));
    const upper=Math.min(...layout.jambs.map(j=>j.height))-PCA_3068.heightFt;
    if(upper>.14){cut('1x2 7/8 screen door head',layout.opening.widthFt,run.id);cut('1x2 7/8 screen head frame',Math.hypot(layout.opening.widthFt,layout.jambs[1].height-layout.jambs[0].height),run.id);screenArea+=layout.opening.widthFt*(layout.jambs.reduce((n,j)=>n+j.height,0)/2-PCA_3068.heightFt);}
-   add(`PCA 3068 ${project.coverDoorModel??'A-100'} screen entry`,1,'ea','36 x 80 in; verify rough opening',run.id+'; selected pet insert '+(project.coverDoorPet??'none')+'; supplier hardware review.');
+   const pet=door?.pet??project.coverDoorPet??'none',kick=door?.kickPlateIn??project.coverDoorKickPlateIn??8;
+   const finish=door?.finish??project.coverDoorFinish??'match',doorColor=finish==='match'?color:finish;
+   add(`PCA 3068 ${door?.model??project.coverDoorModel??'A-100'} screen entry`,1,'ea','36 x 80 in; verify rough opening',
+    run.id+'; finish '+finish+' ('+doorColor+'); hinge '+(door?.hinge??project.coverDoorHinge??'left')+'; '+(door?.swing??project.coverDoorSwing??'out')+' swing; selected pet insert '+pet+'; effective kick panel '+effectivePcaKickPlateIn(pet,kick)+' in; supplier hardware review.',doorColor);
   }
   add('Screen mesh (net modeled area)',Math.round(screenArea*100)/100,'sq ft','Confirm roll width, seams and waste',run.id);add('Aluminum kick panel (net modeled area)',Math.round(kickArea*100)/100,'sq ft','24 in band; confirm sheet cuts',run.id);add('Dolce integrated pickets',pickets,'ea','Verify profile and guard approval',run.id);
  }

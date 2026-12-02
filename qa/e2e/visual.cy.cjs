@@ -350,6 +350,33 @@ describe('EZTakeoff browser release gate',()=>{
   });
   cy.screenshot('patio-fan-panels',{capture:'viewport',overwrite:true});
  });
+ it(cases[16],()=>{
+  const project=seed('room')[0];
+  Object.assign(project,{kind:'covered-deck',coverFamily:'Moderno',coverScreenStyle:'dolce-standard',
+   coverDoorEnabled:true,coverDoorSide:'front',coverWallSections:{},
+   coverPrivacyWallGaps:{front:2,left:0,right:0,rear:0},
+   coverPrivacyMount:{front:'center',left:'center',right:'center',rear:'center'},
+   coverWallDoors:{front:{enabled:true,positionInches:72,model:'A-100',finish:'match',hinge:'left',swing:'out',pet:'none'}}});
+  project.values={...project.values,deckShape:JSON.stringify([{x:0,y:0},{x:18,y:0},{x:18,y:12},{x:0,y:12}]),deckHeight:5,stairCount:0};
+  cy.viewport(1440,950);
+  cy.visit('/consultation/qa-L?stage=options',{onBeforeLoad(w){observeContexts(w);w.localStorage.setItem(KEY,JSON.stringify([project]));}});
+  cy.get('.studio-workspace').should('exist');
+  cy.get('.finish-dock-add-button').click();exactButton('Privacy wall');
+  cy.get('[data-wall-id="front"]').within(()=>cy.contains('label','Privacy panel mounting').find('select').select('outside'));
+  readSaved(p=>expect(p.coverPrivacyMount.front).eq('outside'));
+  cy.contains('button',/^Clear PCA entry on /).should('be.visible').click();
+  readSaved(p=>expect(p.coverWallDoors.front.enabled).eq(false));
+  cy.get('.finish-dock-add-button').click();exactButton('Screen room');
+  cy.contains('strong','Per-wall Dolce screen entries').should('be.visible');
+  cy.get('[data-wall-id^="right"]').first().within(()=>{
+   cy.contains('label','Include one PCA 3068 entry on this wall').find('input').check();
+   cy.contains('label','Door center from wall start (in)').find('input').clear().type('60');
+   cy.contains('label','PCA single-leaf door model').find('select').select('A-500');
+   cy.contains('label','Door finish').find('select').select('Bronze');
+  });
+  readSaved(p=>{const [id,door]=Object.entries(p.coverWallDoors).find(([key,value])=>key.startsWith('right')&&value.enabled);expect(id).to.be.a('string');expect(door.positionInches).eq(60);expect(door.model).eq('A-500');expect(door.finish).eq('Bronze');});
+  cy.screenshot('per-wall-privacy-door-editor',{capture:'viewport',overwrite:true});
+ });
 });
 
 // Pure utilities are exported for Node regression checks; Cypress still runs every case above.

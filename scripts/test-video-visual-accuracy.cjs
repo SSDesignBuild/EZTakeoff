@@ -16,6 +16,7 @@ function load(file){
   return m.exports;
 }
 const {buildDeckModel}=load('src/lib/deckModel');
+const {planRenaissanceCoverWalls}=load('src/lib/renaissanceCoverWallLayout');
 const {makeConsultationProject}=load('src/lib/consultationProject');
 const {planMiteredPictureFrames}=load('src/lib/deckMiterGeometry');
 const {seatCanopyPost,postInsideDeck}=load('src/lib/coverDeckPlacement');
@@ -23,6 +24,9 @@ const {subtractRailingOpenings}=load('src/lib/salesRailOpenings');
 const {planStraightStairFascia}=load('src/lib/stairFasciaGeometry');
 const {planPcaDoorOnWall,pcaPetCompatibility,PCA_3068,PCA_PET_OPENINGS}=
   load('src/lib/pcaScreenDoorGeometry');
+const {screenDoorPercentForRun,screenDoorPrivacyConflictWalls,screenDoorSelectionForRun,screenWallMaterials}=
+  load('src/lib/screenWallScope');
+const {offsetPrivacyWallRun}=load('src/lib/renaissancePrivacyWallGeometry');
 const {buildDeckSkirting}=load('src/lib/deckSkirting');
 const {createEstimateHandoff}=load('src/lib/estimatingBridge');
 const poly=[[0,0],[16,0],[16,12],[0,12]].map(([x,y])=>({x,y}));
@@ -97,6 +101,60 @@ assert.equal(handoff.selections.coverDoorPet,'large');
 assert.ok(handoff.blockers.some(issue=>issue.includes('PCA 3068')));
 assert.ok(handoff.blockers.some(issue=>issue.includes('deck guardrail opening')),
   'Independent screen access must preserve the guardrail safety warning');
+const doorRuns=[
+  {id:'front',from:[0,0],to:[16,0],widthFt:16,topFrom:9,topTo:9,stairCentersFt:[]},
+  {id:'right',from:[16,0],to:[16,12],widthFt:12,topFrom:9,topTo:9,stairCentersFt:[]},
+];
+const perWallDoors={...project,coverFamily:'Fresco',coverScreenStyle:'dolce-open-view',coverDoorEnabled:true,
+  coverWallDoors:{front:{enabled:true,positionInches:72,model:'A-100',hinge:'right',swing:'in',pet:'small'},
+    right:{enabled:true,positionInches:48,model:'A-500',finish:'Bronze',hinge:'left',swing:'out',pet:'none'}}};
+assert.equal(screenDoorPercentForRun(perWallDoors,doorRuns[0],doorRuns),37.5,
+  'Front PCA entry station is measured independently from that wall start');
+assert.ok(Math.abs(screenDoorPercentForRun(perWallDoors,doorRuns[1],doorRuns)-100/3)<1e-8,
+  'Right PCA entry station is measured independently from that wall start');
+assert.equal(screenDoorSelectionForRun(perWallDoors,doorRuns[0],doorRuns).hinge,'right');
+assert.equal(screenDoorSelectionForRun(perWallDoors,doorRuns[1],doorRuns).model,'A-500');
+const perWallMaterials=screenWallMaterials(perWallDoors,doorRuns,[],0);
+const doorItems=perWallMaterials.materials.filter(item=>item.name.includes('PCA 3068'));
+assert.equal(doorItems.length,2,'Independent active wall entries each appear in the measured screen BOM');
+assert.ok(doorItems.some(item=>item.name.includes('A-100')&&item.notes.includes('hinge right; in swing')));
+assert.ok(doorItems.some(item=>item.name.includes('A-500')&&item.notes.includes('hinge left; out swing')));
+assert.equal(doorItems.find(item=>item.name.includes('A-500')).color,'Bronze',
+  'Per-wall PCA finish is retained in the supplier-facing material row');
+const stairRun={...doorRuns[1],stairCentersFt:[3]};
+const stairDoorProject={...perWallDoors,coverWallDoors:{...perWallDoors.coverWallDoors,
+  right:{...perWallDoors.coverWallDoors.right,positionInches:60}}};
+assert.equal(screenDoorPercentForRun(stairDoorProject,stairRun,[doorRuns[0],stairRun]),25,
+  'A measured stair on the selected wall controls the PCA entry station');
+const privacyDoorProject={...perWallDoors,coverPrivacyWallGaps:{front:2,left:0,right:0,rear:0},
+  coverPrivacyMount:{front:'outside',left:'center',right:'center',rear:'center'}};
+assert.equal(screenDoorPercentForRun(privacyDoorProject,doorRuns[0],doorRuns),null,
+  'Privacy wall replacement suppresses the same-side screen entry');
+assert.deepEqual(screenDoorPrivacyConflictWalls(privacyDoorProject,doorRuns),['front'],
+  'Dormant saved screen entries on privacy-replacement walls remain visible as conflicts');
+const privacyHandoff=createEstimateHandoff({...privacyDoorProject,kind:'covered-deck'});
+assert.ok(privacyHandoff.blockers.some(issue=>issue.includes('Saved PCA screen entry on front')),
+  'Handoff must hold a saved door that is dormant behind a privacy replacement');
+assert.equal(privacyHandoff.selections.coverPrivacyMountJson,JSON.stringify(privacyDoorProject.coverPrivacyMount),
+  'Privacy mounting choice is included in the versioned estimating handoff');
+const browserFixtureProject={...privacyDoorProject,coverFamily:'Moderno',coverScreenStyle:'dolce-standard',
+  coverWidthFt:18,coverProjectionFt:12,coverHeightFt:9,coverPostCount:0};
+browserFixtureProject.values={...project.values,deckShape:JSON.stringify([{x:0,y:0},{x:18,y:0},{x:18,y:12},{x:0,y:12}]),deckHeight:5,stairCount:0};
+const browserFixtureDeck=buildDeckModel(browserFixtureProject.values);
+const browserFixtureWalls=planRenaissanceCoverWalls(browserFixtureDeck,browserFixtureProject,[9,6],5);
+assert.ok(browserFixtureWalls.screenRuns.some(run=>run.id==='right'||run.id.startsWith('right:bay-')),
+  'The exact rectangular privacy and per-wall-door browser fixture retains a selectable right screen run');
+const privacyRun={id:'front',edgeIndex:0,from:[0,0],to:[16,0],topFrom:9,topTo:9};
+const mountedInside=offsetPrivacyWallRun(privacyRun,[8,6],'inside',{points:poly,edgeSegments:edges});
+const mountedOutside=offsetPrivacyWallRun(privacyRun,[8,6],'outside',{points:poly,edgeSegments:edges});
+assert.ok(Math.abs(mountedInside.from[1]-3.375/12)<1e-8&&Math.abs(mountedOutside.from[1]+3.375/12)<1e-8,
+  'Inside/outside privacy mounting offsets follow the true polygon interior normal');
+const reversePrivacyRun={...privacyRun,id:'edge-2',edgeIndex:2,from:[16,0],to:[0,0]};
+const reverseMounted=offsetPrivacyWallRun(reversePrivacyRun,[8,6],'inside',{points:anti,edgeSegments:antiEdges});
+assert.ok(Math.abs(reverseMounted.from[1]-3.375/12)<1e-8,
+  'Inside privacy offset preserves the actual interior when polygon winding reverses');
+assert.deepEqual(offsetPrivacyWallRun(privacyRun,[8,6],'center',{points:poly,edgeSegments:edges}),privacyRun,
+  'Centered privacy mount preserves the original measured wall line');
 const deck=buildDeckModel(project.values);
 const edge=deck.exposedSegments[0];
 assert.ok(edge,'Need an exposed perimeter for skirting gate geometry QA');
@@ -180,7 +238,9 @@ assert.ok(downspout.includes('routedDownspoutSections')&&
   'Authentic A/B elbows must be hollow swept transitions between cut straight pipe');
 assert.ok(studio.includes('viewportHeight={viewportHeight}'));
 assert.ok(studio.includes('Stair fascia edge'));
-assert.ok(picks.includes('PCA Products 3068'));
+assert.ok(picks.includes('PCA single-leaf door model')&&
+  picks.includes('Choose one single-leaf PCA 3068 entry for each measured screen-wall run.'),
+  'Per-wall sales editor exposes the verified single-leaf PCA 3068 choices');
 assert.ok(designer.includes('railingFeedback')&&designer.includes('NO RAIL'));
 
 // November 23 video regression: short skirting access gates, Fresco roof,

@@ -3,8 +3,8 @@ import { screenEndReceivers } from '../../lib/screenWallScope';
 import {studioRoofModules} from '../../lib/studioOverheadLayout';
 import { paintedMetalness } from './Primitives';
 import { wallTreatment,wallUprights,wallOpenView,wallChairRail,SCREEN_CORNER_WIDTH_FT,SCREEN_CORNER_DEPTH_FT } from '../../lib/enclosurePerimeter';
-import { privacyWallExtent } from '../../lib/renaissancePrivacyWallGeometry';
-import { screenDoorPercentForRun,screenRunPieces,screenWallClearanceOffset } from '../../lib/screenWallScope';
+import { offsetPrivacyWallRun,privacyWallExtent } from '../../lib/renaissancePrivacyWallGeometry';
+import { screenDoorPercentForRun,screenDoorSelectionForRun,screenRunPieces,screenWallClearanceOffset } from '../../lib/screenWallScope';
 import type { DeckModel } from '../../lib/deckModel';
 import type { ConsultationProject } from '../../lib/consultationProject';
 import { getCoverVisualProduct, getCoverFinish } from '../../data/visualCatalog';
@@ -549,26 +549,30 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         </mesh>)}
     </>}
     {wallAnchors.screenRuns.length>0&&<group name="Dolce-integrated-screen-room-with-actual-access">
-      {wallAnchors.screenRuns.map(wall=><DolceScreenWall key={'Dolce-wall-'+wall.id} {...wall}
-        bottom={deckHeight}
-        openView={wallOpenView(project,wall.id)}
-        finish={screenPowder} center={[xMid,zMid]}
-        treatment={wallTreatment(project,wall.id)}
-        chairRail={wallChairRail(project,wall.id)} uprights={wallUprights(project,wall.id)}
-        door={{
-          enabled:screenDoorPercentForRun(project,wall,wallAnchors.screenRuns)!==null,
-          wall:wall.id,
-          positionPercent:screenDoorPercentForRun(project,wall,wallAnchors.screenRuns)??50,
-          model:project.coverDoorModel??'A-100',
-          pet:project.coverDoorPet??'none',
-          finish:project.coverDoorFinish&&project.coverDoorFinish!=='match'
-            ?getCoverFinish(project.coverDoorFinish==='Clay'?'Sandstone':project.coverDoorFinish)
-            :screenPowder,
-          hinge:project.coverDoorHinge??'left',
-          swing:project.coverDoorSwing??'out',
-          kickPlateIn:effectivePcaKickPlateIn(project.coverDoorPet??'none',project.coverDoorKickPlateIn??8),
-        }}/>
-      )}
+      {wallAnchors.screenRuns.map(wall=>{
+        const selection=screenDoorSelectionForRun(project,wall,wallAnchors.screenRuns);
+        const station=screenDoorPercentForRun(project,wall,wallAnchors.screenRuns);
+        return <DolceScreenWall key={'Dolce-wall-'+wall.id} {...wall}
+          bottom={deckHeight}
+          openView={wallOpenView(project,wall.id)}
+          finish={screenPowder} center={[xMid,zMid]}
+          treatment={wallTreatment(project,wall.id)}
+          chairRail={wallChairRail(project,wall.id)} uprights={wallUprights(project,wall.id)}
+          door={{
+            enabled:station!==null,
+            wall:wall.id,
+            positionPercent:station??selection?.positionPercent??50,
+            model:selection?.model??project.coverDoorModel??'A-100',
+            pet:selection?.pet??project.coverDoorPet??'none',
+            finish:selection?.finish&&selection.finish!=='match'
+              ?getCoverFinish(selection.finish==='Clay'?'Sandstone':selection.finish)
+              :screenPowder,
+            hinge:selection?.hinge??project.coverDoorHinge??'left',
+            swing:selection?.swing??project.coverDoorSwing??'out',
+            kickPlateIn:effectivePcaKickPlateIn(selection?.pet??project.coverDoorPet??'none',
+              selection?.kickPlateIn??project.coverDoorKickPlateIn??8),
+          }}/>
+      })}
     </group>}
 
     {/* Real Elite Add-A-Room 2/3-inch wall system. Unlike the older Lumino
@@ -584,8 +588,9 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     </group>)}
     {/* Privacy wall physically REPLACES screen mesh on the same edge. */}
     {coverWallRuns.filter(wall=>privacyGap(wall.id)>0).map(wall=>{
-      if(project.coverPrivacyMaterial?.[wall.id]==='wood-1x6')return <WoodSlatPrivacy3D key={'wood-privacy-'+wall.id} run={wall} deckY={deckHeight} gapIn={privacyGap(wall.id)} extent={project.coverPrivacyWallExtents?.[wall.id]} postSize={project.coverPrivacyWoodPostSize?.[wall.id]} bayFt={project.coverPrivacyWoodBayFt?.[wall.id]}/>;
-      const extent=privacyWallExtent(wall,deckHeight,project.coverPrivacyWallExtents?.[wall.id]);
+      const mounted=offsetPrivacyWallRun(wall,[xMid,zMid],project.coverPrivacyMount?.[wall.id]??'center',model);
+      if(project.coverPrivacyMaterial?.[wall.id]==='wood-1x6')return <WoodSlatPrivacy3D key={'wood-privacy-'+wall.id} run={mounted} deckY={deckHeight} gapIn={privacyGap(wall.id)} extent={project.coverPrivacyWallExtents?.[wall.id]} postSize={project.coverPrivacyWoodPostSize?.[wall.id]} bayFt={project.coverPrivacyWoodBayFt?.[wall.id]}/>;
+      const extent=privacyWallExtent(mounted,deckHeight,project.coverPrivacyWallExtents?.[wall.id]);
       return extent&&<RenaissancePrivacyWall3D key={'privacy-wall-'+wall.id}
         id={wall.id} {...extent} gapIn={privacyGap(wall.id)} color={powder}/>;
     })}

@@ -1,9 +1,9 @@
 import {existingDemolitionScope,readExistingSiteItems} from './existingSiteItems';
 import {planStudioWoodRoof} from './studioWoodRoof';
-import {planWoodSlatPrivacy} from './renaissancePrivacyWallGeometry';
+import {offsetPrivacyWallRun,planWoodSlatPrivacy} from './renaissancePrivacyWallGeometry';
 import { planConstructionRailing } from './constructionRailing';
 import { parseDeckGates } from './deckGates';
-import { screenWallMaterials } from './screenWallScope';
+import { screenDoorPercentForRun,screenDoorPrivacyConflictWalls,screenDoorSelectionForRun,screenWallMaterials } from './screenWallScope';
 import { hasSunroomWalls,hasScreenWalls } from './enclosurePerimeter';
 import { calculateEstimate } from './estimate';
 import { buildDeckModel, buildLowerTierDeckModel } from './deckModel';
@@ -64,6 +64,16 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const center:[number,number]=[(deck.minX+deck.maxX)/2,(deck.minY+deck.maxY)/2];
   const cover=hasCover?planRenaissanceCoverWalls(deck,project,center,deckY):null;
   const eliteWalls=cover?.eliteRuns??[];
+  const activeScreenDoors=(cover?.screenRuns??[]).flatMap(run=>{
+    const selection=screenDoorSelectionForRun(project,run,cover?.screenRuns??[]);
+    return selection?[{run,selection}]:[];
+  });
+  const firstScreenDoor=activeScreenDoors[0];
+  const hasActiveScreenDoor=project.coverWallDoors!==undefined
+    ?activeScreenDoors.length>0:project.coverDoorEnabled!==false;
+  const firstDoorPercent=firstScreenDoor
+    ?screenDoorPercentForRun(project,firstScreenDoor.run,cover?.screenRuns??[])
+    :null;
   const elite=eliteWalls.length?eliteSunroomTakeoff(project,eliteWalls):null;
   const screens=screenWallMaterials(project,cover?.screenRuns??[],cover?.corners??[],deckY);
   const eliteSettings=currentEliteSunroomSettings(project);
@@ -98,14 +108,14 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   }));
   if(cover){const transition=privacyGuardTransitions(deck,project,deckY,cover);blockers.push(...transition.issues);if(transition.result.length)blockers.push('Proposed privacy wall guard transitions are included in design quantities. Verify structural guard capacity, end gaps, post anchorage and transitions before purchasing.');}
   const woodPrivacyMaterials:MaterialItem[]=[];
-  for(const wall of cover?.wallRuns??[]){if(project.coverPrivacyMaterial?.[wall.id]!=='wood-1x6'||!(project.coverPrivacyWallGaps?.[wall.id]))continue;const p=planWoodSlatPrivacy(wall,deckY,project.coverPrivacyWallGaps?.[wall.id]??0,project.coverPrivacyWallExtents?.[wall.id],project.coverPrivacyWoodPostSize?.[wall.id],project.coverPrivacyWoodBayFt?.[wall.id]);if(!p){blockers.push('Wood privacy wall '+wall.id+': invalid or incomplete measured layout.');continue;}for(const s of p.posts)woodPrivacyMaterials.push({name:p.postSize+' wood privacy support',category:'Privacy / measured cuts',quantity:1,unit:'ea',stockRecommendation:(s.heightFt*12).toFixed(3)+' in cut',notes:wall.id+' / '+s.id+'; anchor and framing approval required.'});const grouped=new Map<string,number>();for(const s of p.slats){const k=(s.lengthFt*12).toFixed(3);grouped.set(k,(grouped.get(k)??0)+1);}for(const [length,quantity] of grouped)woodPrivacyMaterials.push({name:'1 x 6 wood privacy slat (3/4 x 5-1/2 in actual)',category:'Privacy / measured cuts',quantity,unit:'ea',stockRecommendation:length+' in cut',notes:wall.id+'; species, finish, stock and fastener schedule required.'});blockers.push('Wood privacy slats require project-specific span, wind, full-height support, anchor and guard review; no connection fasteners assumed.');}
+  for(const wall of cover?.wallRuns??[]){if(project.coverPrivacyMaterial?.[wall.id]!=='wood-1x6'||!(project.coverPrivacyWallGaps?.[wall.id]))continue;const mounted=offsetPrivacyWallRun(wall,[0,0],project.coverPrivacyMount?.[wall.id]??'center',deck);const p=planWoodSlatPrivacy(mounted,deckY,project.coverPrivacyWallGaps?.[wall.id]??0,project.coverPrivacyWallExtents?.[wall.id],project.coverPrivacyWoodPostSize?.[wall.id],project.coverPrivacyWoodBayFt?.[wall.id]);if(!p){blockers.push('Wood privacy wall '+wall.id+': invalid or incomplete measured layout.');continue;}for(const s of p.posts)woodPrivacyMaterials.push({name:p.postSize+' wood privacy support',category:'Privacy / measured cuts',quantity:1,unit:'ea',stockRecommendation:(s.heightFt*12).toFixed(3)+' in cut',notes:wall.id+' / '+s.id+'; anchor and framing approval required.'});const grouped=new Map<string,number>();for(const s of p.slats){const k=(s.lengthFt*12).toFixed(3);grouped.set(k,(grouped.get(k)??0)+1);}for(const [length,quantity] of grouped)woodPrivacyMaterials.push({name:'1 x 6 wood privacy slat (3/4 x 5-1/2 in actual)',category:'Privacy / measured cuts',quantity,unit:'ea',stockRecommendation:length+' in cut',notes:wall.id+'; species, finish, stock and fastener schedule required.'});blockers.push('Wood privacy slats require project-specific span, wind, full-height support, anchor and guard review; no connection fasteners assumed.');}
   const privacyWalls=Object.entries(privacyWallGaps)
     .filter(([,gap])=>[2,4,6].includes(Number(gap)));
   if(privacyWalls.length){
     blockers.push('Renaissance 2026 shade-tube privacy walls are dimensional design concepts only. Obtain manufacturer-approved stock lengths, receiver/channel fastening, tube span/wind checks and a separate privacy wall BOM before ordering.');
-    if(project.coverDoorEnabled!==false&&
-       privacyWalls.some(([side])=>side===(project.coverDoorSide??'front')))
-      blockers.push('PCA screen entry side conflicts with selected privacy shade-tube wall. Do not cut the privacy tubes or quote an access opening without an engineered manufacturer design.');
+    const privacyDoorConflicts=screenDoorPrivacyConflictWalls(project,cover?.rawRuns??[]);
+    if(privacyDoorConflicts.length)
+      blockers.push('Saved PCA screen entry on '+privacyDoorConflicts.join(', ')+' is suppressed by the selected privacy wall. Do not cut privacy tubes or quote an access opening without an engineered manufacturer design.');
     blockers.push('Privacy shade-tube wall is not an independently certified code-required deck guardrail; review open deck edges and guard details.');
   }
   if(hasSunroomWalls(project)){
@@ -130,7 +140,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   }
   if(hasScreenWalls(project)){
     blockers.push('Dolce screen quantities use modeled sloped wall cuts, net areas and owner corner framing. Confirm receiver/channel details, net deductions, stock, clips and approved guard/door details before ordering.');
-    if(project.coverDoorEnabled!==false){
+    if(hasActiveScreenDoor){
       blockers.push('PCA 3068 entry door, hinges, pet door and site-specific rough opening are visualization choices only; supplier ordering and egress/landing requirements must be verified.');
       if(['inside','outside'].includes(project.coverScreenRailTreatment??'integrated-kick'))
         blockers.push('Independent PCA screen entry does not create a deck guardrail opening. Align the door with an approved stair opening or a separately configured railing gate; verify safe egress, landing and guard details.');
@@ -171,6 +181,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
         ...eliteWindowSelections,
       }:{}),
       coverPrivacyMaterialJson:JSON.stringify(project.coverPrivacyMaterial??{}),
+      coverPrivacyMountJson:JSON.stringify(project.coverPrivacyMount??{}),
       coverPrivacyGuardProposalJson:JSON.stringify(project.coverPrivacyGuardProposal??{}),
       coverPrivacyWoodPostSizeJson:JSON.stringify(project.coverPrivacyWoodPostSize??{}),
       coverPrivacyWoodBayFtJson:JSON.stringify(project.coverPrivacyWoodBayFt??{}),
@@ -186,15 +197,17 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverScreenUprightsRight:project.coverScreenUprights?.right??1,
       coverScreenUprightsRear:project.coverScreenUprights?.rear??2,
       coverScreenRailTreatment:project.coverScreenRailTreatment??'integrated-kick',
-      coverDoorEnabled:hasCover&&project.coverDoorEnabled!==false,
-      coverDoorSide:project.coverDoorSide??'front',
-      coverDoorPositionPercent:project.coverDoorPositionPercent??50,
-      coverDoorModel:project.coverDoorModel??'A-100',
-      coverDoorFinish:project.coverDoorFinish??'match',
-      coverDoorHinge:project.coverDoorHinge??'left',
-      coverDoorSwing:project.coverDoorSwing??'out',
-      coverDoorPet:project.coverDoorPet??'none',
-      coverDoorKickPlateIn:effectivePcaKickPlateIn(project.coverDoorPet??'none',project.coverDoorKickPlateIn??8),
+      coverWallDoorsJson:JSON.stringify(project.coverWallDoors??null),
+      coverDoorEnabled:hasCover&&hasActiveScreenDoor,
+      coverDoorSide:firstScreenDoor?.run.id??project.coverDoorSide??'front',
+      coverDoorPositionPercent:firstDoorPercent??firstScreenDoor?.selection.positionPercent??project.coverDoorPositionPercent??50,
+      coverDoorModel:firstScreenDoor?.selection.model??project.coverDoorModel??'A-100',
+      coverDoorFinish:firstScreenDoor?.selection.finish??project.coverDoorFinish??'match',
+      coverDoorHinge:firstScreenDoor?.selection.hinge??project.coverDoorHinge??'left',
+      coverDoorSwing:firstScreenDoor?.selection.swing??project.coverDoorSwing??'out',
+      coverDoorPet:firstScreenDoor?.selection.pet??project.coverDoorPet??'none',
+      coverDoorKickPlateIn:effectivePcaKickPlateIn(firstScreenDoor?.selection.pet??project.coverDoorPet??'none',
+        firstScreenDoor?.selection.kickPlateIn??project.coverDoorKickPlateIn??8),
       coverPostCount:project.coverPostCount??0,
       coverSpanLimitsJson:JSON.stringify(project.coverSpanLimits??null),
       coverWidthFt:project.coverWidthFt??0,coverProjectionFt:project.coverProjectionFt??0,
