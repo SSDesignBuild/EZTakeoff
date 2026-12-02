@@ -78,9 +78,9 @@ export function PhotoHouse3D({house,photoUrl,depthSign=-1}:{house:PhotoHouse;pho
  const meshes=useMemo(()=>houseMeshes(house,depthSign),[house,depthSign]);
  useEffect(()=>()=>{for(const g of Object.values(meshes))g.dispose();},[meshes]);
  return <group name="photo-derived-house">
-  <mesh geometry={meshes.front} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} color={texture?'white':house.siding} map={texture} roughness={.93}/></mesh>
+  <mesh geometry={meshes.front} castShadow receiveShadow><meshStandardMaterial key={texture?'textured':'plain'} side={THREE.DoubleSide} color={texture?'white':house.siding} map={texture} roughness={.93}/></mesh>
   <mesh geometry={meshes.walls} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} color={house.siding} roughness={.95}/></mesh>
-  <mesh geometry={meshes.upper} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} color={upper?'white':house.roof==='ridge-parallel'?'#535657':house.siding} map={upper} roughness={.94}/></mesh>
+  <mesh geometry={meshes.upper} castShadow receiveShadow><meshStandardMaterial key={upper?'textured':'plain'} side={THREE.DoubleSide} color={upper?'white':house.roof==='ridge-parallel'?'#535657':house.siding} map={upper} roughness={.94}/></mesh>
   <mesh geometry={meshes.roof} castShadow><meshStandardMaterial side={THREE.DoubleSide} color="#535657" roughness={.94}/></mesh>
   {retainedOpenings(house).map((o,i)=>{
    const b=o.box,w=(b.right-b.left)*house.width,h=(b.bottom-b.top)*house.height;

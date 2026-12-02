@@ -262,12 +262,19 @@ describe('EZTakeoff browser release gate',()=>{
    g.fillStyle='#6c98b0';g.fillRect(0,0,360,240);g.fillStyle='#525550';
    g.beginPath();g.moveTo(30,63);g.lineTo(180,9);g.lineTo(330,63);g.fill();
    g.fillStyle='#ded3be';g.fillRect(30,63,300,147);g.fillStyle='#282f34';g.fillRect(80,95,40,52);g.fillRect(224,104,36,96);
+   g.fillStyle='#ee0793';g.fillRect(134,105,46,26);
    const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());
   }).then(contents=>cy.get('input[type=file][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'house.png',mimeType:'image/png'},{force:true}));
   const img='.photo-house-source img';
   const tap=(x,y)=>cy.get(img).scrollIntoView().then(el=>cy.wrap(el).click(el.width()*x,el.height()*y));
   cy.contains('House draft created.').should('be.visible');
-  cy.get('.photo-house-preview canvas').should('be.visible');
+  cy.get('.photo-house-preview canvas').should('be.visible').should(el=>{
+   const gl=contexts.get(el[0]);expect(gl,'house preview WebGL').to.exist;
+   const rgba=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
+   gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+   let marked=0;for(let i=0;i<rgba.length;i+=4)if(rgba[i]>120&&rgba[i]>rgba[i+1]*1.6&&rgba[i+2]>rgba[i+1]*1.4&&rgba[i+3]>180)marked++;
+   expect(marked,'photographed color patch visible on the rendered house').greaterThan(20);
+  });
   cy.get('.photo-house-views').scrollIntoView();cy.screenshot('photo-house-draft',{capture:'viewport',overwrite:true});
   exactButton('Split a house section');tap(.65,.5);cy.contains('label','Wall section 2').find('input').uncheck();
   exactButton('Outline an item to leave out');tap(.16,.7);tap(.45,.71);tap(.39,.84);tap(.19,.86);
