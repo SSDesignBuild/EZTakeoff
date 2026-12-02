@@ -23,8 +23,16 @@ export function buildProjectConstructionDrawingSet(
   const appendWood=(drawing:ReturnType<typeof buildConstructionDrawingSet>)=>{
     if(wood){drawing.issues=[...new Set([...drawing.issues,...wood.issues])];if(wood.model){const review=buildWoodRoofReviewDrawings(wood.values,wood.model,wood.issues);drawing.sheets.push(...review.sheets);drawing.warnings.push(...review.warnings);drawing.assemblyPartIds=[...new Set([...(drawing.assemblyPartIds??[]),...(review.assemblyPartIds??[])])];drawing.assemblyConnectionIds=[...new Set([...(drawing.assemblyConnectionIds??[]),...(review.assemblyConnectionIds??[])])];}}if(options.project) drawing.sheets.push(...buildPropertySitePlanSheets({...options.project,values}));return drawing;
   };
-  if ((options.mode ?? 'crew') === 'crew') return appendWood(buildConstructionDrawingSet(values, items, options));
   const enclosure = buildEnclosureConstructionSheets(values, options.project);
+  if ((options.mode ?? 'crew') === 'crew') {
+    const coverSheets = enclosure.sheets.filter(s => ['E101', 'E102', 'E103'].includes(s.id));
+    const drawing = buildConstructionDrawingSet(values, items, { ...options,
+      issues: [...(options.issues ?? []), ...enclosure.issues],
+      extraSheets: [...(options.extraSheets ?? []), ...coverSheets],
+    });
+    drawing.warnings = [...new Set([...drawing.warnings, ...enclosure.warnings])];
+    return appendWood(drawing);
+  }
   const proposal=options.engineeringProposal?buildStairProposalSheets(values,options.project):{sheets:[],issues:[],warnings:[],partIds:[]};
   const notchSheets:ConstructionSheet[]=[];
   for(const [i,m] of [buildDeckModel(values),buildLowerTierDeckModel(values)].entries()){

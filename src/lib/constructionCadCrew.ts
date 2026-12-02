@@ -13,6 +13,8 @@ import { ELITE_CATALOG_PROFILES } from './eliteAddARoomExtrusions';
 import { getCoverVisualProduct } from '../data/visualCatalog';
 import { planLightingAddons } from './lightingAddons';
 import { tagConstructionParts, clipConstructionPolygon } from './constructionCadInstaller';
+import { planConstructionStair } from './constructionStairs';
+import { planIntermediateStairProposal } from './stairIntermediateProposal';
 import { cadFeet, line, poly, text, wrapped, dimension, dimensionGeometry,
   type CadPoint, type CadLayer, type CadText, type CadView, type ConstructionDrawingSet, type ConstructionSheet, type ConstructionSheetPurpose } from './constructionCadScene';
 
@@ -325,9 +327,58 @@ function finishSheet(ctx: CrewContext, assembly: ConstructionAssembly, materials
   noteFooter(sheet, 'BOARD CUTS / SEAMS ARE ACTUAL MODEL FOOTPRINTS. The supplier installation guide governs fastening, edge distances and thermal gaps.');
 }
 
-function framingSheet(ctx: CrewContext, assembly: ConstructionAssembly, materials: MaterialItem[]) {
+type CrewSupport = { tierId: string; flightId: string; id: string; vertices: Point3[] };
+
+function visibleStairSupports(assembly: ConstructionAssembly): CrewSupport[] {
+  return assembly.tiers.flatMap(tier => {
+    if (tier.values.stairProposalVisible === false) return [];
+    return tier.deck.stairPlacements.flatMap((placement, index) => {
+      const stair = planConstructionStair(tier.deck, placement, tier.heightFt, tier.values);
+      if (!stair) return [];
+      const proposal = planIntermediateStairProposal(tier.deck, placement, stair, tier.heightFt, tier.values, tier.id === 'L');
+      const flightId = `${tier.id}-ST${(placement.sourceIndex ?? index) + 1}`;
+      return proposal.parts.filter(p => p.role === 'beam-ply').map(p => ({
+        tierId: tier.id, flightId, id: `${flightId}-${p.id}`,
+        vertices: p.vertices.map(([cross, z, station]) => ({ ...stair.at(cross, station), z })),
+      }));
+    });
+  });
+}
+
+// The same proposal that is visible in Studio is drawing context. Its geometry
+// has its own review layer and never enters the installed assembly or order.
+function drawStairSupportViews(sheets: ConstructionSheet[], supports: CrewSupport[]) {
+  for (const sheet of sheets) {
+    if (!['overview', 'framing', 'elevation', 'stairs'].includes(sheet.purpose ?? '')) continue;
+    let visible = false;
+    for (const view of sheet.views ?? []) {
+      if (view.clip) continue;
+      for (const p of supports) {
+        const viewId = sheet.purpose === 'stairs'
+          ? `${sheet.id}-${p.flightId}-${view.projection === 'plan' ? 'PLAN' : 'PROFILE'}`
+          : `${sheet.id}-${p.tierId}`;
+        if (view.id !== viewId) continue;
+        const projected = p.vertices.map(point => {
+          const axis = view.stationAxis;
+          const station = axis ? (point.x - axis.origin.x) * axis.direction.x + (point.y - axis.origin.y) * axis.direction.y
+            : view.axis === 'y' ? point.y : point.x;
+          const y = view.projection === 'plan' ? point.y - view.modelOrigin.y : view.modelOrigin.y - point.z;
+          return { x: view.originPaper.x + (station - view.modelOrigin.x) * view.pointsPerFt, y: view.originPaper.y + y * view.pointsPerFt };
+        });
+        sheet.entities.push({type: 'polyline', points: hull(projected), closed: true, layer: 'PROPOSED', sourcePartId: p.id, graphicRole: 'part-outline'});
+        view.partIds.push(p.id);
+        visible = true;
+      }
+    }
+    if (visible) text(sheet, 64, 657, 'DASHED HEAVY LINE UNDER STAIRS = PROPOSED SUPPORT BEAM  /  ENGINEERING REVIEW REQUIRED', 8, 'NOTES', true);
+  }
+}
+
+function framingSheet(ctx: CrewContext, assembly: ConstructionAssembly, materials: MaterialItem[], supports: CrewSupport[]) {
   const boxes = assembly.tiers.length === 1 ? [{ x: 91, y: 151, width: 688, height: 438 }] : panels(assembly.tiers.length, 151, 438);
-  const parts = assembly.parts.filter(isFraming), extents = assembly.tiers.map(t => tierBounds(t, parts.filter(p => p.tierId === t.id)));
+  const parts = assembly.parts.filter(p => isFraming(p) || p.kind === 'stair-header');
+  const extents = assembly.tiers.map(t => bounds([...t.deck.points, ...parts.filter(p => p.tierId === t.id).flatMap(p => p.footprint),
+    ...supports.filter(p => p.tierId === t.id).flatMap(p => p.vertices)]));
   const sheet = ctx.newSheet('Framing layout', fittedScale(extents, boxes), 'C103'); sheet.purpose = 'framing';
   const connections = assembly.connections.filter(c => connectionPurpose(c) === 'framing');
   const nailers = parts.filter(p => p.kind === 'flat-nailer');
@@ -661,9 +712,11 @@ export function addCrewAssemblySheets(ctx: CrewContext, assembly: ConstructionAs
   ctx.set.assemblyPartIds = assembly.parts.map(p => p.id); ctx.set.assemblyConnectionIds = assembly.connections.map(c => c.id);
   overview(ctx, assembly, materials, project);
   finishSheet(ctx, assembly, materials);
-  framingSheet(ctx, assembly, materials);
+  const supports = visibleStairSupports(assembly);
+  framingSheet(ctx, assembly, materials, supports);
   sideElevation(ctx, assembly, materials);
   footingSheet(ctx, assembly, materials);
   stairSheet(ctx, assembly, materials);
   railingSheet(ctx, assembly, materials);
+  drawStairSupportViews(ctx.set.sheets, supports);
 }

@@ -60,7 +60,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   const factor = 864 / scale, ox = 108 + (690 - (maxX - minX) * factor) / 2 - minX * factor,
     oy = 148 + (420 - (maxY - minY) * factor) / 2 - minY * factor;
   const at = (x: number, y: number) => ({ x: ox + x * factor, y: oy + y * factor });
-  const overview = newSheet('E101', 'COVER / ENCLOSURE SETOUT + CEILING FIXTURE LOCATIONS', scale);
+  const overview = newSheet('E101', 'COVER / ENCLOSURE SETOUT + CEILING FIXTURE LOCATIONS', scale); overview.purpose = 'cover';
   poly(overview, deck.points.map(p => at(p.x, p.y)), 'HIDDEN', true);
   outline(overview, [at(roof.left, roof.rear), at(roof.right, roof.rear), at(roof.right, roof.front), at(roof.left, roof.front)], 'E-ROOF');
   partIds.push('E-ROOF');
@@ -124,7 +124,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   // Cover envelope elevations use the same seated support stations and roof
   // elevations as Studio. They are installation setout, not profile machining.
   const frontScale=scaleFor(Math.max(plan.roofWidthFt*864/690,(plan.ridgeTopFt-height+2)*864/400));
-  const frontElevation=newSheet('E102','PATIO COVER / FRONT ELEVATION + POST SETOUT',frontScale);
+  const frontElevation=newSheet('E102','PATIO COVER / FRONT ELEVATION + POST SETOUT',frontScale); frontElevation.purpose = 'cover';
   const ff=864/frontScale,fx=108+(690-plan.roofWidthFt*ff)/2,fy=566;
   const fpt=(x:number,z:number)=>({x:fx+(x-roof.left)*ff,y:fy-(z-height)*ff});
   const ht=cover.profile.headerHeightIn/12;
@@ -138,7 +138,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   dimension(frontElevation,fpt(roof.left,height),fpt(roof.left,cover.frontHeaderCrownFt),-35,ft(cover.frontHeaderCrownFt-height)+' HEADER CROWN');
   notes(frontElevation,'COVER ELEVATION BASIS',[product.name+' / '+(plan.gable?'gable':'lean-to')+' / '+String(project.coverFraming??'standard'),'Post centers match E101. Header envelope '+cover.profile.headerHeightIn+' x '+cover.profile.headerDepthIn+' in; column envelope '+cover.profile.postOutsideIn+' in.','Post cuts and roof connections follow Renaissance details. Intermediate support geometry is included only when specified.']);
   const sideScale=scaleFor(Math.max(plan.roofProjectionFt*864/690,(Math.max(plan.backTopFt,plan.ridgeTopFt)-height+2)*864/400));
-  const side=newSheet('E103','PATIO COVER / SIDE ELEVATION + ROOF PITCH',sideScale),sf=864/sideScale,sx=108+(690-plan.roofProjectionFt*sf)/2;
+  const side=newSheet('E103','PATIO COVER / SIDE ELEVATION + ROOF PITCH',sideScale); side.purpose = 'cover'; const sf=864/sideScale,sx=108+(690-plan.roofProjectionFt*sf)/2;
   const sp=(x:number,z:number)=>({x:sx+(x-roof.rear)*sf,y:566-(z-height)*sf});
   const rz=plan.gable?plan.frontTopFt:plan.backTopFt+plan.rearOverhangFt*plan.pitchInPerFt/12,fz=plan.gable?plan.frontTopFt:plan.frontTopFt-plan.frontOverhangFt*plan.pitchInPerFt/12;
   line(side,sp(roof.rear,rz),sp(roof.front,fz),'OUTLINE',2);
