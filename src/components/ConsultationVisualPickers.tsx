@@ -235,6 +235,7 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
 }){
   const selected=getCoverVisualProduct(project.coverFamily);
   const [ownerCalcPanel,setOwnerCalcPanel]=useState<OwnerCalcPanelId>('3-024-1');
+  const [stationDrafts,setStationDrafts]=useState<Record<string,string>>({});
   const wallModel=useMemo(()=>buildDeckModel(project.values),[project.values]);
   const wallPlan=useMemo(()=>planRenaissanceCoverWalls(wallModel,project,[0,0],Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)))),[wallModel,project]);
   const wallNames=useMemo(()=>measuredWallLabels(wallModel,wallPlan.rawRuns),[wallModel,wallPlan]);
@@ -448,6 +449,7 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
               const effectivePercent=selection?screenDoorPercentForRun(project,run,wallPlan.screenRuns):null;
               const stationIn=effectivePercent===null?choice.positionInches??length*6:length*effectivePercent/100*12;
               const min=18.125,max=Math.max(min,length*12-18.125);
+              const stationValue=stationDrafts[run.id]??String(Math.round(stationIn*10)/10);
               return <div key={'screen-entry-'+run.id} className="consultation-skirting-finish" data-wall-id={run.id}>
                 <strong>{displayWall(run.id)} · {length.toFixed(2)} ft clear</strong>
                 <label className="consultation-checkbox"><input type="checkbox" checked={choice.enabled}
@@ -457,10 +459,13 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
                 {choice.enabled&&<div className="renaissance-door-config">
                   {run.stairCentersFt?.length
                     ?<p className="consultation-visual-note">Entry center follows the measured stair station at {(run.stairCentersFt[0]*12).toFixed(1)} in from this wall's start. Review clear-width and column warnings.</p>
-                    :<label>Door center from wall start (in)<input type="number" min={min.toFixed(3)} max={max.toFixed(3)} step="1"
-                      value={Math.round(stationIn*10)/10} disabled={length*12<36.25}
-                      onChange={e=>{const raw=e.target.value,n=raw===''?0:Number(raw);if(Number.isFinite(n))updateScreenDoor(run.id,{positionInches:n});}}
-                      onBlur={e=>{const n=Number(e.currentTarget.value);updateScreenDoor(run.id,{positionInches:Math.min(max,Math.max(min,Number.isFinite(n)?n:length*6))});}}/>
+                    :<label>Door center from wall start (in)<input type="number" min={min.toFixed(3)} max={max.toFixed(3)} step="any"
+                      value={stationValue} disabled={length*12<36.25}
+                      onChange={e=>{const raw=e.currentTarget.value;setStationDrafts(current=>({...current,[run.id]:raw}));}}
+                      onBlur={e=>{const raw=e.currentTarget.value.trim(),n=Number(raw);
+                        const committed=Math.min(max,Math.max(min,raw!==''&&Number.isFinite(n)?n:stationIn));
+                        setStationDrafts(current=>({...current,[run.id]:String(Math.round(committed*10)/10)}));
+                        updateScreenDoor(run.id,{positionInches:committed});}}/>
                     </label>}
                   <label>PCA single-leaf door model<select value={choice.model??'A-100'}
                     onChange={e=>updateScreenDoor(run.id,{model:e.target.value as 'A-100'|'A-500',pet:'none'})}>
