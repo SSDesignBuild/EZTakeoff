@@ -12,10 +12,11 @@ type User={id:string;email?:string};
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 type Props={
  project:ConsultationProject|null;
- onOpen:(project:ConsultationProject)=>void;
+ estimatorDesignId?:string;
+ onOpen:(project:ConsultationProject)=>boolean;
  onPhotoRestored:(projectId:string)=>void;
 };
-export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
+export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimatorDesignId}:Props){
  const [user,setUser]=useState<User|null>(()=>currentCloudUser());
  const [email,setEmail]=useState('');
  const [password,setPassword]=useState('');
@@ -50,16 +51,19 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
   return ()=>{active=false;};
  },[user?.id,project?.ghlContactId,project?.id,quoteRefresh]);
  const reload=async()=>{
-  const rows=await listEstimatorDesigns();setItems(rows);
+  const rows=await listEstimatorDesigns(estimatorDesignId);setItems(rows);
   return rows;
  };
  useEffect(()=>{
   if(!user)return;
   let active=true;
-  listEstimatorDesigns().then(rows=>{if(active)setItems(rows);})
+  setItems([]);setMessage('');setError('');
+  listEstimatorDesigns(estimatorDesignId).then(rows=>{
+   if(active){setItems(rows);if(estimatorDesignId&&!rows.length)setMessage('This design is unavailable to this Estimator account.');}
+  })
    .catch(e=>{if(active)setError(e instanceof Error?e.message:String(e));});
   return ()=>{active=false;};
- },[user?.id]);
+ },[user?.id,estimatorDesignId]);
  useEffect(()=>{
   if(!project){setQuoteId('');return;}
   const current=items.find(item=>item.id===project.id);
@@ -82,8 +86,10 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
   }
   // House image is deliberately NOT copied to cloud as JSON.
   // Keep local photos only if they already exist for this design ID.
-  setLoadedVersions(current=>({...current,[item.id]:item.current_revision}));
-  onOpen({...item.design_json,photoPresent:false,estimatingResponse:null});
+  if(!onOpen({...item.design_json,photoPresent:false,estimatingResponse:null}))return;
+  const versions={...loadedVersions,[item.id]:item.current_revision};
+  try{window.sessionStorage.setItem('sns-cloud-loaded-versions',JSON.stringify(versions));}catch{}
+  setLoadedVersions(versions);
   setMessage('Cloud revision '+item.current_revision+' loaded. House photo remains device-local.');
   setError('');
  };
@@ -153,8 +159,8 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
  return <section className="content-card" style={{padding:20,marginBottom:16}}>
   <div className="consultation-list-heading">
    <div><p className="eyebrow">S&S ESTIMATOR CLOUD</p>
-    <h3>Secure design library</h3>
-    <p className="muted">Cross-device saved designs use the Estimator account and quote permissions. Estimator remains the source of selling prices.</p></div>
+    <h3>{estimatorDesignId?'Open design from Estimator':'Secure design library'}</h3>
+    <p className="muted">{estimatorDesignId?'Use your Estimator account to open the saved Studio revision.':'Cross-device saved designs use the Estimator account and quote permissions. Estimator remains the source of selling prices.'}</p></div>
    {user&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={logout}>Sign out</button>}
   </div>
   {!user?<form onSubmit={login} className="consultation-form">
@@ -188,6 +194,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
       {busy?'Saving…':'Save this design to secure cloud'}
     </button>
     {items.some(item=>item.id===project.id)&&<div className="consultation-form-two" style={{marginTop:12}}>
+      <a className="ghost-btn" href={'/consultation/from-estimator/'+project.id}>Staff link to saved design</a>
       <button className="ghost-btn" type="button" disabled={busy||!project.photoPresent} onClick={uploadPhoto}>
         Upload home photo privately
       </button>
@@ -198,13 +205,13 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
    </div>}
    <div style={{marginTop:16}}>
     <div className="consultation-list-heading">
-     <h4>Team-accessible designs ({items.length})</h4>
+     <h4>{estimatorDesignId?'Saved design':'Team-accessible designs ('+items.length+')'}</h4>
      <button type="button" className="ghost-btn small-btn" disabled={busy}
       onClick={async()=>{setBusy(true);setError('');try{await reload();}
         catch(e){setError(e instanceof Error?e.message:String(e));}
         finally{setBusy(false);}}}>Refresh library</button>
     </div>
-    {items.length===0&&<p className="muted">No cloud designs visible to your Estimator account yet.</p>}
+    {items.length===0&&!estimatorDesignId&&<p className="muted">No cloud designs visible to your Estimator account yet.</p>}
     {items.map(item=><button type="button" key={item.id}
        className="consultation-project-row" onClick={()=>open(item)}>
       <strong>{item.design_json?.client?.name||item.design_json?.title||'Untitled design'}</strong>

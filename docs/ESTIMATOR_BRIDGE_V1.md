@@ -46,5 +46,8 @@ The **Sales Consultation** app does not price projects. Prices must come back fr
 
 Importer validates projectId, exact requestRevision, nonnegative USD amount, distinct tiers, field length constraints; rejects stale or cross-customer prices. Changes to design increment revision and clear pricing. Salesperson selects one of the returned tiers; app exports `sns.eztakeoff.accepted-scope` with selected price/scope as **draft awaiting client approval**, not an executed contract.
 
-## API implementation to come
-Ask for estimator app’s actual API shape, auth, supported methods, webhooks and price-tier model; then implement an authenticated server-to-server connector. Keep API keys off the frontend. Add audit logs and conflict prevention. Never guess endpoint names or claim automatic two-way sync until verified.
+## Opening a saved design from Estimator
+
+Use the Studio origin and `/consultation/from-estimator/{quote_designs.id}` for a staff link. Estimator can query its own visible `quote_designs` by `quote_id` and use a separate link for each design. Pass only the design UUID in the link. Studio uses its Estimator session to read that specific record under the existing row policies. A new device prompts for Estimator sign-in. The rep chooses the revision to load and confirms before replacing a different draft on the device.
+
+Studio preloads leads using Estimator's `sns_ghl_customer_quickfill_v404`, filters open quotes by the selected contact and rep, reads their stored cash and financing prices, and saves the design revision with its quote reference. The November 23 Estimator web build was used to verify the lead and quote contracts. Automatically pricing changed geometry, creating priced quotes and showing client engagement inside Estimator still require integration with its pricing and staff screens.

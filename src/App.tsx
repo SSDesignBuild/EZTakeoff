@@ -84,6 +84,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<WorkspaceChooser/>} />
           <Route path="/consultation" element={<ConsultationStudio/>} />
+          <Route path="/consultation/from-estimator/:estimatorDesignId" element={<ConsultationStudio/>} />
           <Route path="/consultation/:projectId" element={<ConsultationStudio/>} />
           <Route path="/service/:serviceSlug" element={<ServiceWorkspacePage />} />
         </Routes>

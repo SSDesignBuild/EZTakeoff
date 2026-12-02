@@ -368,7 +368,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   </div>;
 }
 export function ConsultationStudio(){
-  const {projectId}=useParams<{projectId:string}>();
+  const {projectId,estimatorDesignId}=useParams<{projectId:string;estimatorDesignId:string}>();
   const navigate=useNavigate();
   const [projects,setProjects]=useState<ConsultationProject[]>(loadConsultations);
   const [search,setSearch]=useState('');
@@ -390,6 +390,9 @@ export function ConsultationStudio(){
     setProjects((current)=>current.map((p)=>p.id===projectId?updateConsultation(p,changes):p));
   };
   const openRemote=(remote:ConsultationProject)=>{
+      const prior=projects.find(p=>p.id===remote.id);
+      if(prior&&(prior.revision!==remote.revision||prior.updatedAt!==remote.updatedAt)&&
+        !window.confirm('Replace the design draft on this device with the saved cloud revision?'))return false;
       // Opening a cloud revision replaces only that matching local record.
       // A photo that was already saved in this browser is kept unchanged.
       setProjects(current=>{
@@ -398,11 +401,15 @@ export function ConsultationStudio(){
           ...current.filter(p=>p.id!==remote.id)];
       });
       navigate('/consultation/'+remote.id);
+      return true;
   };
   const photoRestored=(id:string)=>{
       setProjects(current=>current.map(p=>p.id===id?
         updateConsultation(p,{photoPresent:true,values:{...p.values,housePhotoFacade:''}}):p));
   };
+  if(estimatorDesignId)return <div className="consultations-shell">
+    <ConsultationCloudPanel key={estimatorDesignId} project={null} estimatorDesignId={estimatorDesignId} onOpen={openRemote} onPhotoRestored={photoRestored}/>
+  </div>;
   return <div className={'consultations-shell studio-workspace'+(project?' studio-workspace--editing':'')}>
     <div className={project?'studio-workspace-strip':'consultations-banner'}>
       {project?<button type="button" className="ghost-btn small-btn" onClick={()=>navigate('/consultation')}>← All consultations</button>:

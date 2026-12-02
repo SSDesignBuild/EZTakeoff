@@ -128,9 +128,16 @@ export async function signOutEstimator(){
   apikey:PUBLISHABLE,Authorization:'Bearer '+current.access_token,
  }});}catch{/* Local token already cleared; remote request may be offline. */}
 }
-export async function listEstimatorDesigns():Promise<CloudDesignRecord[]>{
- const result=await rest('quote_designs?select=id,quote_id,owner_id,current_revision,accepted_revision,design_json,updated_at&order=updated_at.desc&limit=100');
- return Array.isArray(result)?result as CloudDesignRecord[]:[];
+export async function listEstimatorDesigns(designId?:string):Promise<CloudDesignRecord[]>{
+ const params=new URLSearchParams({select:'id,quote_id,owner_id,current_revision,accepted_revision,design_json,updated_at',order:'updated_at.desc',limit:designId?'1':'100'});
+ if(designId){
+  if(!uuid.test(designId))throw Error('Invalid Estimator design link.');
+  params.set('id','eq.'+designId);
+ }
+ const result=await rest('quote_designs?'+params);
+ if(!Array.isArray(result))throw Error('Estimator returned an invalid design list.');
+ const rows=result as CloudDesignRecord[];
+ return designId?rows.filter(row=>row.id===designId&&row.design_json?.id===designId):rows;
 }
 export const publicDesignSnapshot=(project:ConsultationProject):ConsultationProject=>({
  ...project,

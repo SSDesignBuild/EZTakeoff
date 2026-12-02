@@ -210,7 +210,7 @@ describe('EZTakeoff browser release gate',()=>{
  it(cases[12],()=>{
   const rep='8b5cbe8e-a5fe-4ac9-a39d-59fe5818965d',id='e4d465a1-97ca-4a6a-8648-25b0a684b265',quote='26eee519-638e-4019-8985-89e46aaaa6af';
   const contact={id:'qa-lead',name:'Synthetic Lead',address1:'1 Example Road',city:'La Vergne',state:'TN',postal_code:'37086',email:'qa@example.invalid',phone:'555-0100'};
-  let savedDesign;
+  let savedDesign, targetedReads=0;
   cy.intercept('**/auth/v1/**',{access_token:'synthetic-only',refresh_token:'synthetic-only',expires_in:3600,user:{id:rep,email:'qa@example.invalid'}});
   cy.intercept('**/rest/v1/**',req=>{
    expect(req.headers.authorization).eq('Bearer synthetic-only');
@@ -218,6 +218,11 @@ describe('EZTakeoff browser release gate',()=>{
    if(u.pathname.endsWith('/sns_ghl_customer_quickfill_v404')){expect(req.body).deep.eq({p_search:'',p_limit:12});return req.reply([contact]);}
    if(u.pathname.endsWith('/quotes')){expect(u.searchParams.get('ghl_contact_id')).eq('eq.qa-lead');expect(u.searchParams.get('or')).includes('owner_id.eq.'+rep);return req.reply([{id:quote,status:'Draft',created_at:'2026-11-23T12:00:00Z',updated_at:'2026-11-23T12:00:00Z',cash_price:1234.56,financing_price:null}]);}
    expect(u.pathname).to.match(/\/quote_designs$/);
+   if(u.searchParams.has('id')){
+    targetedReads++;
+    expect(u.searchParams.get('limit')).eq('1');
+    return req.reply(u.searchParams.get('id')==='eq.'+id&&savedDesign?[savedDesign]:[]);
+   }
    if(req.method==='POST'){savedDesign={...req.body,current_revision:1};expect(savedDesign.owner_id).eq(rep);expect(savedDesign.quote_id).eq(quote);expect(savedDesign.design_json.ghlContactId).eq(contact.id);}
    return req.reply(savedDesign?[savedDesign]:[]);
   });
@@ -233,6 +238,22 @@ describe('EZTakeoff browser release gate',()=>{
   cy.contains('.stored-estimator-price','Cash price · $1,234.56').should('be.visible');
   exactButton('Save this design to secure cloud');cy.contains('Design saved securely').should('exist');
   cy.then(()=>expect(savedDesign.design_json.client.email).eq(contact.email));
+  cy.contains('a','Staff link to saved design').should('have.attr','href','/consultation/from-estimator/'+id);
+  cy.visit('/consultation/from-estimator/'+id,{onBeforeLoad(w){w.localStorage.removeItem(KEY);w.sessionStorage.clear();}});
+  cy.contains('h3','Open design from Estimator').should('be.visible');cy.contains(contact.name).should('not.exist');
+  cy.then(()=>expect(targetedReads).eq(0));
+  cy.contains('form','Estimator account email').within(()=>{
+   cy.get('input[type=email]').type('qa@example.invalid');cy.get('input[type=password]').type('fixture-only',{log:false});
+   cy.contains('button','Sign in to Estimator cloud').click();
+  });
+  cy.contains('.consultation-project-row',contact.name).click();
+  cy.location('pathname').should('eq','/consultation/'+id);
+  readSaved(p=>expect(p.ghlContactId).eq(contact.id));
+  cy.window().then(w=>expect(JSON.parse(w.sessionStorage.getItem('sns-cloud-loaded-versions'))[id]).eq(1));
+  cy.visit('/consultation/from-estimator/'+quote);
+  cy.contains('This design is unavailable to this Estimator account.').should('be.visible');
+  cy.contains(contact.name).should('not.exist');
+  cy.then(()=>expect(targetedReads).eq(2));
  });
 });
 

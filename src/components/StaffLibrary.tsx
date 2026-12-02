@@ -6,7 +6,7 @@ import { listStaffDesigns, saveStaffDesign, staffClient, staffPhotos, staffRevis
 
 export function StaffLibrary({project,onOpen,onPhotoRestored}:{
   project:ConsultationProject|null;
-  onOpen:(design:ConsultationProject)=>void;
+  onOpen:(design:ConsultationProject)=>boolean;
   onPhotoRestored:(id:string)=>void;
 }) {
   const [user,setUser]=useState<string|null>(null);
@@ -58,7 +58,7 @@ export function StaffLibrary({project,onOpen,onPhotoRestored}:{
     </form>:<>
       <button disabled={busy} onClick={()=>run(async()=>{const {error}=await auth.signOut();if(error)throw error;})}>Sign out</button>
       {rows.map(row=><button key={row.id} disabled={busy} onClick={()=>{
-        onOpen(row.design_json);setVersions(previous=>({...previous,[row.id]:row.current_revision}));
+        if(onOpen(row.design_json))setVersions(previous=>({...previous,[row.id]:row.current_revision}));
       }}>{row.design_json.title} · Revision {row.current_revision}</button>)}
       {project&&<button disabled={busy} onClick={()=>run(async()=>{
         const saved=await saveStaffDesign(project,versions[project.id]??0);
