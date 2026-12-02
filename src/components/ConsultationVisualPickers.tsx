@@ -459,7 +459,8 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
                     ?<p className="consultation-visual-note">Entry center follows the measured stair station at {(run.stairCentersFt[0]*12).toFixed(1)} in from this wall's start. Review clear-width and column warnings.</p>
                     :<label>Door center from wall start (in)<input type="number" min={min.toFixed(3)} max={max.toFixed(3)} step="1"
                       value={Math.round(stationIn*10)/10} disabled={length*12<36.25}
-                      onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n))updateScreenDoor(run.id,{positionInches:Math.min(max,Math.max(min,n))});}}/>
+                      onChange={e=>{const raw=e.target.value,n=raw===''?0:Number(raw);if(Number.isFinite(n))updateScreenDoor(run.id,{positionInches:n});}}
+                      onBlur={e=>{const n=Number(e.currentTarget.value);updateScreenDoor(run.id,{positionInches:Math.min(max,Math.max(min,Number.isFinite(n)?n:length*6))});}}/>
                     </label>}
                   <label>PCA single-leaf door model<select value={choice.model??'A-100'}
                     onChange={e=>updateScreenDoor(run.id,{model:e.target.value as 'A-100'|'A-500',pet:'none'})}>

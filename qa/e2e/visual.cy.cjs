@@ -370,7 +370,9 @@ describe('EZTakeoff browser release gate',()=>{
   cy.contains('strong','Per-wall Dolce screen entries').should('be.visible');
   cy.get('[data-wall-id^="right"]').first().within(()=>{
    cy.contains('label','Include one PCA 3068 entry on this wall').find('input').check();
-   cy.contains('label','Door center from wall start (in)').find('input').clear().type('60');
+   const station=cy.contains('label','Door center from wall start (in)').find('input');
+   station.clear().type('60').blur().should('have.value','60');
+   readSaved(p=>{const [id,door]=Object.entries(p.coverWallDoors).find(([key,value])=>key.startsWith('right')&&value.enabled);expect(id).to.be.a('string');expect(door.positionInches).eq(60);});
    cy.contains('label','PCA single-leaf door model').find('select').select('A-500');
    cy.contains('label','Door finish').find('select').select('Bronze');
   });
