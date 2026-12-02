@@ -287,6 +287,28 @@ describe('EZTakeoff browser release gate',()=>{
   exactButton('Restore existing deck 1');exactButton('Use house in Studio');
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sections.every(s=>s.keep)).eq(true);expect(h.exclusions).deep.eq([]);});
  });
+ it(cases[14],()=>{
+  const project=seed('stairs')[0],id='qa-cover-cad',now='2026-12-02T00:00:00.000Z';
+  project.kind='covered-deck';
+  Object.assign(project,{coverFamily:'Moderno',coverFraming:'standard',coverMount:'freestanding',coverRoofStyle:'gable',coverWidthFt:16,coverProjectionFt:12,coverHeightFt:9,coverScreenStyle:'elite-add-a-room',estimatingResponse:null});
+  project.values={...project.values,deckShape:JSON.stringify([{x:0,y:0},{x:16,y:0},{x:16,y:12},{x:0,y:12}]),deckHeight:5,
+   stairCount:1,stairEdgeIndex:2,stairOffset:6,stairWidth:4,stairRailingLeft:true,stairRailingRight:true,stairProposalVisible:true};
+  const snapshot={schemaVersion:1,id,createdAt:now,updatedAt:now,copyRevision:1,sourceProjectId:project.id,sourceRevision:project.revision,title:project.title,
+   project,values:{...project.values,poJobName:project.title,customerName:'',jobAddress:'',customerPhone:'',customerEmail:''}};
+  cy.viewport(1440,950);
+  cy.visit('/service/decks?studioTakeoff='+id,{onBeforeLoad(win){win.localStorage.setItem('sns-studio-takeoff-v1:'+id,JSON.stringify(snapshot));}});
+  cy.get('.construction-cad-panel').should('be.visible');
+  cy.get('[data-sheet-id="C101"]').should('exist').click();
+  cy.get('[data-testid="construction-cad-sheet"]').scrollIntoView().should('contain.text','PROPOSED SUPPORT BEAM');
+  cy.screenshot('crew-overview-support',{capture:'viewport',overwrite:true});
+  for(const sheetId of ['E101','E102','E103']){
+   cy.get(`[data-sheet-id="${sheetId}"]`).should('exist').click().should('have.attr','aria-current','page');
+   cy.get('[data-testid="construction-cad-sheet"] svg').scrollIntoView().should($svg=>{
+    expect($svg[0].querySelectorAll('text,line,polyline,polygon,circle').length,'rendered CAD geometry and labels').greaterThan(10);
+   });
+   cy.screenshot('crew-'+sheetId.toLowerCase(),{capture:'viewport',overwrite:true});
+  }
+ });
 });
 
 // Pure utilities are exported for Node regression checks; Cypress still runs every case above.
