@@ -16,7 +16,7 @@ const render=(c,props)=>renderToStaticMarkup(React.createElement(c,props));
 const noop=()=>{};
 const html=render(DeckDesigner,{values:fixture.values,onValuesChange:noop,allowSiteConcrete:true,requestedMode:'points'});
 assert.match(html,/viewBox="0 0 1100 1100" class="deck-canvas"/);assert.equal((html.match(/<circle[^>]+class="deck-point(?: active)?"/g)||[]).length,6);
-const walls=render(ManufacturerCoverPicker,{project:fixture,onChange:noop});assert.equal((walls.match(/<label>Wall system<select/g)||[]).length,6);assert.match(walls,/Enclosure sections/);assert.match(walls,/Integrated picket railing/);
+const walls=render(ManufacturerCoverPicker,{project:fixture,onChange:noop,section:'screen'});assert.equal((walls.match(/<label>Wall system<select/g)||[]).length,6);assert.match(walls,/Enclosure sections/);assert.match(walls,/Integrated picket railing/);
 const mixed={...fixture,coverWallSections:{'edge-1':{system:'open'},'edge-2':{system:'sunroom'}}};
 const elite=render(EliteSunroomStudioOptions,{project:mixed,model:buildDeckModel(mixed.values),onChange:noop});assert.match(elite,/elite-studio-options/);
 const stairs={...fixture,kind:'deck',coverFamily:'none',coverScreenStyle:'none',coverWallSections:{},values:{...fixture.values,stairCount:1,stairEdgeIndex:4,stairOffset:2,stairWidth:4,stairFasciaStyle:'straight',stairRailingLeft:true,stairRailingRight:true}};

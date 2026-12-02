@@ -185,6 +185,32 @@ describe('EZTakeoff browser release gate',()=>{
   exactButton('Restore item 1');readSaved(p=>expect(JSON.parse(p.values.housePhotoFacade).exclusions).deep.eq([]));
   render('facade-restored',null,'maskedFacade');
  });
+ it(cases[12],()=>{
+  const rep='8b5cbe8e-a5fe-4ac9-a39d-59fe5818965d',id='e4d465a1-97ca-4a6a-8648-25b0a684b265',quote='26eee519-638e-4019-8985-89e46aaaa6af';
+  const contact={id:'qa-lead',name:'Synthetic Lead',address1:'1 Example Road',city:'La Vergne',state:'TN',postal_code:'37086',email:'qa@example.invalid',phone:'555-0100'};
+  let savedDesign;
+  cy.intercept('**/auth/v1/**',{access_token:'synthetic-only',refresh_token:'synthetic-only',expires_in:3600,user:{id:rep,email:'qa@example.invalid'}});
+  cy.intercept('**/rest/v1/**',req=>{
+   expect(req.headers.authorization).eq('Bearer synthetic-only');
+   const u=new URL(req.url);
+   if(u.pathname.endsWith('/sns_ghl_customer_quickfill_v404')){expect(req.body).deep.eq({p_search:'',p_limit:12});return req.reply([contact]);}
+   if(u.pathname.endsWith('/quotes')){expect(u.searchParams.get('ghl_contact_id')).eq('eq.qa-lead');expect(u.searchParams.get('or')).includes('owner_id.eq.'+rep);return req.reply([{id:quote,status:'Draft',created_at:'2026-11-23T12:00:00Z'}]);}
+   expect(u.pathname).to.match(/\/quote_designs$/);
+   if(req.method==='POST'){savedDesign={...req.body,current_revision:1};expect(savedDesign.owner_id).eq(rep);expect(savedDesign.quote_id).eq(quote);expect(savedDesign.design_json.ghlContactId).eq(contact.id);}
+   return req.reply(savedDesign?[savedDesign]:[]);
+  });
+  cy.visit('/consultation/'+id+'?stage=photo',{onBeforeLoad(w){w.localStorage.setItem(KEY,JSON.stringify([{...fixture[0],id}]));}});
+  cy.contains('summary','Save & sync').click();
+  cy.contains('form','Estimator account email').within(()=>{
+   cy.get('input[type=email]').type('qa@example.invalid');cy.get('input[type=password]').type('fixture-only',{log:false});
+   cy.contains('button','Sign in to Estimator cloud').click();
+  });
+  exactButton('Choose a GoHighLevel lead');cy.contains('.estimator-lead-results button',contact.name).click();
+  cy.contains('label','Property address').find('input').should('have.value','1 Example Road, La Vergne, TN 37086');
+  cy.contains('label','Estimator quote for this lead').find('select').select(quote);
+  exactButton('Save this design to secure cloud');cy.contains('Design saved securely').should('exist');
+  cy.then(()=>expect(savedDesign.design_json.client.email).eq(contact.email));
+ });
 });
 
 // Pure utilities are exported for Node regression checks; Cypress still runs every case above.
