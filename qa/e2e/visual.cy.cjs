@@ -335,9 +335,15 @@ describe('EZTakeoff browser release gate',()=>{
    expect(label.textContent).to.contain(panel.getAttribute('data-panel-kind')==='cut'?'cut panel':panel.getAttribute('data-panel-kind')==='fan-beam'?'fan beam':'standard panel');
   });
   cy.get('.patio-sheet-svg .patio-post-label').each($label=>{
+   const svg=$label[0].ownerSVGElement;
+   expect(svg,'post callout belongs to the patio plan').to.exist;
+   const gutterLabel=svg.querySelector('.patio-gutter-label');
+   const widthDimension=svg.querySelector('.patio-width-label');
+   expect(gutterLabel,'patio plan includes its gutter label').to.exist;
+   expect(widthDimension,'patio plan includes its width dimension').to.exist;
    const box=$label[0].getBoundingClientRect();
-   const gutter=document.querySelector('.patio-sheet-svg .patio-gutter-label').getBoundingClientRect();
-   const widthLabel=document.querySelector('.patio-sheet-svg .patio-width-label').getBoundingClientRect();
+   const gutter=gutterLabel.getBoundingClientRect();
+   const widthLabel=widthDimension.getBoundingClientRect();
    const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
    expect(overlaps(box,gutter),'post callout clears gutter label').to.equal(false);
    expect(overlaps(box,widthLabel),'post callout clears overall width dimension').to.equal(false);
