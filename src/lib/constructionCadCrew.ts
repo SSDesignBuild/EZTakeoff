@@ -629,7 +629,7 @@ function railingSheet(ctx: CrewContext, assembly: ConstructionAssembly, material
   const contacts = assembly.connections.filter(c => connectionPurpose(c) === 'railing');
   hardwareRows(sheet, contacts, 'R', noteList(sheet, [
     'Plan shows the configured guard runs, actual post centers, gates and stair rails. Enclosed wall edges suppress replaced level guard runs.',
-    `${parts.filter(p => p.kind === 'rail-post').length} actual rail posts; ${parts.filter(p => p.kind === 'rail').length} rail members. Post-center chains reference the saved plan datum.`,
+    `${parts.filter(p => p.kind === 'rail-post'&&!p.existingCoverSupport).length} new rail posts; ${parts.filter(p => p.existingCoverSupport).length} existing cover supports; ${parts.filter(p => p.kind === 'rail').length} rail members. Post-center chains reference the saved plan datum.`,
     'Elevation examples retain selected kit envelope and pitch. Kit caps, sleeves and brackets are representative; use supplier shop details for cuts/holes.',
     'Guard height is a configured model value. Verify guard, attachment and stair handrail specifications.',
   ]), materials);

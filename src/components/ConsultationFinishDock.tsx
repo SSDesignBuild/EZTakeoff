@@ -33,6 +33,7 @@ interface DockChoice {
   reason?:string;
   sourceUrl?:string;
   visual?:'label';
+  grain?:boolean;
 }
 type AddonMode='fans'|'can-lights'|'post'|'post-cap'|'stair'|'deck';
 const human=(value:string)=>value.replace(/-/g,' ').replace(/\b\w/g,letter=>letter.toUpperCase());
@@ -59,7 +60,7 @@ function ChoicePreview({choice}:{choice:DockChoice}){
   const [failed,setFailed]=useState(false);
   useEffect(()=>setFailed(false),[choice.image]);
   return <span className={'finish-dock-sample'+(choice.visual==='label'?' finish-dock-sample--label':'')}
-    style={choice.color?{background:choice.color}:undefined}>
+    style={choice.color?{backgroundColor:choice.color,backgroundImage:choice.grain?'repeating-linear-gradient(7deg, #0000 0px, #00000013 1px, #ffffff0d 2px, #0000 5px), repeating-linear-gradient(1deg, #ffffff10 0px, #0000 3px, #00000016 5px, #0000 9px)':undefined}:undefined}>
     {choice.image&&!failed?<img src={choice.image} alt="" loading="lazy"
       onError={()=>setFailed(true)} referrerPolicy="no-referrer"/>:
       !choice.color&&<span>{choice.visual==='label'?choice.label:
@@ -142,11 +143,12 @@ export interface ConsultationFinishDockProps {
   onChange:(patch:Partial<ConsultationProject>)=>void;
   /** Layout-dependent additions open the corresponding existing editor. */
   onRequestDetails?:(section:string)=>void;
+  details?:ReactNode;
 }
 
 /** A compact catalog at the bottom of the live 3D workbench. Every selection
  * updates the same saved project values used by drawings and takeoff. */
-export function ConsultationFinishDock({project,onChange,onRequestDetails}:ConsultationFinishDockProps){
+export function ConsultationFinishDock({project,onChange,onRequestDetails,details}:ConsultationFinishDockProps){
   const uid=useId().replace(/:/g,'');
   const [activeId,setActiveId]=useState('deck');
   const [revealed,setRevealed]=useState<FinishDockCategory|null>(null);
@@ -232,12 +234,12 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
       .filter(board=>collection==='All collections'||board.collection===collection);
     choices=[...state.matchOptions.map(option=>({id:option.value,label:option.label,
       detail:option.resolved?boardName(option.resolved):'Check the approved stair details',
-      image:getDeckVisualProduct(option.resolved)?.isVerifiedVisual?getDeckVisualProduct(option.resolved)?.swatch:undefined,
+      image:getDeckVisualProduct(option.resolved)?.swatch,grain:true,
       color:getDeckVisualProduct(option.resolved)?.approximateColor,
       visual:option.value==='open'?'label' as const:undefined,
     })),...products.map(board=>({id:board.label,label:board.color,
       detail:board.collection+' · '+(board.family==='pvc'?'PVC':'Composite')+(board.isVerifiedVisual?'':' · approximate 3D'),
-      image:board.isVerifiedVisual?board.swatch:undefined,color:board.approximateColor,sourceUrl:board.sourcePage,
+      image:board.swatch,grain:true,color:board.approximateColor,sourceUrl:board.sourcePage,
     }))];
     if(!getDeckVisualProduct(state.value)&&!state.matchOptions.some(option=>option.value===state.value))
       choices.unshift({id:state.value,label:state.value||'Existing selection',detail:'Saved material · reference unavailable'});
@@ -560,6 +562,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
         )}>Details <ExternalLinkIcon/></button>}
       </div>
     </div>
+    {details&&<div className="finish-dock-details">{details}</div>}
     <span className="finish-dock-sr-only" role="status" aria-live="polite">{announcement}</span>
   </section>;
 }

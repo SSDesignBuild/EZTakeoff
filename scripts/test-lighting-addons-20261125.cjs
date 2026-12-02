@@ -255,8 +255,10 @@ for(const family of ['Moderno','Contempo','Classico'])for(const roofStyle of ['s
  }
  for(const c of cans){
   assert.ok(fans.every(f=>Math.hypot(f.position[0]-c.position[0],f.position[2]-c.position[2])>f.sizeFt[0]/2+.29),'Can lights avoid fan sweep');
-  if(family==='Classico')assert.ok(cover.plan.projectionTrussStationsFt.every(x=>Math.abs(cover.xMid+x-c.position[0])>4/24+2/24+.039),
-   'Recessed cans do not pass through actual Classico trusses');
+  if(family==='Classico'){
+   const stations=cover.plan.gable?cover.plan.gableTrussStationsFt.map(z=>z+cover.theoreticalBack-cover.plan.rearOverhangFt):cover.plan.projectionTrussStationsFt.map(x=>x+cover.xMid);
+   assert.ok(stations.every(station=>Math.abs(station-c.position[cover.plan.gable?2:0])>4/24+2/24+.039), 'Recessed cans clear actual ridge-to-eave or studio projection trusses');
+  }
   if(roofStyle==='studio'){
    const angle=Math.atan(cover.plan.pitchInPerFt/12);
    const expected=cover.plan.backTopFt-(c.position[2]-cover.theoreticalBack)*Math.tan(angle)-3/24/Math.cos(angle);

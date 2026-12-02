@@ -1,3 +1,4 @@
+import {existingDemolitionScope,readExistingSiteItems} from './existingSiteItems';
 import {planStudioWoodRoof} from './studioWoodRoof';
 import {planWoodSlatPrivacy} from './renaissancePrivacyWallGeometry';
 import { planConstructionRailing } from './constructionRailing';
@@ -40,12 +41,17 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const stairCount=deck.stairCount+(lowerDeck?.stairCount??0);
   const siteConcrete=planSiteConcrete(project.values);
   const takeoffValues=lightingEstimateValues(project.values);
+  const {housePhotoFacade:_privateFacade,...exportValues}=takeoffValues;
+  // Scope records contain only user-entered measured information, not source pixels or mask coordinates.
+  const existingItems=readExistingSiteItems(project.values.existingSiteItems);
+  const demolition=existingDemolitionScope(existingItems);
+
   const deckY=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
   const visibleRailModel=visibleEnclosureRailModel(deck,project,deckY);
   const activeGateIds=new Set(planConstructionRailing(deck,project.values,deckY,{project}).gates.map(g=>g.id));
   const activeGates=parseDeckGates(project.values.deckGateEntries).filter(g=>g.edgeIndex===undefined||activeGateIds.has(g.id));
   const orderValues={...takeoffValues,deckGateEntries:JSON.stringify(activeGates),railCoverage:JSON.stringify(visibleRailModel.railCoverage),manualRailingEdges:JSON.stringify(visibleRailModel.manualRailingEdges)};
-  const estimate=calculateEstimate('decks',orderValues);
+  const estimate=calculateEstimate('decks',orderValues,visibleRailModel.coverGuardColumns);
   // World plan coordinates (center [0,0]) match the exported footprint.
   const lighting=planLightingAddons(project);
   // Cover removal keeps the room configuration saved for restoration, but
@@ -74,6 +80,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const landingBags=validLandings.reduce((sum,p)=>sum+p.bags80lb,0);
   const wood=planStudioWoodRoof(project);
   const blockers=[...(wood?.issues??[]),...(estimate.validationIssues??[]),...siteConcrete.validationIssues,...siteConcrete.finishWarnings,...lighting.issues,...(cover?.issues??[]),...screens.issues];
+  if(demolition.some(item=>item.quantity===null))blockers.push('Confirm measured demolition scope and disposal before pricing existing-item removal.');
   if(landingSurface(project.values.stairLandingSurface)==='unknown'&&stairCount>0)
     blockers.push('Confirm existing grade-level landing for each stair flight before closing the project scope.');
   if(landingSurface(project.values.stairLandingSurface)==='bare-ground'&&stairCount>0){
@@ -144,7 +151,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverScreenStyle:screenStyle,photoAttachedToThisPayload:false},
     geometry:{footprint:deck.points,areaSqFt:deck.area,deckHeightFt:Number(project.values.deckHeight??0),stairCount,
       siteConcreteAreas:siteConcrete.areas,siteConcreteQuantitiesValid:siteConcrete.canQuantify},
-    selections:{...takeoffValues,coverRoofStyle:project.coverRoofStyle??'studio',
+    selections:{...exportValues,existingSiteItems:JSON.stringify(existingItems),demolitionScope:JSON.stringify(demolition),coverRoofStyle:project.coverRoofStyle??'studio',
       coverShadePercent:project.coverShadePercent??65,coverLouverAngle:project.coverLouverAngle??12,
       coverFamily:project.coverFamily,coverColor:project.coverColor,
       coverRoofColor:project.coverRoofColor??'White',coverCeilingFinish:project.coverCeilingFinish??'White',

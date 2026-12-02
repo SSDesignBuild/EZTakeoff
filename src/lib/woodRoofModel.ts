@@ -9,7 +9,7 @@ import {UNION_PROFILES,UNION_SIGNATURE_200,woodRoofProductIssues,type UnionColor
 export type WoodValues=Record<string,string|number|boolean>;
 export type WoodPoint=[number,number,number]; // x, vertical y, plan z, feet
 export type WoodPartKind='post'|'beam'|'ridge'|'rafter'|'roof-panel'|'ceiling'|'fascia'|'soffit'|'post-wrap'|'beam-wrap'|'gutter'|'sheathing'|'roof-blocking'|'underlayment'|'roof-cover'|'purlin'|'polycarbonate'|'footing'|'ledger'|'gable-detail'|'existing-bearing'|'brace'|'ceiling-backing'|'rake-backing'|'downspout';
-export interface WoodSolid {id:string;kind:WoodPartKind;description:string;vertices:WoodPoint[];faces:number[][];lengthFt:number;section:string;areaSqFt?:number;color:string;}
+export interface WoodSolid {id:string;kind:WoodPartKind;description:string;vertices:WoodPoint[];faces:number[][];lengthFt:number;section:string;areaSqFt?:number;color:string;postSeatY?:number;}
 export interface WoodContact{ id:string;kind:'post-base'|'beam-post'|'rafter-bearing'|'existing-bearing';partIds:string[];at:WoodPoint; }
 export interface WoodRoofFace {id:string;corners:[WoodPoint,WoodPoint,WoodPoint,WoodPoint];slopeLengthFt:number;lengthFt:number;areaSqFt:number;}
 export interface WoodRoofPlan {config:ReturnType<typeof readWoodRoof>;parts:WoodSolid[];contacts:WoodContact[];faces:WoodRoofFace[];issues:string[];notes:string[];materials:MaterialItem[];areaSqFt:number;footprint:[number,number][];coordination:WoodCoordination;sheathingFasteners:WoodSheathingFastener[];proposedSheathingFasteners:WoodSheathingFastener[];edgePlan:WoodRoofEdgePlan;drainage:ReturnType<typeof planWoodDrainage>['routes'];}
@@ -25,7 +25,7 @@ export function readWoodRoof(v:WoodValues){
  width:numeric(v.woodWidthFt,16,4,48),depth:numeric(v.woodDepthFt,12,4,40),clearHeight:numeric(v.woodClearHeightFt,8,6,16),pitch:numeric(v.woodPitch,3,.25,12),
  eave:numeric(v.woodEaveFt,1,0,3),rake:numeric(v.woodRakeFt,1,0,3),postSize:choice(v.woodPostSize,['6x6','8x8'] as const,'6x6'),
  rafterSize:choice(v.woodRafterSize,['2x6','2x8','2x10','2x12'] as const,'2x8'),beamSize:choice(v.woodBeamSize,['2x8','2x10','2x12'] as const,'2x10'),
- beamPlies:numeric(v.woodBeamPlies,2,2,3)===3?3:2,spacingIn:choice(String(v.woodRafterSpacing??'16'),['12','16','24'] as const,'16'),
+ postBearing:choice(v.woodPostBearing,['top','notched'] as const,'top'),beamPlies:numeric(v.woodBeamPlies,2,2,3)===3?3:2,spacingIn:choice(String(v.woodRafterSpacing??'16'),['12','16','24'] as const,'16'),
  bays:Math.round(numeric(v.woodPostBays,2,1,8)),cover:choice(v.woodRoofCover,['metal','shingles','membrane','polycarbonate'] as const,'metal'),
  metalProfile:choice(v.woodMetalProfile,Object.keys(UNION_PROFILES) as UnionProfile[],'MasterRib-29'),metalColor:choice(v.woodMetalColor,Object.keys(UNION_SIGNATURE_200) as UnionColor[],'Charcoal Gray'),
  ceiling:choice(v.woodCeiling,['none','tongue-groove','vinyl-beadboard'] as const,'none'),postWrap:choice(v.woodPostWrap,['none','coil','cedar','pvc'] as const,'none'),beamWrap:choice(v.woodBeamWrap,['none','coil','cedar','pvc'] as const,'none'),
@@ -38,7 +38,7 @@ export function readWoodRoof(v:WoodValues){
  postBaseSku:String(v.woodPostBaseSku??'').trim(),postBaseFastener:String(v.woodPostBaseFastener??'').trim(),postBaseFasteners:Math.floor(numeric(v.woodPostBaseFasteners,0,0,100)),beamPostSku:String(v.woodBeamPostSku??'').trim(),beamPostFastener:String(v.woodBeamPostFastener??'').trim(),beamPostFasteners:Math.floor(numeric(v.woodBeamPostFasteners,0,0,100)),rafterSku:String(v.woodRafterSku??'').trim(),rafterFastener:String(v.woodRafterFastener??'').trim(),rafterFasteners:Math.floor(numeric(v.woodRafterFasteners,0,0,100)),
  };
 }
-export function woodScheduleKey(v:WoodValues){const c=readWoodRoof(v);return JSON.stringify([c.shape,c.mount,c.width,c.depth,c.clearHeight,c.pitch,c.eave,c.rake,c.postSize,c.rafterSize,c.beamSize,c.beamPlies,c.spacingIn,c.bays,c.cover,c.metalProfile,c.ceiling,c.postWrap,c.beamWrap,c.gableEnd,c.enclosure,c.base,c.x,c.z,c.baseY,c.species,c.grade,c.ledgerSize,c.ledgerRef,String(v.woodSurfaceSignature??''),c.fans,c.lights,c.outlets,c.fascia,c.soffit,c.gutter,c.approvedRef,c.rafterSpan,c.beamSpan,c.ridgeSpan,c.postBaseSku,c.postBaseFastener,c.postBaseFasteners,c.beamPostSku,c.beamPostFastener,c.beamPostFasteners,c.rafterSku,c.rafterFastener,c.rafterFasteners,String(v.woodDesignLoads??''),String(v.woodJurisdiction??''),readWoodLayers(v),readWoodStock(v),readWoodCoordination(v),readWoodAttachment(v),readWoodDrainage(v),readWoodBracing(v)]);}
+export function woodScheduleKey(v:WoodValues){const c=readWoodRoof(v);return JSON.stringify([c.shape,c.mount,c.width,c.depth,c.clearHeight,c.pitch,c.eave,c.rake,c.postSize,c.rafterSize,c.beamSize,c.beamPlies,c.postBearing,c.spacingIn,c.bays,c.cover,c.metalProfile,c.ceiling,c.postWrap,c.beamWrap,c.gableEnd,c.enclosure,c.base,c.x,c.z,c.baseY,c.species,c.grade,c.ledgerSize,c.ledgerRef,String(v.woodSurfaceSignature??''),c.fans,c.lights,c.outlets,c.fascia,c.soffit,c.gutter,c.approvedRef,c.rafterSpan,c.beamSpan,c.ridgeSpan,c.postBaseSku,c.postBaseFastener,c.postBaseFasteners,c.beamPostSku,c.beamPostFastener,c.beamPostFasteners,c.rafterSku,c.rafterFastener,c.rafterFasteners,String(v.woodDesignLoads??''),String(v.woodJurisdiction??''),readWoodLayers(v),readWoodStock(v),readWoodCoordination(v),String(v.woodEliteSettings??''),String(v.woodScreenWallOptions??''),readWoodAttachment(v),readWoodDrainage(v),readWoodBracing(v)]);}
 const FACES=[[0,1,2,3],[7,6,5,4],[4,5,1,0],[5,6,2,1],[6,7,3,2],[7,4,0,3]];
 const box=(a:WoodPoint,b:WoodPoint):WoodPoint[]=>[[a[0],a[1],a[2]],[b[0],a[1],a[2]],[b[0],a[1],b[2]],[a[0],a[1],b[2]],[a[0],b[1],a[2]],[b[0],b[1],a[2]],[b[0],b[1],b[2]],[a[0],b[1],b[2]]];
 const dist=(a:WoodPoint,b:WoodPoint)=>Math.hypot(...a.map((x,i)=>x-b[i]));
@@ -53,6 +53,12 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
  // attachment. The requested outline remains available for scope review.
  const attached=c.mount!=='freestanding',needsSurvey=c.mount==='fascia'||c.mount==='roofline'||(c.mount==='wall'&&c.shape==='gable'),survey=readWoodAttachment(values);
  const half=Math.max(ps,bw)/2;
+ // S&S side-notch option: move the actual eave beam to the outside face
+ // of the post, retaining a cheek on the inward face. Never alter a measured
+ // surveyed receiver or ridge-bearing geometry without a new detail.
+ const requestedNotch=c.postBearing==='notched',canNotch=requestedNotch&&!needsSurvey&&ps-bw>=1.5/12-1e-8;
+ if(requestedNotch&&!canNotch)issues.push('Requested notched post requires a compatible side bearing width and a reviewed attachment detail. Top-bearing preview retained; revise notch configuration before ordering.');
+ if(canNotch)issues.push('Side-notched eave posts are measured proposal cuts; remaining cheek, bearing, bolts, uplift and lateral capacity require project-specific review. Ridge posts retain full top bearing.');
  const roofBottom=(u:number)=>H+bd-p*bw/2+(c.shape==='gable'?p*Math.min(u-half,W-half-u):p*(D-half-u));
  const beamTopAt=(u:number)=>Math.max(roofBottom(u-bw/2),roofBottom(u+bw/2),roofBottom(u));
  const expectedSeats=c.shape==='gable'?[half,W/2,W-half].map(u=>c.baseY+beamTopAt(u)-bd):[c.baseY+roofBottom(0)];
@@ -80,7 +86,8 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
  for(let ri=0;ri<supportU.length;ri++){
   const u=supportU[ri],ridge=c.shape==='gable'&&ri===1,kind=ridge?'ridge':'beam';
   if(wall&&ri===0){const lo=0,hi=needsSurvey?survey.seatDepthIn!/12:tw,top=roofBottom(lo),depth=needsSurvey?survey.receiverDepthIn!/12:dressed(c.ledgerSize);const ledger=addBox(needsSurvey?'existing-bearing':'ledger',needsSurvey?`Surveyed ${c.mount} high-side receiver`:'Wall-mounted top-bearing ledger (review)',vec(lo,top-depth,0),vec(hi,top,along),along,needsSurvey?`${survey.seatDepthIn} x ${survey.receiverDepthIn} in measured receiver`:c.ledgerSize,needsSurvey?'#8a9093':undefined);supportRows.push({u:hi/2,lo,hi,top,id:ledger.id});continue;}
-  const low=u-bw/2,high=u+bw/2,top=Math.max(roofBottom(low),roofBottom(high),roofBottom(u));
+  const notched=canNotch&&!ridge,notchLow=ri===0;
+  const low=notched?(notchLow?u-ps/2:u+ps/2-bw):u-bw/2,high=low+bw,top=Math.max(roofBottom(low),roofBottom(high),roofBottom(u));
   const tStations=Array.from({length:c.bays+1},(_,i)=>half+(along-2*half)*i/c.bays);
   // Single continuous built-up beam envelope; split plies counted explicitly.
   const beamIds:string[]=[];
@@ -96,7 +103,16 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
    const receiver=addBox('existing-bearing',`Surveyed ${c.mount} ${ridge?'ridge':'eave'} rear beam bearing`,vec(u-width/2,top-bd-depth,0),vec(u+width/2,top-bd,seat),seat,`${survey.seatWidthIn} x ${survey.receiverDepthIn} in measured seat`,'#8a9093');
    link('existing-bearing',[receiver.id,...beamIds],vec(u,top-bd,seat/2));
   }
-  for(const t of (attached&&c.shape==='gable'?tStations.slice(1):tStations)){const a=vec(u-ps/2,0,t-ps/2),b=vec(u+ps/2,top-bd,t+ps/2),post=addBox('post',ridge?'Ridge support post':'Eave support post',a.map((x,i)=>Math.min(x,b[i])) as WoodPoint,a.map((x,i)=>Math.max(x,b[i])) as WoodPoint,top-bd,c.postSize);link('post-base',[post.id],vec(u,0,t));link('beam-post',[post.id,...beamIds],vec(u,top-bd,t));}
+  for(const t of (attached&&c.shape==='gable'?tStations.slice(1):tStations)){
+   const a=vec(u-ps/2,0,t-ps/2),b=vec(u+ps/2,top-bd,t+ps/2);let post:WoodSolid;
+   if(notched){const outerLo=u-ps/2,outerHi=u+ps/2,seat=top-bd,cheekLo=notchLow?high:outerLo,cheekHi=notchLow?outerHi:low,cheekTop=Math.min(top,roofBottom(cheekLo),roofBottom(cheekHi));
+    // The cheek is one connected solid, not a decorative attached block.
+    const outline:[number,number][]=notchLow?[[outerLo,0],[outerHi,0],[outerHi,cheekTop],[high,cheekTop],[high,seat],[outerLo,seat]]:[[outerLo,0],[outerHi,0],[outerHi,seat],[low,seat],[low,cheekTop],[outerLo,cheekTop]];
+    const n=outline.length,verts=[...outline.map(q=>vec(q[0],q[1],t-ps/2)),...outline.map(q=>vec(q[0],q[1],t+ps/2))],polyFaces=[Array.from({length:n},(_,i)=>n-i-1),Array.from({length:n},(_,i)=>n+i),...outline.map((_,i)=>[i,(i+1)%n,(i+1)%n+n,i+n])];
+    post=add('post','Side-notched eave support post',verts,cheekTop,c.postSize,'#b99566',polyFaces);post.postSeatY=c.baseY+seat;
+   }else post=addBox('post',ridge?'Ridge support post':'Eave support post',a.map((x,i)=>Math.min(x,b[i])) as WoodPoint,a.map((x,i)=>Math.max(x,b[i])) as WoodPoint,top-bd,c.postSize);
+   link('post-base',[post.id],vec(u,0,t));link('beam-post',[post.id,...beamIds],vec((low+high)/2,top-bd,t));
+  }
  }
  const roofRanges=c.shape==='gable'?[[-c.eave,W/2],[W/2,W+c.eave]]:[[wall?0:-c.eave,D+c.eave]];
  const rafters=stations(tw/2,along-tw/2,Number(c.spacingIn)/12);

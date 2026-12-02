@@ -1,3 +1,4 @@
+import {projectConstructionPreferences} from '../lib/constructionPreferences';
 import { useEffect, useState } from 'react';
 import { ServiceDefinition } from '../data/services';
 
@@ -12,7 +13,7 @@ export function useLocalProjectState(service: ServiceDefinition) {
         return service.defaults;
       }
     }
-    return service.defaults;
+    return service.slug==='decks'||service.slug==='wooden-structures'?{...service.defaults,...projectConstructionPreferences()}:service.defaults;
   });
 
   useEffect(() => {

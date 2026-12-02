@@ -1,3 +1,4 @@
+import {ClientReviewPanel} from './ClientReviewPanel';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
 import {readHousePhoto,saveHousePhoto} from '../lib/consultationPhoto';
@@ -169,6 +170,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
       </button>
     </div>}
    </div>}
+   {project&&items.find(item=>item.id===project.id&&item.owner_id===user.id)&&<ClientReviewPanel key={project.id} record={items.find(item=>item.id===project.id&&item.owner_id===user.id)!}/>}
    <div style={{marginTop:16}}>
     <div className="consultation-list-heading">
      <h4>Team-accessible designs ({items.length})</h4>

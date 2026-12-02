@@ -1,3 +1,4 @@
+import {planRenaissanceGableTrusses} from '../../lib/renaissanceGableGeometry';
 import { screenEndReceivers } from '../../lib/screenWallScope';
 import {studioRoofModules} from '../../lib/studioOverheadLayout';
 import { paintedMetalness } from './Primitives';
@@ -30,7 +31,7 @@ import {
   RENAISSANCE_INSULATED_ROOF,RENAISSANCE_SHADE_TUBE,RENAISSANCE_TRUSS,
 } from '../../lib/renaissanceManufacturer';
 import {
-  RenaissancePost,RenaissanceHeader,RenaissanceGutter,RenaissanceTruss,RenaissanceShadeTube,
+  RenaissancePost,RenaissanceHeader,RenaissanceGutter,RenaissanceShadeTube,
   RenaissanceCurvedTrussEnd,RenaissanceContinuousProjectionTruss,RenaissanceReceivingChannel,RenaissanceDownspout,
 } from './RenaissanceExtrusions';
 
@@ -151,13 +152,13 @@ export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish
  * Field-cut screen triangulation / structural extrusions are provisional.
  */
 function DolceGableInfill({leftX,rightX,z,beamTopY,roofWidthFt,
-  ridgeRiseFt,panelThicknessFt,finish}:{
+  ridgeRiseFt,panelThicknessFt,headerDropFt,finish}:{
   leftX:number;rightX:number;z:number;beamTopY:number;
-  roofWidthFt:number;ridgeRiseFt:number;panelThicknessFt:number;finish:string;
+  roofWidthFt:number;ridgeRiseFt:number;panelThicknessFt:number;headerDropFt?:number;finish:string;
 }){
   const plan=planDolceGableInfill({
     frameWidthFt:rightX-leftX,roofWidthFt,ridgeRiseFt,
-    roofPanelThicknessFt:panelThicknessFt,
+    roofPanelThicknessFt:panelThicknessFt,headerDropFt,
   });
   if(!plan)return null;
   const shape=new THREE.Shape();
@@ -245,7 +246,14 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     leftFt:left,rightFt:right,rearFt:roofBackEdge,frontFt:front,
     rearTopFt:shape==='gable'?eaveY:roofRearY,
     frontTopFt:shape==='gable'?eaveY:roofFrontY,
+    ...(shape==='gable'?{ridgeTopFt:eaveY+gableRise}:{}),
   });
+  const gableTrusses=planRenaissanceGableTrusses(plan,profile,xMid,roofBackEdge,frameLeft,frameRight);
+  const gableDrop=roofPanelThicknessFt/2*Math.hypot(1,gableRise/Math.max(.01,width/2));
+  const gableCrown=wallAnchors.frontHeaderCrownFt;
+  const ridgeHalf=inchToFoot(profile.headerDepthIn)/2;
+  const ridgeCrown=eaveY+gableRise-gableDrop-ridgeHalf*gableRise/(width/2);
+
   const deckSupportPosts=model.postLocations.map(post=>
     [post.x-center[0],post.y-center[1]] as P2);
   const selectedDownspouts=project.coverDownspoutPosts??(frontPosts.length>1?[0,frontPosts.length-1]:[0]);
@@ -257,7 +265,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     if(edge===null)return [];
     const deckOutsideZFt=edge+model.fasciaThicknessFt;
     const layout=planRenaissanceDownspout({
-      outlet:[post[0],roofFrontY-inchToFoot(1.5),front],
+      outlet:[post[0],roofFrontY+(plan.gable?gableRise*(1-Math.abs(post[0]-xMid)/(width/2)):0)-inchToFoot(1.5),front],
       coverPosts:[post],deckPosts:deckSupportPosts,
       coverPostWidthFt:inchToFoot(profile.postOutsideIn),deckPostWidthFt:actualPostWidthFt(model.postSize),
       deckHeightFt:deckHeight,groundFt:0,exitDirection:[0,1],deckOutsideZFt,
@@ -277,7 +285,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
       // Columns extend to the header CROWN. In the manufacturer post/beam
       // drawing the main header is side-clipped INTO each continuous post,
       // never perched above a truncated post.
-      const structuralHeaderCrownY=rear?roofBack:roofFront;
+      const structuralHeaderCrownY=plan.gable?gableCrown:rear?roofBack:roofFront;
       const topY=isSolid?renaissanceVisiblePostTopFt({
         xFt:x,zFt:z,headerCrownFt:structuralHeaderCrownY,
         roofRearZFt:roofBackEdge,roofFrontZFt:front,
@@ -329,13 +337,13 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     })}
     {frontHeaderSpans.map((span,i)=><RenaissanceHeader key={'front-side-clipped-header-'+i}
       start={[span.startFt,frameFront]} end={[span.endFt,frameFront]}
-      midY={roofFront-headerHeight/2} profile={profile} color={powder}
+      midY={(plan.gable?gableCrown:roofFront)-headerHeight/2} profile={profile} color={powder}
       capStart={i===0&&span.startFt<headerLeft+.01}
       capEnd={i===frontHeaderSpans.length-1&&span.endFt>headerRight-.01}/>) }
     {!attached&&rearHeaderSpans.map((span,i)=><RenaissanceHeader
       key={'rear-side-clipped-header-'+i}
       start={[span.startFt,back]} end={[span.endFt,back]}
-      midY={roofBack-headerHeight/2} profile={profile} color={powder}
+      midY={(plan.gable?gableCrown:roofBack)-headerHeight/2} profile={profile} color={powder}
       capStart={i===0&&span.startFt<headerLeft+.01}
       capEnd={i===rearHeaderSpans.length-1&&span.endFt>headerRight-.01}/> )}
     {/* 'wide-insert' keeps the SAME outside extrusion dimensions as Wide.
@@ -402,26 +410,26 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         fromX={left} toX={right} z={roofBackEdge}
         y={roofRearY} color={powder}/>}
     </group>}
-    {isSolid&&shape==='gable'&&
-      // The 14-ft Moderno HD reference includes a central ridge support,
-      // front tie beam, and two 7-ft sloping eaves.
-      <group name="gable-ridge-and-front-tie">
-        <RenaissanceTruss from={[left,eaveY-.42,frameFront]}
-          to={[right,eaveY-.42,frameFront]} color={powder}/>
-        <RenaissanceTruss from={[xMid,eaveY-.42,frameFront]}
-          to={[xMid,eaveY+gableRise,frameFront]} color={powder}/>
-        {[-1,1].map(sign=><RenaissanceTruss key={'gable-web-'+sign}
-          from={[xMid,eaveY+gableRise-.04,frameFront]}
-          to={[xMid+sign*width/2,eaveY,frameFront]} color={powder}/>)}
-      </group>}
+    {isSolid&&shape==='gable'&&<group name="gable-ridge-and-front-tie">
+      {/* A continuous ridge below the roof skin, with a proposed front king
+          post. The actual supplier ridge/eave connection schedule is open. */}
+      <RenaissanceHeader start={[xMid,roofBackEdge]} end={[xMid,front]} midY={ridgeCrown-headerHeight/2} profile={profile} color={powder}/>
+      <RenaissancePost x={xMid} z={frameFront} bottom={gableCrown} top={ridgeCrown-headerHeight} profile={profile} color={powder}/>
+      {product.family!=='full-trusses'&&[-1,1].map(sign=><RenaissanceContinuousProjectionTruss key={'gable-web-'+sign}
+        rear={[xMid+sign*ridgeHalf,ridgeCrown-inchToFoot(RENAISSANCE_TRUSS.outsideHeightIn)/2,frameFront]}
+        nose={[xMid+sign*width/2,gableCrown-inchToFoot(RENAISSANCE_TRUSS.outsideHeightIn)/2,frameFront]}
+        color={powder} endStyle="straight"/>) }
+    </group>}
+    {gableTrusses.map(t=><RenaissanceContinuousProjectionTruss key={t.id} rear={t.rear} nose={t.nose}
+      availableTailFt={t.availableTailFt} color={powder} endStyle={requestedAccentEnd==='curved'?'classico-s':'straight'}/>) }
     {/* Contempo: the source system is a solid roof with sculpted decorative
         truss ends at 2-ft visual stations; it is NOT a full truss pergola. */}
-    {product.family==='solid-truss-ends'&&trussEndFit.hasExposedTail&&
+    {product.family==='solid-truss-ends'&&trussEndFit.hasExposedTail&&shape==='studio'&&
       plan.projectionTrussStationsFt.map((station,i)=>{
         const x=xMid+station;
         const roofAtFront=roofLineAtX({
           xFt:x,midXFt:xMid,roofWidthFt:width,eaveFt:eaveY,
-          gableRiseFt:gableRise,gable:shape==='gable',
+          gableRiseFt:gableRise,gable:false,
           studioRearFt:roofRearY,studioFrontFt:roofFrontY,rear:false,
         });
         // Start the decorative tail at the OUTSIDE face of the front header.
@@ -430,25 +438,25 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         const visibleOverhang=trussEndFit.decorativeLengthFt;
         return <RenaissanceCurvedTrussEnd key={'contempo-end-'+i}
           x={x} frontZ={outsideFaceZ}
-          topY={roofAtFront-(shape==='studio'?(outsideFaceZ-frameFront)*plan.pitchInPerFt/12:0)-
+          topY={roofAtFront-((outsideFaceZ-frameFront)*plan.pitchInPerFt/12)-
             roofPanelThicknessFt/2}
-          pitchInPerFt={shape==='studio'?plan.pitchInPerFt:0}
+          pitchInPerFt={plan.pitchInPerFt}
           projectionFt={visibleOverhang} color={powder} endStyle={accentEnd}/>;
       })}
     {/* Classico: full-length projection trusses BELOW the insulated panels,
         with sculpted tails. They must run front-to-back at width stations,
         not left-to-right at arbitrary projection stations. */}
-    {product.family==='full-trusses'&&
+    {product.family==='full-trusses'&&shape==='studio'&&
       plan.projectionTrussStationsFt.map((station,i)=>{
         const x=xMid+station;
         const yBack=roofLineAtX({
           xFt:x,midXFt:xMid,roofWidthFt:width,eaveFt:eaveY,
-          gableRiseFt:gableRise,gable:shape==='gable',
+          gableRiseFt:gableRise,gable:false,
           studioRearFt:roofRearY,studioFrontFt:roofFrontY,rear:true,
         });
         const yFront=roofLineAtX({
           xFt:x,midXFt:xMid,roofWidthFt:width,eaveFt:eaveY,
-          gableRiseFt:gableRise,gable:shape==='gable',
+          gableRiseFt:gableRise,gable:false,
           studioRearFt:roofRearY,studioFrontFt:roofFrontY,rear:false,
         });
         const drop=inchToFoot(RENAISSANCE_INSULATED_ROOF.defaultThicknessIn)/2+
@@ -583,8 +591,8 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     })}
     {isSolid&&plan.gable&&!wallAnchors.irregular&&wallAnchors.screenRuns.some(w=>w.id==='front')&&
       <DolceGableInfill leftX={frameLeft} rightX={frameRight} z={frameFront}
-        beamTopY={eaveY} roofWidthFt={width} ridgeRiseFt={gableRise}
-        panelThicknessFt={roofPanelThicknessFt} finish={screenPowder}/>}
+        beamTopY={gableCrown} roofWidthFt={width} ridgeRiseFt={gableRise}
+        panelThicknessFt={roofPanelThicknessFt} headerDropFt={eaveY-gableCrown} finish={screenPowder}/>}
     {/* Solid-roof gutter is included above; Fresco uses its own snap channels. */}
   </group>;
 }

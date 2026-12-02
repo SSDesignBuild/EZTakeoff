@@ -10,12 +10,12 @@ import { resolvePictureFrameMaterials, resolveBreakerBoardMaterials } from './de
 import { stockBoardSegments } from './finishStockGeometry';
 import { parseGableSections, parseSections, parseSunroomSections } from './sectioning';
 import { isSunroomWindowKind,sunroomDoorWidthFeet,sunroomDoorLeftFeet,
-  sunroomSpansExcludingDoor,sunroomUprightOffsetsExcludingDoor,
+  sunroomSpansExcludingDoor,sunroomUprightMembers,
   sunroomHasTransom,sunroomKickHeightFt,sunroomWindowOpenings,
   sunroomMainTopFt,sunroomRoofTopFtAt,sunroomRoofCapLengthFt,
-  sunroomUprightVerticalExtent,sunroomTransomPanelAreaFt2,
+  SUNROOM_WINDOW_MAX_FT,sunroomTransomPanelAreaFt2,
   type EliteGlazingOpening } from './sunroomSectionGeometry';
-import { buildDeckModel, buildLowerTierDeckModel } from './deckModel';
+import { buildDeckModel, buildLowerTierDeckModel,type DeckModel } from './deckModel';
 import { EstimateResult, MaterialItem, SectionConfig } from './types';
 import { buildPatioPanelLayout } from './patioLayout';
 import { deriveDeckingLabelPlan } from './deckingLabels';
@@ -368,10 +368,10 @@ function optimizeStockLength(totalLf: number, stock = [8, 12, 16, 20]) {
   return best;
 }
 
-export function calculateEstimate(serviceSlug: string, inputs: EstimateInputs): EstimateResult {
+export function calculateEstimate(serviceSlug: string, inputs: EstimateInputs,derivedCoverColumns?:DeckModel['coverGuardColumns']): EstimateResult {
   switch (serviceSlug) {
     case 'decks':
-      return estimateDeck(inputs);
+      return estimateDeck(inputs,derivedCoverColumns);
     case 'screen-rooms':
       return estimateScreenRoom(inputs, false);
     case 'patio-covers':
@@ -457,8 +457,8 @@ function valuesLowerRailingType(inputs: EstimateInputs) {
     : (inputs.railingType ?? 'aluminum');
 }
 
-function estimateDeck(inputs: EstimateInputs): EstimateResult {
-  const deck = buildDeckModel(inputs);
+function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['coverGuardColumns']): EstimateResult {
+  const deck:DeckModel = {...buildDeckModel(inputs),coverGuardColumns:derivedCoverColumns};
   const lowerDeck = buildLowerTierDeckModel(inputs);
   const railingType = String(inputs.railingType ?? 'aluminum');
   const deckingType = String(inputs.deckingType ?? 'composite');
@@ -1564,7 +1564,6 @@ function estimateSunroom(inputs: EstimateInputs): EstimateResult {
   const horizontalVisibleWidths=(section:typeof sections[number])=>
     horizontalSpansExcludingDoor(section).map(span=>normalizeCutLength(span.end-span.start))
       .filter(length=>length>.01);
-  const uprightOffsetsExcludingDoor=sunroomUprightOffsetsExcludingDoor;
   const addVisibleHorizontal = (target: number[], section: typeof sections[number], piecesPerSpan = 1) => {
     horizontalVisibleWidths(section).forEach((width) => {
       for (let index = 0; index < piecesPerSpan; index += 1) target.push(width);
@@ -1604,8 +1603,7 @@ function estimateSunroom(inputs: EstimateInputs): EstimateResult {
 
     // Upright H-beams and their DRC are placed only in the remaining opening
     // space after subtracting the door, using the same allocation as the layout.
-    uprightOffsetsExcludingDoor(section).forEach((station) => {
-      const {lengthFt}=sunroomUprightVerticalExtent(section,station);
+    sunroomUprightMembers(section).forEach(({lengthFt}) => {
       if (lengthFt > 0) {
         cutGroups.hBeam.push(lengthFt);
         cutGroups.drc.push(lengthFt,lengthFt);
@@ -1742,6 +1740,9 @@ function estimateSunroom(inputs: EstimateInputs): EstimateResult {
     // A triangular transom terminates at zero rise: keep that factory
     // opening when its taller side is nonzero.
     if(width<.25||Math.max(opening.topLeftFt,opening.topRightFt)-opening.bottomFt<.25)continue;
+    if(width>SUNROOM_WINDOW_MAX_FT+1e-7||Math.max(opening.topLeftFt,opening.topRightFt)-opening.bottomFt>SUNROOM_WINDOW_MAX_FT+1e-7){
+      materials.push(toMaterial('Oversize '+windowLabels[opening.style]+' - revise section height', 'Sunroom windows - design hold',1,'Not orderable under 6 ft gross design limit',windowColor,opening.label+' / '+opening.zone+'; adjust horizontal head or kick/transom height.'));continue;
+    }
     materials.push(toMaterial('Clear insulated glass - '+windowLabels[opening.style],
       'Sunroom windows - verify shop dimensions',1,'opening',
       'Gross opening - confirm net daylight and factory unit',

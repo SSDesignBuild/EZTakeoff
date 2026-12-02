@@ -148,8 +148,10 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  // walls continue to follow the pitched roof where no main header runs.
  // Dolce screen/roof connectors retain their separate wallRuns authority.
  const mainHeaderHeightFt=inchToFoot(profile.headerHeightIn);
- const frontBeamBottomFt=plan.frontTopFt-mainHeaderHeightFt;
- const rearBeamBottomFt=plan.backTopFt-mainHeaderHeightFt;
+ const gableDrop=plan.gable?roofPanelThicknessFt/2*Math.hypot(1,(plan.ridgeTopFt-plan.backTopFt)/(plan.roofWidthFt/2)):0;
+ const frontHeaderCrownFt=plan.frontTopFt-gableDrop,rearHeaderCrownFt=plan.backTopFt-gableDrop;
+ const frontBeamBottomFt=frontHeaderCrownFt-mainHeaderHeightFt;
+ const rearBeamBottomFt=rearHeaderCrownFt-mainHeaderHeightFt;
  const irregular=isIrregularEnclosureDeck(model),columns=[...frontPosts,...rearPosts],postHalf=inchToFoot(profile.postOutsideIn)/2;
  const legacyEdge=(w:RenaissanceWallRun)=>{
   const horizontal=w.id==='front'||w.id==='rear';
@@ -180,6 +182,7 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  const screenRuns=screenBaseRuns.flatMap(w=>splitScreenRunAtPosts(w,columns,postHalf));
  const eliteRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='sunroom');
  const issues=[...(perimeter?.issues??[])];
+ if(plan.gable)issues.push('Gable ridge/eave support and receiving connections require the manufacturer project schedule; shown section envelopes are review proposals, not a verified connection or purchasing schedule.');
  if(project.coverFamily!=='none'&&limits&&!approved)issues.push('Saved span limits do not match the active family, extrusion and projection. Update the approved schedule values.');
  if(approved){
   if(plan.frameWidthFt/(plan.postCountPerRow-1)>limits!.maxBeamBayFt+.001||frontPosts.length<plan.postCountPerRow||(!plan.attached&&rearPosts.length<plan.postCountPerRow))issues.push('Required cover support stations cannot be seated within this deck. Do not order or build from this layout.');
@@ -210,7 +213,7 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  if(irregular&&rawRuns.some(r=>wallIsActive(project,r.id)))issues.push('Irregular enclosure is a perimeter setout. Confirm engineered roof/header support and corner receiver attachment before ordering.');
  return {plan,profile,xMid,zMid,theoreticalBack,theoreticalFront,
   frontPosts,rearPosts,frameLeft,frameRight,back,frameFront,
-  screenRearSoffit,screenFrontSoffit,soffitRuns:sourceRuns,wallRuns,rawRuns,measuredRuns,screenRuns,eliteRuns,corners,issues,irregular,bottomY};
+  screenRearSoffit,screenFrontSoffit,frontHeaderCrownFt,rearHeaderCrownFt,soffitRuns:sourceRuns,wallRuns,rawRuns,measuredRuns,screenRuns,eliteRuns,corners,issues,irregular,bottomY};
 }
 /** Exact proposed privacy/guard transition. The independent guard is retained
  * unless the design records a current measured candidate; a candidate does
@@ -234,9 +237,15 @@ export function privacyGuardTransitions(model:DeckModel,project:ConsultationProj
 }
 export function visibleEnclosureRailModel(model:DeckModel,project:ConsultationProject,deckHeight:number):DeckModel{
  if(project.coverFamily==='none')return model;
- if((!project.coverScreenStyle||project.coverScreenStyle==='none')&&!Object.values(project.coverPrivacyGuardProposal??{}).some(Boolean))return model;
  const cover=planRenaissanceCoverWalls(model,project,[0,0],deckHeight);
- let railCoverage=enclosureRailCoverage(model,project,cover.rawRuns);
- for(const p of privacyGuardTransitions(model,project,deckHeight,cover).result)railCoverage=railCoverage.flatMap(r=>r.edgeIndex!==p.edgeIndex||r.end<=p.start||r.start>=p.end?[r]:[{...r,end:Math.min(r.end,p.start)},{...r,start:Math.max(r.start,p.end)}].filter(q=>q.end-q.start>1e-6));
- return {...model,railCoverage,manualRailingEdges:[...new Set(railCoverage.map(r=>r.edgeIndex))]};
+ const hasEnclosure=(project.coverScreenStyle&&project.coverScreenStyle!=='none')||Object.values(project.coverPrivacyGuardProposal??{}).some(Boolean);
+ let railCoverage=hasEnclosure?enclosureRailCoverage(model,project,cover.rawRuns):model.railCoverage;
+ if(hasEnclosure)for(const p of privacyGuardTransitions(model,project,deckHeight,cover).result)railCoverage=railCoverage.flatMap(r=>r.edgeIndex!==p.edgeIndex||r.end<=p.start||r.start>=p.end?[r]:[{...r,end:Math.min(r.end,p.start)},{...r,start:Math.max(r.start,p.end)}].filter(q=>q.end-q.start>1e-6));
+ // Start with a deliberately bounded compatible guard case. Other profiles,
+ // irregular plans, gates and stairs retain their independently designed posts.
+ const v=project.values,visual=String(v.railingVisualId??''),profile=String(v.railingTopProfile??'classic');
+ let gates=false;try{gates=JSON.parse(String(v.deckGateEntries??'[]')).length>0;}catch{gates=true;}
+ const reuse=v.coverGuardReuse!==false&&v.coverGuardReuse!=='false'&&!hasEnclosure&&!cover.irregular&&!model.stairPlacements.length&&!gates&&v.railingSystem==='timbertech-ire'&&String(v.railingType??'aluminum')==='aluminum'&&['classic','modern'].includes(profile)&&(!visual||['tt-ire-classic','tt-ire-modern'].includes(visual))&&String(v.railingInfill??'aluminum')==='aluminum'&&railCoverage.every(r=>{const e=model.edgeSegments.find(e=>e.index===r.edgeIndex);return !!e&&r.start<1e-6&&Math.abs(e.length-r.end)<1e-6;});
+ const coverGuardColumns=reuse?[...cover.frontPosts,...cover.rearPosts].map((p,i)=>({id:'CC-'+(i+1),x:p[0],y:p[1],widthFt:inchToFoot(cover.profile.postOutsideIn)})):undefined;
+ return {...model,railCoverage,manualRailingEdges:[...new Set(railCoverage.map(r=>r.edgeIndex))],coverGuardColumns};
 }

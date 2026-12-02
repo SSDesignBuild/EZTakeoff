@@ -72,11 +72,12 @@ function useManufacturerTexture(name:unknown,grain=false){
  const sample=getDeckVisualProduct(name),verified=!!sample?.isVerifiedVisual;
  const remote=sample?.manufacturer==='Trex'&&sample.swatch?.startsWith('https://images.trex.com/is/image/trexcompany/')?sample.swatch.replace(/wid=\d+/,'wid=1024'):undefined;
  const url=verified?sample?.swatch:remote,approx=!!remote,color=sample?.approximateColor??swatchColor(name),invalidate=useThree(s=>s.invalidate);
- const [map,setMap]=useState<THREE.Texture|null>(null),[missing,setMissing]=useState(!verified);
- useEffect(()=>{let alive=true;const fallback=approx?approximateGrain(color):null;setMap(fallback);setMissing(!verified);invalidate();if(!url)return ()=>{fallback?.dispose();};
-  const lease=acquireTexture(url,grain||approx);lease.promise.then(t=>{if(alive){setMap(t);setMissing(!verified);invalidate();}},()=>{if(alive){setMissing(true);invalidate();}});
+ const signature=JSON.stringify([url,grain,approx,color,verified]);
+ const [loaded,setLoaded]=useState<{signature:string;map:THREE.Texture|null;missing:boolean}>({signature:"",map:null,missing:true});
+ useEffect(()=>{let alive=true;const fallback=approx?approximateGrain(color):null;setLoaded({signature,map:fallback,missing:!verified});invalidate();if(!url)return ()=>{fallback?.dispose();};
+  const lease=acquireTexture(url,grain||approx);lease.promise.then(t=>{if(alive){setLoaded({signature,map:t,missing:!verified});invalidate();}},()=>{if(alive){setLoaded({signature,map:fallback,missing:true});invalidate();}});
   return ()=>{alive=false;lease.release();fallback?.dispose();};
- },[url,grain,approx,color,verified,invalidate]);return {map,missing,hasVerifiedSource:verified};
+ },[url,grain,approx,color,verified,invalidate,signature]);return {map:loaded.signature===signature?loaded.map:null,missing:loaded.signature!==signature||loaded.missing,hasVerifiedSource:verified};
 }
 function PolygonSubstrate({model,center,deckHeight}:{model:DeckModel;center:P2;deckHeight:number}){
   const pieces=useMemo(()=>planSubfloorCuts(model).map(cut=>{
@@ -129,10 +130,10 @@ function VisibleDeckBoards({model,center,height,boardName}:{
     });
     ref.current.instanceMatrix.needsUpdate=true;
     ref.current.computeBoundingSphere();
-  },[strips,center,height,model.deckBoardThicknessFt]);
+  },[strips,center,height,model.deckBoardThicknessFt,!!map]);
   if(!allStrips.length)return null;
   return <group name={missing?'decking-needs-manufacturer-texture':'genuine-manufacturer-board-texture'}>
-    {strips.length>0&&<instancedMesh ref={ref} args={[undefined,undefined,strips.length]} castShadow receiveShadow>
+    {strips.length>0&&<instancedMesh key={map?"textured":"solid"} ref={ref} args={[undefined,undefined,strips.length]} castShadow receiveShadow>
       <boxGeometry args={[1,1,1]}/>
       {map
         ? <>
@@ -162,7 +163,7 @@ function DeckTrimBeam({start,end,height,texture,color,widthFt,thicknessFt}:{
 }){
   const dx=end[0]-start[0],dz=end[1]-start[1],length=Math.hypot(dx,dz);
   if(length<.005)return null;
-  return <mesh position={[(start[0]+end[0])/2,height,(start[1]+end[1])/2]}
+  return <mesh key={texture?"textured":"solid"} position={[(start[0]+end[0])/2,height,(start[1]+end[1])/2]}
     rotation={[0,-Math.atan2(dz,dx),0]} castShadow receiveShadow>
     <boxGeometry args={[length,thicknessFt,widthFt]}/>
     {texture?<>
@@ -347,7 +348,7 @@ export function ManufacturerDeck3D({model,project,center,deckHeight,covered=true
     <DeckSkirting3D model={model} center={center} height={deckHeight} values={project.values} texture={skirtMap} lowerTier={lowerTier}/>
     <ManufacturerRailing3D model={visibleRailModel} values={project.values} center={center}
       deckHeight={deckHeight} screenIntegrated={screenIntegrated} lightCapPostKeys={capLightPosts} enclosureWalls={enclosureWalls}/>
-    <DeckStairAssembly3D model={model} center={center} height={deckHeight} values={project.values}
+    <DeckStairAssembly3D model={model} center={center} height={deckHeight} values={project.values} lowerTier={lowerTier}
       texture={stairMap} fasciaTexture={stairFasciaMap} fasciaColor={swatchColor(stairFasciaName)}
       riserTexture={riserMap}/>
     {covered&&<RenaissanceCover3D model={model} project={project} center={center} deckHeight={deckHeight}/>}

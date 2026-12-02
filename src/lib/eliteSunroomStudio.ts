@@ -4,7 +4,7 @@ import type { RenaissanceWallMeasure,CoverWallSide } from './renaissanceCoverWal
 import { createSunroomSection,parseSunroomSections } from './sectioning';
 import { SERVICES } from '../data/services';
 import { calculateEstimate } from './estimate';
-import { sunroomDoorRect,sunroomRoofTopFtAt,sunroomDoorWidthFeet } from './sunroomSectionGeometry';
+import { sunroomDoorRect,sunroomRoofTopFtAt,sunroomDoorWidthFeet,sunroomOversizeWindows,SUNROOM_WINDOW_MAX_FT } from './sunroomSectionGeometry';
 import { ELITE_PRIME_DOOR_HEIGHT_FT } from './elitePrimeDoorGeometry';
 
 export type EliteSunroomFinish='white'|'wheat'|'clay'|'bronze';
@@ -58,7 +58,10 @@ export function makeDefaultEliteWallSections(run:RenaissanceWallMeasure):Sunroom
  const rightHeight=Math.max(0,run.topTo-run.bottomY);
  const lower=Math.min(leftHeight,rightHeight);
  const upper=Math.max(leftHeight,rightHeight);
- const slope=upper-lower;
+ const kickHeight=Math.min(2,Math.max(0,lower-5));
+ // New defaults split off a level transom to respect the gross window limit.
+ const head=Math.min(lower,kickHeight+SUNROOM_WINDOW_MAX_FT);
+ const hasTransom=upper-head>.05;
  const includeDoor=run.id==='front'&&available>=7&&lower>=ELITE_PRIME_DOOR_HEIGHT_FT+.05;
  // Around 4-ft glazing bays: 11'6" side => two internal uprights => 3 lites.
  // For a front entry the door jambs already create two additional boundaries.
@@ -69,10 +72,10 @@ export function makeDefaultEliteWallSections(run:RenaissanceWallMeasure):Sunroom
    id:'elite-'+run.id+'-opening-1',
    label:run.id+' opening',width:roundFt(available),height:roundFt(upper),
    uprights,mainSection:'horizontal-sliders',
-   kickSection:'insulated',kickHeight:Math.min(2,Math.max(0,lower-5)),
-   transomType:slope>.05?'picture-window':'none',
-   leftTransomHeight:slope>.05?roundFt(leftHeight-lower):0,
-   rightTransomHeight:slope>.05?roundFt(rightHeight-lower):0,
+   kickSection:'insulated',kickHeight,
+   transomType:hasTransom?'picture-window':'none',
+   leftTransomHeight:hasTransom?roundFt(leftHeight-head):0,
+   rightTransomHeight:hasTransom?roundFt(rightHeight-head):0,
    doorType:includeDoor?'single':'none',
    doorWidthIn:36,doorHinge:'left',doorPlacement:'center',
    doorAboveSection:'window',uprightMode:'all',electricChase:false,
@@ -159,6 +162,7 @@ export function eliteWallDimensionWarnings(run:RenaissanceWallMeasure,
    warnings.push(run.id+' / '+section.label+
     ': door head exceeds the measured roof opening. Increase the cover clearance '+
     'or remove the door before rendering/quoting this wall.');
+  if(sunroomOversizeWindows(section).length)warnings.push(run.id+' / '+section.label+': Window exceeds the 6 ft gross design height/width limit. Adjust the head, kick or transom before ordering.');
   offset+=section.width;
  }
  return warnings;

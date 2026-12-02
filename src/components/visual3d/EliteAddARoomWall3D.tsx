@@ -5,10 +5,10 @@ import type { SunroomSectionConfig } from '../../lib/types';
 import type { RenaissanceWallMeasure } from '../../lib/renaissanceCoverWallLayout';
 import type { EliteSunroomSettings,EliteSunroomFinish } from '../../lib/eliteSunroomStudio';
 import { eliteWallBlockingIssues } from '../../lib/eliteSunroomStudio';
-import { sunroomDoorRect,sunroomSpansExcludingDoor,sunroomGlazingBays,
+import { sunroomDoorRect,sunroomSpansExcludingDoor,sunroomZoneBays,
   sunroomKickHeightFt,sunroomHasTransom,sunroomWindowOpenings,
-  sunroomUprightOffsetsExcludingDoor,sunroomUprightVerticalExtent,
-  sunroomMainTopFt,sunroomRoofTopFtAt,sunroomTransomBays,type EliteGlazingOpening } from '../../lib/sunroomSectionGeometry';
+  sunroomUprightMembers,
+  sunroomMainTopFt,sunroomRoofTopFtAt,type EliteGlazingOpening } from '../../lib/sunroomSectionGeometry';
 import { Block,SlopedBeam } from './Primitives';
 import { EliteVerticalExtrusion,EliteHorizontalExtrusion } from './EliteAddARoomExtrusions';
 import { ELITE_CATALOG_PROFILES,ELITE_ILLUSTRATIVE_SHEET_IN } from '../../lib/eliteAddARoomExtrusions';
@@ -302,17 +302,14 @@ function EliteSection({section,xStart,settings,index,total}:{
  const roofSlope=(topRight-topLeft)/Math.max(.01,section.width);
  const capWebFt=ft(ELITE_ILLUSTRATIVE_SHEET_IN);
  const roofCutAt=(x:number)=>sunroomRoofTopFtAt(section,x)-capWebFt;
- const uprightsReachRoof=section.uprightMode!=='main-only'&&section.uprightMode!=='main-kick';
  const widths=sunroomSpansExcludingDoor(section);
- const bays=sunroomGlazingBays(section);
  const glass=sunroomWindowOpenings(section);
- const uprights=sunroomUprightOffsetsExcludingDoor(section);
- const extentAt=(station:number)=>sunroomUprightVerticalExtent(section,station);
+ const uprights=sunroomUprightMembers(section);
  const renderPanel=(zone:'main'|'kick'|'transom'|'above-door',kind:string)=>{
   if(kind!=='panel'&&kind!=='insulated'&&kind!=='auto')return null;
   const areas=zone==='above-door'?
      [sunroomDoorRect(section)].filter((v):v is NonNullable<typeof v>=>v!==null)
-     :zone==='transom'?sunroomTransomBays(section):bays;
+     :sunroomZoneBays(section,zone);
   return areas.map((area,i)=>{
    const a=area.start/Math.max(.01,section.width),b=area.end/Math.max(.01,section.width);
    const y1=zone==='kick'?0:zone==='main'?kick:
@@ -372,8 +369,8 @@ function EliteSection({section,xStart,settings,index,total}:{
       name="elite-top-cap-under-renaissance-roof"
       start={0} end={section.width} yLeft={topLeft} yRight={topRight}
       color={framing}/>
-   {uprights.map((x,i)=>{
-      const extent=extentAt(x);
+   {uprights.map((extent,i)=>{
+      const x=extent.stationFt,uprightsReachRoof=extent.reachesRoof;
       if(extent.lengthFt<.06)return null;
       return <group key={'elite-hbeam-upright-'+i}>
         <EliteVerticalExtrusion system={settings.roomSystem} kind="h-vertical"
@@ -404,8 +401,8 @@ function EliteSection({section,xStart,settings,index,total}:{
         yLeft={mainTop-ft(ELITE_CATALOG_PROFILES[settings.roomSystem].hFaceIn/2)}
         yRight={mainTop-ft(ELITE_CATALOG_PROFILES[settings.roomSystem].hFaceIn/2)}
         color={framing}/>}
-   {section.electricChase&&uprights.map((x,i)=>{
-     const extent=extentAt(x);
+   {section.electricChase&&uprights.map((extent,i)=>{
+     const x=extent.stationFt;
      return <Block key={'electric-chase-'+i} name="elite-optional-electrical-chase"
        position={[x,(extent.bottomFt+extent.topFt)/2,.015]}
        size={[.095,Math.max(.1,extent.lengthFt),.065]}

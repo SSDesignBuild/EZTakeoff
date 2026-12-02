@@ -44,7 +44,8 @@ for(const style of opts){
  assert.ok(geom.sunroomWindowOpenings(section).some(x=>x.style===style&&x.zone==='main'));
  assert.equal(geom.isSunroomWindowKind(style),true);
 }
-const allWindows=createSunroomSection(0,{width:8,height:10,doorType:'none',
+// Valid purchase example: 6 ft main glass + 2 ft kick + 1 ft transom. Oversize cases are covered by test-r7-sunroom-coverage.
+const allWindows=createSunroomSection(0,{width:8,height:9,doorType:'none',
  mainSection:'double-horizontal-sliders',kickSection:'picture-window',
  kickHeight:2,transomType:'picture-window',leftTransomHeight:1,rightTransomHeight:1});
 const openings=geom.sunroomWindowOpenings(allWindows);

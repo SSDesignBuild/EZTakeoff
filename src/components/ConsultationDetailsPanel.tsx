@@ -19,13 +19,14 @@ const sections:{id:ConsultationDetailSection;label:string}[]=[
   {id:'gates',label:'Gates'},{id:'house',label:'House'},{id:'wood',label:'Wood roof'},
 ];
 const number=(value:unknown,fall:number)=>Number.isFinite(Number(value))?Number(value):fall;
-export function ConsultationDetailsPanel({project,onChange,section,onSectionChange,onClose,onEditLayout}:{
+export function ConsultationDetailsPanel({project,onChange,section,onSectionChange,onClose,onEditLayout,photoUrl=null}:{
   project:ConsultationProject;
   onChange:(patch:Partial<ConsultationProject>)=>void;
   section:ConsultationDetailSection;
   onSectionChange:(section:ConsultationDetailSection)=>void;
   onClose:()=>void;
   onEditLayout:(mode:'stairs'|'railing')=>void;
+  photoUrl?:string|null;
 }){
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
   const setValue=(key:string,value:string|number|boolean)=>onChange({values:{...project.values,[key]:value}});
@@ -108,7 +109,7 @@ export function ConsultationDetailsPanel({project,onChange,section,onSectionChan
       {section==='cover'&&<ManufacturerCoverPicker project={project} onChange={onChange}/>}
       {section==='sunroom'&&hasSunroomWalls(project)&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange}/>}
       {section==='wood'&&<StudioWoodRoofControls project={project} onChange={onChange}/>}
-      {section==='house'&&<HouseContextControls model={model} values={project.values} onChange={values=>onChange({values})}/>}
+      {section==='house'&&<HouseContextControls photoUrl={photoUrl} model={model} values={project.values} onChange={values=>onChange({values})}/>}
       {section==='gates'&&<DeckGateEditor values={project.values} onValuesChange={updateValues}/>}
     </div>
   </aside>;

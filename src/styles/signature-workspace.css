@@ -1,0 +1,120 @@
+/* S&S Signature workspace: restrained evergreen, limestone and warm brass.
+   Product UI: readable working density, aligned edges, one visual focal point.
+   Motion is deliberately short and limited to reversible UI feedback. */
+:root {
+  --text: var(--ink);
+  --bg: #f5f6f3;
+  --bg-2: #edf0eb;
+  --panel: #ffffff;
+  --panel-strong: #ffffff;
+  --ink: #182f30;
+  --muted: #4d6363;
+  --accent: #17665a;
+  --accent-strong: #104c43;
+  --accent-soft: #e4efea;
+  --green-strong: #155b4e;
+  --border: #d5ded7;
+  --shadow: 0 3px 14px #183b3010;
+  --ss-space-1: 4px;
+  --ss-space-2: 8px;
+  --ss-space-3: 12px;
+  --ss-space-4: 16px;
+  --ss-space-6: 24px;
+  --ss-radius: 10px;
+  --ss-ease-out: cubic-bezier(.23,1,.32,1);
+  --ss-feedback: 150ms;
+  --ss-enter: 180ms;
+}
+:root[data-theme='dark'] {
+  --bg: #101e20;
+  --bg-2: #17292b;
+  --panel: #1b2e30;
+  --panel-strong: #22383a;
+  --ink: #edf4ef;
+  --muted: #b5c8c1;
+  --accent: #d7bc85;
+  --accent-strong: #ecd3a2;
+  --accent-soft: #364841;
+  --green-strong: #b7dfcd;
+  --border: #3d5351;
+  --shadow: 0 3px 14px #0003;
+}
+body {background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums;}
+button,input,select,textarea {font:inherit;}
+button,a,summary { -webkit-tap-highlight-color:transparent; }
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible {outline:2px solid var(--accent);outline-offset:3px;}
+button:disabled {cursor:not-allowed;}
+.primary-btn {color:#fff;background:#155b4e;border:1px solid #155b4e;}
+:root[data-theme='dark'] .primary-btn {color:#142e29;background:#b7dfcd;border-color:#b7dfcd;}
+.secondary-btn {border:1px solid var(--border);}
+.primary-btn,.secondary-btn,.ghost-btn,.theme-toggle {border-radius:var(--ss-radius);}
+.brand-card,.content-card,.hero-card,.table-card,.visual-card,.metric-card,.material-group {border-radius:14px;}
+.shell .topbar-brand {box-shadow:none;}
+.studio-workspace .consultation-titlebar h2 {font-size:clamp(22px,2.2vw,30px);line-height:1.2;letter-spacing:-.035em;overflow-wrap:anywhere;}
+.studio-workspace .consultation-step-nav {padding:6px;gap:4px;}
+.studio-workspace .consultation-step-nav button {min-height:64px;}
+.studio-workspace .consultation-step-nav strong {font-size:13px;}
+.studio-workspace .consultation-step-nav small {font-size:11px;}
+.studio-workspace .consultation-panel {gap:var(--ss-space-6);padding:clamp(12px,2vw,24px);}
+.consultation-panel-copy h3,.studio-workbench-intro h3 {font-weight:700;line-height:1.25;}
+.consultation-panel-copy p {max-width:75ch;}
+.consultation-option-card {background:var(--panel);border-radius:var(--ss-radius);padding:var(--ss-space-4);gap:var(--ss-space-3);min-width:0;}
+.consultation-option-card h4 {font-size:16px;line-height:1.35;letter-spacing:-.012em;}
+.consultation-quick-inputs {grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:var(--ss-space-3);align-items:start;min-width:0;}
+.consultation-quick-inputs > *, .consultation-option-card > * {min-width:0;}
+.consultation-form label,.consultation-option-card label,.consultation-quick-inputs label {font-size:13px;line-height:1.45;}
+.consultation-option-card input[type=checkbox],.consultation-quick-inputs input[type=checkbox] {width:18px;min-height:18px;max-width:18px;accent-color:var(--accent);}
+.consultation-quick-inputs :is(input,select,textarea),.consultation-option-card :is(input,select,textarea) {max-width:100%;min-width:0;}
+.consultation-technical-settings > :not(summary) {margin-inline:var(--ss-space-4);margin-block:var(--ss-space-3);}
+.consultation-technical-settings > summary {min-height:44px;}
+.studio-segmented {min-width:0;flex-wrap:wrap;}
+.studio-segmented button {min-height:36px;font-size:12px;}
+.studio-view-toolbar {padding:var(--ss-space-3);gap:var(--ss-space-2);}
+.finish-dock-details .studio-inspector-body {gap:var(--ss-space-4);padding:var(--ss-space-4);}
+.finish-dock-details .studio-inspector-heading h3 {font-size:19px;}
+.finish-dock-details .studio-inspector-body .consultation-option-card {padding:var(--ss-space-4);gap:var(--ss-space-3);}
+.finish-dock-details .studio-inspector-body .consultation-option-card h4 {font-size:15px;}
+.consultation-finish-dock {--dock-accent:#e4c78e;background:#183336;box-shadow:0 4px 12px #142b2f18;}
+.finish-dock-navigation {background:#112b2d;}
+.finish-dock-panel {padding:var(--ss-space-4);}
+.finish-dock-tabs > button {min-height:44px;}
+.finish-dock-choice > strong {font-size:12px;line-height:1.3;}
+.finish-dock-choice > small,.finish-dock-note {font-size:11px;}
+.finish-dock-details .studio-inspector-sections button {min-height:40px;font-size:12px;}
+.property-site-plan table {font-size:13px;border-collapse:collapse;}
+.property-site-plan :is(th,td) {padding:10px 8px;border-bottom:1px solid var(--border);text-align:left;}
+.property-site-plan th {background:var(--bg-2);font-weight:650;}
+.consultation-option-card [role=status],.consultation-option-card [role=alert] {margin:0;padding:10px 12px;border-left:3px solid var(--accent);background:var(--bg-2);border-radius:3px 8px 8px 3px;overflow-wrap:anywhere;}
+.consultation-option-card [role=alert] {border-left-color:#b15a38;}
+/* No animated dimensions, dragging, camera movement, or layout reflow. */
+.studio-workspace :is(.primary-btn,.secondary-btn,.ghost-btn,.finish-dock-choice,.studio-segmented button,.consultation-step-nav button),.workspace-choice {transition:transform var(--ss-feedback) var(--ss-ease-out),background-color var(--ss-feedback) ease,border-color var(--ss-feedback) ease,opacity var(--ss-feedback) ease;}
+.studio-workspace :is(.primary-btn,.secondary-btn,.ghost-btn,.finish-dock-choice):active:not(:disabled),.workspace-choice:active {transform:scale(.98);}
+.studio-workspace .consultation-3d-frame {transition:none;}
+@keyframes ss-popover-in {from{opacity:0;transform:translateY(-3px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+.finish-dock-add-menu {transform-origin:top right;animation:ss-popover-in var(--ss-enter) var(--ss-ease-out) both;}
+@media (hover:hover) and (pointer:fine) {
+  .studio-workspace .ghost-btn:hover:not(:disabled) {background:var(--accent-soft);}
+  .workspace-choice:hover {transform:translateY(-2px);}
+}
+@media (hover:none),(pointer:coarse) {
+  .manufacturer-board-card:hover,.manufacturer-rail-card:hover,.manufacturer-cover-card:hover,.workspace-choice:hover {transform:none;}
+  .studio-workspace :is(button,input,select):not([type=checkbox]):not([type=radio]) {min-height:44px;}
+}
+@media (max-width:700px) {
+  .studio-workspace .consultation-step-nav button {min-height:52px;padding:6px;}
+  .studio-workspace .consultation-step-nav strong {font-size:11px;}
+  .studio-workspace .consultation-panel {padding:12px;gap:16px;}
+  .consultation-quick-inputs {grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));}
+  .consultation-option-card,.finish-dock-details .studio-inspector-body .consultation-option-card {padding:12px;}
+  .studio-workspace :is(input,select,textarea) {font-size:16px;}
+  .finish-dock-details .studio-inspector-body {padding:10px;}
+  .finish-dock-panel {padding:12px;}
+  .studio-workspace .finish-dock-choice > strong {font-size:11px;}
+}
+@media (prefers-reduced-motion:reduce) {
+  .studio-workspace *, .workspace-choice,.finish-dock-add-menu {animation:none!important;transition:none!important;scroll-behavior:auto!important;}
+  .studio-workspace :is(.primary-btn,.secondary-btn,.ghost-btn,.finish-dock-choice):active,.workspace-choice:hover,.workspace-choice:active {transform:none;}
+}
+.photo-proposal-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.photo-proposal-actions > button {max-width:100%;min-height:44px;}
+@media(max-width:600px){.photo-proposal-actions > button{width:100%;}}

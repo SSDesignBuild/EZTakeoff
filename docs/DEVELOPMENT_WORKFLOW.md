@@ -68,3 +68,12 @@ Project-specific engineering approval is obtained after the engineer receives th
 ## Consolidated release discipline (R6)
 
 Treat related requested changes as one release batch. Save internal recovery checkpoints as needed, but do not repeatedly ask the owner to transfer partial milestones. Provide the final checksummed overlay and build only after local validation, then use one checked normal Git transfer (if needed), exact-head preview verification, pinned merge and published-main confirmation. Known limitations must remain explicit; do not equate a local build with a published release.
+
+### Video feedback and photo/site development (R7 recovery)
+Use owner-approved free local WhisperX 3.8.6, CPU int8 and cached model weights; actual Parts 4-6 transcription/alignment succeeded after Windows full-path FFmpeg repair. Ordinary single-speaker transcription does not require an account; diarization not tested. Keep original video/audio and private transcript exports outside public source. Compare timecodes to visual frames before modifying construction geometry. Do not spend on metered transcription/inference without owner approval.
+
+Property/photo/client review source work is not a production release. See R7_PROPERTY_AND_CLIENT_REVIEW.md. Never promote disabled customer sharing without isolated database access tests and exact-build browser verification; never invent legal setbacks, parcel boundaries or dimensions hidden in a photograph. Keep customer media private. Treat existing-condition records, demolition scope and proposed materials as distinct. Retain existing app/QA locks and all current gate requirements.
+
+## R7 signature transfer
+
+Use one checksummed source/build ZIP and normal authenticated Windows PowerShell/Git transfer when hosted transport is unavailable. Reconcile against exact verified main, preserve both existing application and Cypress locks and remote-only source files. The isolated database QA lock is separate. Preview requires the canonical asset sync, full application regressions/build, static disabled-portal check, rollback-only synthetic PostgreSQL authorization gate, and actual Cypress cases. Inspect exact-head preview report and screenshots before pinned merge; no automatic portal activation. Named design skills unavailable in this environment: use public design guidance without claiming their installed execution. Preserve the site's measured data, photos, and customer information; do not scrape restricted parcel sources.

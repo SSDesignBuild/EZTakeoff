@@ -1,0 +1,8 @@
+/** Existing conditions are independent of the proposed geometry and photo pixels. */
+export const EXISTING_SITE_KINDS=['Existing deck','Stairs','Railing','Patio cover','Concrete','Furniture','Vegetation','Other obstruction'] as const;
+export type ExistingSiteKind=typeof EXISTING_SITE_KINDS[number];
+export type ExistingSiteItem={id:string;kind:ExistingSiteKind;action:'retain'|'remove';quantity:number|null;unit:'sq ft'|'lin ft'|'ea';note:string};
+export function defaultExistingSiteUnit(kind:ExistingSiteKind):ExistingSiteItem['unit']{return ['Existing deck','Patio cover','Concrete'].includes(kind)?'sq ft':kind==='Railing'?'lin ft':'ea';}
+export function readExistingSiteItems(raw:unknown):ExistingSiteItem[]{try{const a=typeof raw==='string'?JSON.parse(raw):raw;if(!Array.isArray(a)||a.length>100)return [];const seen=new Set<string>();const list:ExistingSiteItem[]=[];for(const item of a){if(!item||typeof item.id!=='string'||!/^[-a-zA-Z0-9]{1,64}$/.test(item.id)||seen.has(item.id)||!EXISTING_SITE_KINDS.includes(item.kind)||!['retain','remove'].includes(item.action)||!['sq ft','lin ft','ea'].includes(item.unit)||typeof item.note!=='string'||item.note.length>500||!(item.quantity===null||typeof item.quantity==='number'&&Number.isFinite(item.quantity)&&item.quantity>0&&item.quantity<=1e7))return [];seen.add(item.id);list.push({id:item.id,kind:item.kind,action:item.action,quantity:item.quantity,unit:item.unit,note:item.note});}return list;}catch{return [];}}
+/** No measurement is inferred from a photograph. All quantities are explicit user entries. */
+export function existingDemolitionScope(raw:unknown){return readExistingSiteItems(raw).filter(item=>item.action==='remove').map(({id,kind,quantity,unit,note})=>({id,kind,quantity,unit,note}));}

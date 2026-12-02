@@ -1,0 +1,102 @@
+"""Generate a rollback-only SQL integration test of the exact draft.
+No access to existing quote/design tables, no persistent objects, no data export.
+Execute only on an isolated PostgreSQL/Supabase test connection with anon and
+ authenticated roles and auth.uid(), or use --standalone on disposable Postgres.
+Do not enable the customer portal based on this test alone (Data API, concurrent
+requests, exact geometry parity and privacy still require staging).
+"""
+import argparse
+from pathlib import Path
+import re
+import sys
+
+ROOT=Path(__file__).resolve().parent
+SCHEMA='sns_r7_isolated_qa'
+PRIVATE='sns_r7_isolated_qa_private'
+
+def build(standalone=False):
+    draft=(ROOT/'draft.sql').read_text(encoding='utf-8')
+    assert len(re.findall(r'^begin;\s*$',draft,re.M|re.I))==1
+    assert len(re.findall(r'^rollback;\s*$',draft,re.M|re.I))==1
+    draft=re.sub(r'^\s*(begin|rollback);\s*$', '',draft,flags=re.M|re.I)
+    draft=draft.replace('sns_client_review_private',PRIVATE).replace('public.quote_designs',SCHEMA+'.quote_designs').replace('public.sns_review_',SCHEMA+'.sns_review_')
+    # Restrict the transformed draft to its disposable schemas; never run against quote data.
+    if 'public.quote_designs' in draft or 'public.sns_review_' in draft or 'sns_client_review_private' in draft:raise RuntimeError('Non-isolated SQL reference')
+    setup='''begin;
+set local lock_timeout='3s';
+set local statement_timeout='25s';
+'''
+    if standalone:
+        setup+='''create role anon nologin; create role authenticated nologin;
+create schema auth;
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+grant usage on schema auth to anon,authenticated;
+'''
+    setup+=f'''create schema {SCHEMA};
+revoke all on schema {SCHEMA} from public;
+grant usage on schema {SCHEMA} to anon,authenticated;
+create table {SCHEMA}.quote_designs(id uuid primary key,owner_id uuid not null,current_revision integer not null,design_json jsonb not null);
+revoke all on {SCHEMA}.quote_designs from public,anon,authenticated;
+insert into {SCHEMA}.quote_designs values ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',2,'{{"schemaVersion":1,"kind":"deck","coverFamily":"none","client":{{"name":"PRIVATE_MARKER","address":"PRIVATE_MARKER"}},"title":"PRIVATE_MARKER","values":{{"quickWidth":16,"quickProjection":12,"deckHeight":4,"deckingMaterial":"Original","propertySitePlan":"PRIVATE_MARKER","housePhotoFacade":"PRIVATE_MARKER"}},"estimatingResponse":{{"private":"PRIVATE_MARKER"}}}}'::jsonb);
+'''
+    # Store only synthetic data. Test the actual wrapper permissions and capability checks.
+    tests=f'''
+create function {SCHEMA}.check_true(p boolean, label text) returns void language plpgsql security invoker set search_path=pg_catalog as $$ begin if p is distinct from true then raise exception 'FAIL: %',label;end if;end $$;
+create function {SCHEMA}.expect_failure(statement text,label text) returns void language plpgsql security invoker set search_path=pg_catalog as $$ begin begin execute statement;exception when others then return;end;raise exception 'FAIL: % unexpectedly succeeded',label;end $$;
+grant execute on function {SCHEMA}.check_true(boolean,text),{SCHEMA}.expect_failure(text,text) to anon,authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+set local role authenticated;
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',1,repeat('0',64),14,true,'{{}}')$q$,'stale revision');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,repeat('0',64),31,true,'{{}}')$q$,'overlong expiry');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,repeat('0',64),14,true,'{{"deckHeight":["40"]}}')$q$,'unapproved edit field');
+select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,encode(sha256(convert_to(repeat('a',64),'UTF8')),'hex'),14,true,'{{"deckingMaterial":["Option A","Option B"]}}');
+select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),14,false,'{{"deckingMaterial":["Option A"]}}');
+select {SCHEMA}.check_true(jsonb_array_length({SCHEMA}.sns_review_list('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'))=2,'owner list');
+select {SCHEMA}.check_true(not ({SCHEMA}.sns_review_list('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa')::text like '%token_hash%'),'owner hash secrecy');
+select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
+select {SCHEMA}.check_true({SCHEMA}.sns_review_list('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa')='[]'::jsonb,'other owner list');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,repeat('0',64),14,true,'{{}}')$q$,'other owner create');
+reset role;
+select set_config('sns.qa.link',(select id::text from {PRIVATE}.links where editable),true);
+set local role authenticated;
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_revoke(current_setting('sns.qa.link')::uuid)$q$,'other owner revoke');
+reset role;
+select set_config('request.jwt.claim.sub','',true);
+set local role anon;
+select {SCHEMA}.expect_failure($q$select token_hash from {PRIVATE}.links$q$,'guest token read');
+select {SCHEMA}.expect_failure($q$update {PRIVATE}.links set revoked_at=now()$q$,'guest table write');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_list('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa')$q$,'guest owner RPC');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_open(repeat('c',64))$q$,'wrong token');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_open('invalid')$q$,'malformed token');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_view(repeat('a',64))$q$,'view before open');
+select {SCHEMA}.check_true(not ({SCHEMA}.sns_review_open(repeat('a',64))::text like '%PRIVATE_MARKER%'),'private fields excluded');
+select {SCHEMA}.check_true({SCHEMA}.sns_review_check(repeat('a',64))->>'active'='true','active token');
+select {SCHEMA}.sns_review_view(repeat('a',64));
+select {SCHEMA}.sns_review_view(repeat('a',64));
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckHeight":"40"}}',0)$q$,'structural proposal denied');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"Unknown"}}',0)$q$,'unknown option denied');
+select {SCHEMA}.check_true({SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"Option A"}}',0)->>'proposal_version'='1','accepted proposal');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"Option B"}}',0)$q$,'stale proposal conflict');
+select {SCHEMA}.check_true({SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"Option A"}}',1)->>'proposal_version'='1','idempotent proposal');
+select {SCHEMA}.sns_review_open(repeat('b',64));
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('b',64),'{{"deckingMaterial":"Option A"}}',0)$q$,'read-only proposal denied');
+reset role;
+select {SCHEMA}.check_true((select count(*) from {PRIVATE}.proposals)=1,'proposal history');
+select {SCHEMA}.check_true((select design_json->'values'->>'deckingMaterial' from {SCHEMA}.quote_designs)='Original','original unchanged');
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+set local role authenticated;
+select {SCHEMA}.check_true({SCHEMA}.sns_review_revoke(current_setting('sns.qa.link')::uuid)->>'revoked'='true','owner revoke');
+reset role;
+update {PRIVATE}.links set created_at=now()-interval '2 days',expires_at=now()-interval '1 day' where not editable;
+select set_config('request.jwt.claim.sub','',true);
+set local role anon;
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_open(repeat('a',64))$q$,'revoked rejected');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_open(repeat('b',64))$q$,'expired rejected');
+reset role;
+rollback;
+select 'PASS synthetic rollback-only SQL authorization cases (not live Data API or browser tests)' as result;
+'''
+    return setup+draft+tests
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--standalone',action='store_true');args=parser.parse_args()
+    sys.stdout.write(build(args.standalone))

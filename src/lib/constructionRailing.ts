@@ -28,10 +28,12 @@ export function resolveConstructionRailStyle(values:Record<string,string|number|
 export function constructionLevelRailBays(runs:readonly LevelRailRun[],postWidthFt:number){
   return runs.flatMap(run=>run.posts.slice(1).map((to,index)=>{
     const from=run.posts[index],lengthFt=Math.hypot(to[0]-from[0],to[2]-from[2]);
-    const trim=Math.min(lengthFt/3,postWidthFt/2),t=trim/Math.max(lengthFt,1e-9);
+    const squareScale=Math.max(Math.abs(to[0]-from[0]),Math.abs(to[2]-from[2]))/Math.max(lengthFt,1e-9);
+    const supports=[run.supports?.[index]??null,run.supports?.[index+1]??null];
+    const trimFrom=Math.min(lengthFt/3,supports[0]?supports[0].widthFt/2/Math.max(squareScale,1e-9):postWidthFt/2),trimTo=Math.min(lengthFt/3,supports[1]?supports[1].widthFt/2/Math.max(squareScale,1e-9):postWidthFt/2);
     const at=(f:number):[number,number,number]=>[from[0]+(to[0]-from[0])*f,from[1]+(to[1]-from[1])*f,from[2]+(to[2]-from[2])*f];
-    return {...run,id:`${run.id}-B${index+1}`,parentRunId:run.id,bayIndex:index,from,to,posts:[from,to],lengthFt,
-      clearFrom:at(t),clearTo:at(1-t),clearLengthFt:Math.max(0,lengthFt-2*trim)};
+    return {...run,id:`${run.id}-B${index+1}`,parentRunId:run.id,bayIndex:index,from,to,posts:[from,to],supports,lengthFt,
+      clearFrom:at(trimFrom/Math.max(lengthFt,1e-9)),clearTo:at(1-trimTo/Math.max(lengthFt,1e-9)),clearLengthFt:Math.max(0,lengthFt-trimFrom-trimTo)};
   }));
 }
 export function constructionStairRailBay(run:StairRailVisualRun,panel:StairRailVisualPanel,postWidthFt:number){
@@ -75,7 +77,7 @@ export function planConstructionRailing(model:DeckModel,values:Record<string,str
 }
 /** Shared-post intersections count once, exactly as the installed assembly. */
 export function constructionRailPostCount(plan:ReturnType<typeof planConstructionRailing>):number{
-  return new Set([...plan.levelBays.flatMap(bay=>bay.posts),...plan.stairs.flatMap(run=>run.posts)].map(railPointKey)).size;
+  return new Set([...plan.levelBays.flatMap(bay=>bay.posts.filter((_,i)=>!bay.supports[i])),...plan.stairs.flatMap(run=>run.posts)].map(railPointKey)).size;
 }
 /** Two-screw purchasing allowance for selected wood/composite post
  * mounts; approved mounting detail determines actual fasteners and drilling. */

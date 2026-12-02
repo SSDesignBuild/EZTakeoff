@@ -171,3 +171,13 @@ export async function downloadEstimatorHousePhoto(designId:string):Promise<Blob|
  if(!allowedImages.has(photo.type)||photo.size>10*1024*1024)throw new Error('Invalid cloud photograph.');
  return photo;
 }
+
+// Owner-only review RPCs use the same authenticated Estimator session. Guest
+// access uses a random capability in POST bodies, not an Estimator session.
+export async function ownerReviewRpc<T>(name:'sns_review_create'|'sns_review_list'|'sns_review_revoke',body:Record<string,unknown>):Promise<T>{return await rest('rpc/'+name,'POST',body) as T;}
+export async function guestReviewRpc<T>(name:'sns_review_open'|'sns_review_check'|'sns_review_view'|'sns_review_submit',body:Record<string,unknown>):Promise<T>{
+ if(!cloudConfigured())throw new Error('Client review is not configured.');
+ const response=await fetch(URL_ROOT+'/rest/v1/rpc/'+name,{method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{apikey:PUBLISHABLE,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body)});
+ if(!response.ok)throw new Error('This review link is invalid, expired, revoked or unavailable.');
+ return await response.json() as T;
+}

@@ -14,7 +14,7 @@ export function buildStairProposalSheets(values:ConstructionValues,project?:Cons
  const assembly=buildConstructionAssembly(values,{project}),sheets:ConstructionSheet[]=[],issues:string[]=[],warnings:string[]=[],partIds:string[]=[];
  for(const tier of assembly.tiers)for(const [i,placement] of tier.deck.stairPlacements.entries()){
   const stair=planConstructionStair(tier.deck,placement,tier.heightFt,tier.values);if(!stair)continue;
-  const p=planIntermediateStairProposal(tier.deck,placement,stair,tier.heightFt,tier.values);if(!p.stations.length)continue;
+  const p=planIntermediateStairProposal(tier.deck,placement,stair,tier.heightFt,tier.values,tier.id==='L');if(!p.stations.length)continue;
   const prefix=`${tier.id}-ST${(placement.sourceIndex??i)+1}`,id=(x:StairProposalPart)=>`${prefix}-${x.id}`;partIds.push(...p.parts.map(id));issues.push(...p.issues.map(x=>`${prefix}: ${x}`));warnings.push(...p.notes.map(x=>`${prefix}: ${x}`));
   const newSheet=(suffix:string,title:string,scale:number):ConstructionSheet=>{const s:ConstructionSheet={id:`EP-${prefix}-${suffix}`,title,scale,width:CAD_SHEET_WIDTH,height:CAD_SHEET_HEIGHT,entities:[]};sheets.push(s);return s;};
   const half=stair.widthFt/2,r=Number.isFinite(p.footingDiaIn)?p.footingDiaIn/24:0;

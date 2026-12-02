@@ -88,8 +88,8 @@ assert.ok(elite.eliteWallDimensionWarnings(run,[one,
  {...one,id:'legacy-window-2',width:2}]).some(x=>
  x.includes('saved window-sized sections')));
 const sun3d=read('src/components/visual3d/EliteAddARoomWall3D.tsx');
-assert.ok(sun3d.includes('sunroomUprightVerticalExtent'));
-assert.ok(sun3d.includes('sunroomTransomBays'));
+assert.ok(sun3d.includes('sunroomUprightMembers'));
+assert.ok(sun3d.includes('sunroomZoneBays'));
 assert.ok(sun3d.includes('elite-H-beam-and-DRC-transom-break-continuous'));
 assert.ok(!sun3d.includes('mainTop:Math.min(topLeft,topRight)'));
 const sales=read('src/components/EliteSunroomStudioOptions.tsx');

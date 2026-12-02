@@ -232,7 +232,7 @@ export function lightingRailStations(model:DeckModel,values:Values,center:V2,dec
   };
   levels.forEach(run=>{
     const dx=run.to[0]-run.from[0],dz=run.to[2]-run.from[2],len=Math.hypot(dx,dz);
-    run.posts.forEach(p=>add(p,[-dz/len*winding,dx/len*winding],deckHeight));
+    run.posts.forEach((p,i)=>{if(!run.supports?.[i])add(p,[-dz/len*winding,dx/len*winding],deckHeight);});
   });
   stairs.forEach(run=>{
     const frame=stairFlightFrame(model,model.stairPlacements[run.placementIndex],center);if(!frame)return;
@@ -501,7 +501,8 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
        soffit(x,z)-(trussFan?RENAISSANCE_TRUSS.outsideHeightIn/12:0);
       const rotationAt=(x:number):LightingPoint=>plan.gable?[0,0,-Math.sign(x-xMid)*gableSlope]:[studioSlope,0,0];
       const footprint=main.points.map(p=>[p.x-center[0],p.y-center[1]] as V2);
-      const trusses=plan.projectionTrussStationsFt.map(x=>x+xMid);
+      const trusses=plan.gable?plan.gableTrussStationsFt.map(z=>z+roofBack):plan.projectionTrussStationsFt.map(x=>x+xMid);
+      const clearTrusses=(x:number,z:number,clearFt:number)=>trusses.every(t=>Math.abs(t-(plan.gable?z:x))>clearFt);
       const fanDiameter=52/12,fanRadius=fanDiameter/2,fanSites:V2[]=[];
       const fanPanelPlan=!trussFan?studioFanBeamLayout(plan.gable?plan.roofProjectionFt:plan.roofWidthFt,settings.patioFanCount):null;
       const roofLeft=xMid-plan.roofWidthFt/2,usedPanels=new Set<string>();
@@ -513,6 +514,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       const fanMargin=fanRadius+1;
       const maxCols=Math.floor((usableW-2+.25)/(fanDiameter+.25));
       const maxRows=Math.floor((usableD-2+.25)/(fanDiameter+.25));
+      const placeFans=(alternate:boolean)=>{
       if(settings.patioFanCount&&maxCols>0&&maxRows>0){
         let cols=Math.min(maxCols,Math.max(1,Math.ceil(Math.sqrt(settings.patioFanCount*usableW/Math.max(1,usableD)))));
         if(Math.ceil(settings.patioFanCount/cols)>maxRows)cols=Math.min(maxCols,Math.ceil(settings.patioFanCount/maxRows));
@@ -529,13 +531,21 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
             // Gable panels run from ridge to eave; their 2/4-ft modules
             // are indexed along projection, separately on the two roof halves.
             const desiredX=plan.gable&&Math.abs(desired-xMid)<.1?xMid+plan.roofWidthFt/4:desired;
-            const slots=trussFan?trusses.map(x=>({x,z,pieceIndex:-1,key:'',stationIn:0})):plan.gable?(fanPanelPlan?.slots??[]).flatMap(slot=>[-1,1].map(sign=>{
+            const slots=trussFan?trusses.map(t=>({x:plan.gable?desiredX:t,z:plan.gable?t:z,pieceIndex:-1,key:'',stationIn:0})):plan.gable?(fanPanelPlan?.slots??[]).flatMap(slot=>[-1,1].map(sign=>{
               const x=sign<0?Math.min(desiredX,xMid-.3):Math.max(desiredX,xMid+.3);
               return {x,z:roofBack+slot.centerIn/12,pieceIndex:slot.pieceIndex,key:sign+':'+slot.pieceIndex,stationIn:slot.centerIn};
             })):(fanPanelPlan?.slots??[]).map(slot=>({x:roofLeft+slot.centerIn/12,z,pieceIndex:slot.pieceIndex,key:String(slot.pieceIndex),stationIn:slot.centerIn}));
-            const choices=[...slots].sort((a,b)=>Math.hypot(a.x-desiredX,a.z-z)-Math.hypot(b.x-desiredX,b.z-z));
+            // A panel slot fixes its transverse station, not its longitudinal
+            // mounting position. When the symmetric first pass cannot fit all
+            // fans, try legitimate stations along each independent fan beam.
+            const spread=(lo:number,hi:number,wanted:number)=>[wanted,lo,hi,...Array.from({length:Math.max(0,Math.floor((hi-lo)*2))},(_,i)=>lo+(i+1)*.5)].filter(v=>v>=lo-1e-8&&v<=hi+1e-8);
+            const available=alternate&&!custom&&!trussFan?slots.flatMap(slot=>plan.gable?
+              spread(slot.x<xMid?left+fanMargin:Math.max(xMid+.3,left+fanMargin),slot.x<xMid?Math.min(xMid-.3,right-fanMargin):right-fanMargin,slot.x).map(x=>({...slot,x})):
+              spread(rear+fanMargin,front-fanMargin,slot.z).map(zz=>({...slot,z:zz}))):slots;
+            const targetZ=alternate&&!custom&&!trussFan&&!plan.gable?(row*cols+col)%2===0?rear+fanMargin:front-fanMargin:z;
+            const choices=[...available].sort((a,b)=>Math.hypot(a.x-desiredX,a.z-targetZ)-Math.hypot(b.x-desiredX,b.z-targetZ));
             const chosen=choices.find(({x,z:zz,key})=>!usedPanels.has(key)&&x-fanRadius>=left+1-1e-8&&x+fanRadius<=right-1+1e-8&&zz-fanRadius>=rear+1-1e-8&&zz+fanRadius<=front-1+1e-8&&containsDisc([x,zz],fanRadius,footprint)&&
-              (!isClassico||trussFan||trusses.every(t=>Math.abs(t-x)>RENAISSANCE_TRUSS.outsideWidthIn/24+.15))&&
+              (!isClassico||trussFan||clearTrusses(x,zz,RENAISSANCE_TRUSS.outsideWidthIn/24+.15))&&
               fanBase(x,zz)-fanDrop-.04>=height(values)+.0625+7&&fanSites.every(p=>Math.hypot(p[0]-x,p[1]-zz)>fanDiameter+.1));
             if(chosen){fanSites.push([chosen.x,chosen.z]);if(chosen.pieceIndex>=0){usedPanels.add(chosen.key);const piece=fanPanelPlan!.pieces[chosen.pieceIndex],length=plan.gable?Math.hypot(plan.roofWidthFt/2,plan.ridgeTopFt-plan.backTopFt):Math.hypot(plan.roofProjectionFt,rearY-frontY);
               fanBeamMaterials.push({name:piece.panelWidth+' ft fan-beam insulated roof panel',category:'Roof system - fan-beam allowance',quantity:1,unit:'ea',stockRecommendation:length.toFixed(3)+' ft sloped factory length; confirm actual end cuts',notes:(plan.gable?(chosen.x<xMid?'Left':'Right')+' roof half, ':'')+'roof module '+(chosen.pieceIndex+1)+'; beam station '+chosen.stationIn.toFixed(2)+' in from '+(plan.gable?'rear':'left')+' roof edge. Replace corresponding regular panel; not an additional full roof panel. Verify panel specification and fan-rated mounting.'});}}
@@ -543,6 +553,13 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
 
           }
         }
+      }
+      };
+      placeFans(false);
+      if(!trussFan&&fanSites.length<settings.patioFanCount&&!Array.from({length:settings.patioFanCount},(_,i)=>fixtureCustomPosition(values,'patioFan',i)).some(Boolean)){
+        const initialSites=[...fanSites],initialMaterials=[...fanBeamMaterials];
+        fanSites.length=0;fanBeamMaterials.length=0;usedPanels.clear();placeFans(true);
+        if(fanSites.length<=initialSites.length){fanSites.splice(0,fanSites.length,...initialSites);fanBeamMaterials.splice(0,fanBeamMaterials.length,...initialMaterials);}
       }
       fanSites.forEach(([x,z],i)=>{
         const y=fanBase(x,z);
@@ -554,7 +571,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       const count=availability.canLights?settings.patioCanLightCount:0,canRadius=4/24;
       if(!availability.canLights&&settings.patioCanLightCount)issues.push(availability.reason??'Recessed cans unavailable on this roof.');
       const canPlace=(p:V2)=>containsDisc(p,canRadius,footprint)&&fanSites.every(f=>Math.hypot(f[0]-p[0],f[1]-p[1])>=fanRadius+.3)&&
-        (!isClassico||trusses.every(x=>Math.abs(x-p[0])>=canRadius+RENAISSANCE_TRUSS.outsideWidthIn/24+.04))&&
+        (!isClassico||clearTrusses(p[0],p[1],canRadius+RENAISSANCE_TRUSS.outsideWidthIn/24+.04))&&
         (!fanPanelPlan||fanSites.every(f=>plan.gable?(Math.sign(f[0]-xMid)!==Math.sign(p[0]-xMid)||Math.abs(f[1]-p[1])>=canRadius+.15):Math.abs(f[0]-p[0])>=canRadius+.15));
       const automatic=planCanLightStations(count,settings.patioCanLightLayout,{left,right,rear,front},canPlace);
       const lightSites:V2[]=[];

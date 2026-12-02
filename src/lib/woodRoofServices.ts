@@ -1,3 +1,4 @@
+import {woodKStyleProfile} from './woodKStyleProfile';
 import type {MaterialItem} from './types';
 import type {WoodContact,WoodPoint,WoodRoofPlan,WoodSolid,WoodValues} from './woodRoofModel';
 const EPS=1e-7,ft=(n:number)=>n/12;
@@ -19,7 +20,7 @@ export function planWoodBraces(v:WoodValues,c:WoodRoofPlan['config'],frame:WoodS
  if(c.enclosure!=='none'){issues.push('Knee-brace proposal intersects enclosure head clearance; choose an integrated backing/brace detail. Braces not inserted into window or door openings.');return {parts,materials,issues,notes};}
  const along=c.shape==='gable'?2:0,trans=along===0?2:0,point=(a:number,y:number,b:number):WoodPoint=>along===0?[a,y,b]:[b,y,a],byId=new Map(frame.map(p=>[p.id,p]));
  for(const contact of contacts.filter(p=>p.kind==='beam-post')){const post=byId.get(contact.partIds[0]),beams=contact.partIds.slice(1).map(id=>byId.get(id)).filter((p):p is WoodSolid=>!!p);if(!post||!beams.length)continue;
-  const pb=boxBounds(post),bs=beams.map(boxBounds),y=pb.hi[1],t=contact.at[trans],width=ft(q.depthIn),face=ft(q.faceIn),rise=ft(q.riseIn),run=ft(q.runIn),lo=Math.min(...bs.map(b=>b.lo[trans])),hi=Math.max(...bs.map(b=>b.hi[trans]));
+  const pb=boxBounds(post),bs=beams.map(boxBounds),y=contact.at[1],t=contact.at[trans],width=ft(q.depthIn),face=ft(q.faceIn),rise=ft(q.riseIn),run=ft(q.runIn),lo=Math.min(...bs.map(b=>b.lo[trans])),hi=Math.max(...bs.map(b=>b.hi[trans]));
   if(t-width/2<lo-EPS||t+width/2>hi+EPS||rise+face>y-pb.lo[1]-EPS){issues.push(`${contact.id}: proposed brace section does not fit the actual post/beam bearing width or height.`);continue;}
   for(const sign of [-1,1]){const origin=sign<0?pb.lo[along]:pb.hi[along],end=origin+sign*run;const beamLo=Math.min(...bs.map(b=>b.lo[along])),beamHi=Math.max(...bs.map(b=>b.hi[along]));if(end<beamLo-EPS||end>beamHi+EPS)continue;
    const conflicts=frame.filter(p=>p.kind==='post'&&p.id!==post.id).map(boxBounds).some(b=>b.lo[trans]<t+width/2-EPS&&b.hi[trans]>t-width/2+EPS&&Math.min(end,origin)<b.hi[along]-EPS&&Math.max(end,origin)>b.lo[along]+EPS);if(conflicts){issues.push(`${contact.id}: proposed brace collides with another post.`);continue;}
@@ -61,8 +62,9 @@ export function planWoodDrainage(v:WoodValues,c:WoodRoofPlan['config'],gutters:W
   const rings=g.vertices.length/2;const first=g.vertices.slice(0,rings),last=g.vertices.slice(rings);const lowRing=(pts:WoodPoint[])=>Math.min(...pts.map(p=>p[1]));
   const left=first[0][along]<=last[0][along]?first:last,right=left===first?last:first;
   const outlets=q.outlets==='both'?(g.description.includes('left run')?['left']:g.description.includes('right run')?['right']:['left','right']):[q.outlets];
-  for(const side of outlets){if(2*r>b.hi[across]-b.lo[across]+EPS){issues.push(`${g.id}: selected pipe diameter exceeds gutter width.`);continue;}const inset=ft(q.insetIn);if(inset<r||L<2*inset+2*r){issues.push(`${g.id}: outlet clearance does not fit gutter length and diameter.`);continue;}
-   const f=side==='left'?inset/L:1-inset/L,outlet:[number,number,number]=[0,0,0];outlet[along]=b.lo[along]+L*f;outlet[across]=(b.lo[across]+b.hi[across])/2;outlet[1]=lowRing(left)+(lowRing(right)-lowRing(left))*f;
+  const kStyle=g.description.startsWith('K-style'),flatBottom=kStyle?woodKStyleProfile(n(v.woodGutterDiaIn,6,4,8),n(v.woodGutterThicknessIn,.032,.02,.05)).bottomWidthFt:b.hi[across]-b.lo[across];
+  for(const side of outlets){if(2*r>flatBottom+EPS){issues.push(`${g.id}: selected pipe diameter exceeds gutter width at the outlet seat.`);continue;}const inset=ft(q.insetIn);if(inset<r||L<2*inset+2*r){issues.push(`${g.id}: outlet clearance does not fit gutter length and diameter.`);continue;}
+   const f=side==='left'?inset/L:1-inset/L,outlet:[number,number,number]=[0,0,0];outlet[along]=b.lo[along]+L*f;outlet[across]=kStyle?((b.lo[across]+b.hi[across])/2<center?b.hi[across]-flatBottom/2:b.lo[across]+flatBottom/2):(b.lo[across]+b.hi[across])/2;outlet[1]=lowRing(left)+(lowRing(right)-lowRing(left))*f;
    const outward:WoodPoint=across===0?[outlet[0]<center?-1:1,0,0]:[0,0,outlet[2]<center?-1:1],down:WoodPoint=[0,-1,0],bend=q.extensionFt>EPS;
    if(bend&&br<=r+EPS){issues.push(`${g.id}: selected elbow radius must exceed pipe radius.`);continue;}
    // Route to an actual eave post, not an unsupported vertical leader at

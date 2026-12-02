@@ -1,3 +1,4 @@
+import {PropertySitePlan} from './PropertySitePlan';
 import {HouseContextControls} from './HouseContextControls';
 import { hasScreenWalls,hasSunroomWalls } from '../lib/enclosurePerimeter';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
@@ -128,7 +129,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     setPhotoError('');setNotice('');
     try{
       const saved=await saveHousePhoto(project.id,file);
-      onChange({photoPresent:true});setPhotoVersion((n)=>n+1);
+      onChange({photoPresent:true,values:{...project.values,housePhotoFacade:''}});setPhotoVersion((n)=>n+1);
       setNotice('Photo saved privately on this browser ('+(saved.bytes/1024/1024).toFixed(1)+' MB).');
     }catch(error){setPhotoError(error instanceof Error?error.message:String(error));}
     event.target.value='';
@@ -204,7 +205,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <input type="file" accept="image/png,image/jpeg,image/webp" onChange={onPhoto}/>
           </label>
           {!!photoUrl&&<button type="button" className="ghost-btn small-btn" onClick={async()=>{
-            await deleteHousePhoto(project.id);onChange({photoPresent:false});setPhotoVersion((n)=>n+1);setNotice('Local property photo cleared.');
+            await deleteHousePhoto(project.id);onChange({photoPresent:false,values:{...project.values,housePhotoFacade:''}});setPhotoVersion((n)=>n+1);setNotice('Local property photo cleared.');
           }}>Remove saved photo</button>}
           {photoError&&<p role="alert">{photoError}</p>}
         </div>
@@ -241,7 +242,8 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           onChange={(e)=>setValue('multiTierEnabled',e.target.checked)}/>Add lower deck tier</label>
       </div>
       <DeckDesigner values={project.values} onValuesChange={updateValues} allowSiteConcrete requestedMode={layoutMode}/>
-      <HouseContextControls model={model} values={project.values} onChange={values=>onChange({values})}/>
+      <PropertySitePlan project={project} onChange={onChange}/>
+      <HouseContextControls photoUrl={photoUrl} model={model} values={project.values} onChange={values=>onChange({values})}/>
       <ConsultationTechnicalSettings values={project.values} onValuesChange={updateValues}/>
       <p className="consultation-engineering-note">Dimensioned geometry is reused in the 3D scene and material estimator. Structural sizes and foundations require field verification before ordering.</p>
     </section>}
@@ -253,7 +255,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
         </div>
         <button type="button" className="ghost-btn small-btn" onClick={()=>editLayout('points')}>Edit layout</button>
       </div>
-      <div className={'studio-workbench'+(inspectorSection?' studio-workbench--with-inspector':'')}>
+      <div className="studio-workbench">
         <div className="studio-scene-column">
           <div className="studio-view-toolbar">
             <div className="studio-segmented" role="group" aria-label="Design view">
@@ -283,11 +285,11 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <Live3D project={project} photoUrl={photoUrl} photoMode={overlay}
               viewportHeight={viewportHeight} lightingPreview={lightingPreview} fitRequest={fitRequest}/>
           </Suspense>
-          <ConsultationFinishDock project={project} onChange={onChange} onRequestDetails={requestDetails}/>
+          <ConsultationFinishDock project={project} onChange={onChange} onRequestDetails={requestDetails}
+            details={inspectorSection&&<ConsultationDetailsPanel photoUrl={photoUrl} project={project} onChange={onChange}
+              section={inspectorSection} onSectionChange={setInspectorSection}
+              onClose={()=>setInspectorSection(null)} onEditLayout={editLayout}/>}/>
         </div>
-        {inspectorSection&&<ConsultationDetailsPanel project={project} onChange={onChange}
-          section={inspectorSection} onSectionChange={setInspectorSection}
-          onClose={()=>setInspectorSection(null)} onEditLayout={editLayout}/>}
       </div>
       {overlay&&<div className="consultation-calibration">
         <p className="muted">Align the preliminary 3D perspective by hand. Use the 3D viewport to orbit the design, then move and scale it on the home photograph.</p>
@@ -413,7 +415,7 @@ export function ConsultationStudio(){
       navigate('/consultation/'+remote.id);
     }} onPhotoRestored={(id)=>{
       setProjects(current=>current.map(p=>p.id===id?
-        updateConsultation(p,{photoPresent:true}):p));
+        updateConsultation(p,{photoPresent:true,values:{...p.values,housePhotoFacade:''}}):p));
     }}/>
     </details>
     {project?<ConsultationEditor key={project.id} project={project} onChange={update} saveError={saveError}/>:

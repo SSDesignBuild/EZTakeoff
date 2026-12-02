@@ -1,3 +1,4 @@
+import {planRenaissanceGableTrusses} from './renaissanceGableGeometry';
 import {PCA_3068} from './pcaScreenDoorGeometry';
 import {planDolceScreenProfile} from './renaissanceDetailGeometry';
 import {studioRoofModules} from './studioOverheadLayout';
@@ -7,7 +8,7 @@ import type { ConsultationProject } from './consultationProject';
 import { buildDeckModel } from './deckModel';
 import { planRenaissanceCoverWalls } from './renaissanceCoverWallLayout';
 import { currentEliteSunroomSettings, eliteWallSections, eliteWallDimensionWarnings, eliteWallBlockingIssues } from './eliteSunroomStudio';
-import { sunroomRoofTopFtAt, sunroomUprightOffsetsExcludingDoor, sunroomUprightVerticalExtent,
+import { sunroomRoofTopFtAt, sunroomUprightMembers,
   sunroomKickHeightFt, sunroomMainTopFt, sunroomHasTransom, sunroomDoorRect,
   sunroomWindowOpenings, sunroomSpansExcludingDoor } from './sunroomSectionGeometry';
 import { ELITE_CATALOG_PROFILES, ELITE_ILLUSTRATIVE_SHEET_IN } from './eliteAddARoomExtrusions';
@@ -73,6 +74,8 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     line(overview, { x: p.x - 5, y: p.y }, { x: p.x + 5, y: p.y }, 'CENTER');
     line(overview, { x: p.x, y: p.y - 5 }, { x: p.x, y: p.y + 5 }, 'CENTER');
   });
+  const gableTrusses=planRenaissanceGableTrusses(plan,cover.profile,cover.xMid,roof.rear,cover.frameLeft,cover.frameRight);
+  for(const truss of gableTrusses){partIds.push(truss.id);line(overview,at(truss.rear[0],truss.rear[2]),at(truss.nose[0],truss.nose[2]),'BEAMS',1);}
   for (const [row, name] of [[cover.frontPosts, 'FRONT'], [cover.rearPosts, 'REAR']] as const) {
     const sorted = [...row].sort((a, b) => a[0] - b[0]);
     for (let i = 1; i < sorted.length; i++) dimension(overview, at(...sorted[i - 1]), at(...sorted[i]), name === 'FRONT' ? 38 : -56);
@@ -128,11 +131,11 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   const roofZ=(x:number)=>plan.gable?plan.frontTopFt+(plan.ridgeTopFt-plan.backTopFt)*(1-Math.abs(x-cover.xMid)/(plan.roofWidthFt/2)):plan.frontTopFt-plan.frontOverhangFt*plan.pitchInPerFt/12;
   line(frontElevation,fpt(roof.left,height),fpt(roof.right,height),'CENTER');
   poly(frontElevation,[fpt(roof.left,roofZ(roof.left)),fpt(cover.xMid,roofZ(cover.xMid)),fpt(roof.right,roofZ(roof.right))],'OUTLINE');
-  outline(frontElevation,[fpt(roof.left,plan.frontTopFt-ht),fpt(roof.right,plan.frontTopFt-ht),fpt(roof.right,plan.frontTopFt),fpt(roof.left,plan.frontTopFt)],'E-FRONT-HEADER','BEAMS');
-  cover.frontPosts.forEach(([x],i)=>{const id='E-CP'+String(i+1).padStart(2,'0');outline(frontElevation,[fpt(x-half,height),fpt(x+half,height),fpt(x+half,plan.frontTopFt),fpt(x-half,plan.frontTopFt)],id,'POSTS');tag(frontElevation,fpt(x,height+.4),id,id.slice(2));});
+  outline(frontElevation,[fpt(roof.left,cover.frontHeaderCrownFt-ht),fpt(roof.right,cover.frontHeaderCrownFt-ht),fpt(roof.right,cover.frontHeaderCrownFt),fpt(roof.left,cover.frontHeaderCrownFt)],'E-FRONT-HEADER','BEAMS');
+  cover.frontPosts.forEach(([x],i)=>{const id='E-CP'+String(i+1).padStart(2,'0');outline(frontElevation,[fpt(x-half,height),fpt(x+half,height),fpt(x+half,cover.frontHeaderCrownFt),fpt(x-half,cover.frontHeaderCrownFt)],id,'POSTS');tag(frontElevation,fpt(x,height+.4),id,id.slice(2));});
   const fposts=[...cover.frontPosts].sort((a,b)=>a[0]-b[0]);for(let i=1;i<fposts.length;i++)dimension(frontElevation,fpt(fposts[i-1][0],height),fpt(fposts[i][0],height),23);
   dimension(frontElevation,fpt(roof.left,height),fpt(roof.right,height),52,ft(plan.roofWidthFt)+' ROOF WIDTH');
-  dimension(frontElevation,fpt(roof.left,height),fpt(roof.left,plan.frontTopFt),-35,ft(plan.frontTopFt-height)+' HEADER CROWN');
+  dimension(frontElevation,fpt(roof.left,height),fpt(roof.left,cover.frontHeaderCrownFt),-35,ft(cover.frontHeaderCrownFt-height)+' HEADER CROWN');
   notes(frontElevation,'COVER ELEVATION BASIS',[product.name+' / '+(plan.gable?'gable':'lean-to')+' / '+String(project.coverFraming??'standard'),'Post centers match E101. Header envelope '+cover.profile.headerHeightIn+' x '+cover.profile.headerDepthIn+' in; column envelope '+cover.profile.postOutsideIn+' in.','Post cuts and roof connections follow Renaissance details. Intermediate support geometry is included only when specified.']);
   const sideScale=scaleFor(Math.max(plan.roofProjectionFt*864/690,(Math.max(plan.backTopFt,plan.ridgeTopFt)-height+2)*864/400));
   const side=newSheet('E103','PATIO COVER / SIDE ELEVATION + ROOF PITCH',sideScale),sf=864/sideScale,sx=108+(690-plan.roofProjectionFt*sf)/2;
@@ -140,7 +143,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   const rz=plan.gable?plan.frontTopFt:plan.backTopFt+plan.rearOverhangFt*plan.pitchInPerFt/12,fz=plan.gable?plan.frontTopFt:plan.frontTopFt-plan.frontOverhangFt*plan.pitchInPerFt/12;
   line(side,sp(roof.rear,rz),sp(roof.front,fz),'OUTLINE',2);
   line(side,sp(roof.rear,height),sp(roof.front,height),'CENTER');
-  for(const [posts,top] of [[cover.frontPosts,plan.frontTopFt],[cover.rearPosts,plan.backTopFt]] as const){const stations=[...new Set(posts.map(p=>p[1]))];for(const z of stations)outline(side,[sp(z-half,height),sp(z+half,height),sp(z+half,top),sp(z-half,top)],'E-POST-ENVELOPE','POSTS');}
+  for(const [posts,top] of [[cover.frontPosts,cover.frontHeaderCrownFt],[cover.rearPosts,cover.rearHeaderCrownFt]] as const){const stations=[...new Set(posts.map(p=>p[1]))];for(const z of stations)outline(side,[sp(z-half,height),sp(z+half,height),sp(z+half,top),sp(z-half,top)],'E-POST-ENVELOPE','POSTS');}
   dimension(side,sp(roof.rear,height),sp(roof.front,height),42,ft(plan.roofProjectionFt)+' ROOF PROJECTION');
   dimension(side,sp(roof.rear,height),sp(roof.rear,rz),-38,ft(rz-height)+' REAR ENVELOPE');
   dimension(side,sp(roof.front,height),sp(roof.front,fz),38,ft(fz-height)+' FRONT ENVELOPE');
@@ -166,6 +169,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   });
   const register: string[][] = columns.map(([x, y], i) => ['E-CP' + String(i + 1).padStart(2, '0'),
     'Cover post / base center', 'X ' + ft(x) + ' / Y ' + ft(y), cover.profile.postOutsideIn + ' in outside', 'Base at finished deck; refer to base/anchor detail.']);
+  for(const truss of gableTrusses)register.push([truss.id,'Proposed ridge-to-eave 2 x 6 truss',ft(truss.lengthFt)+' slope length','Y '+ft(truss.rear[2]),'Manufacturer connection and cut schedule required.']);
   for(const c of cover.corners)register.push([c.id,c.kind==='screen'?'2 x 2-7/8 corner frame':'Elite corner framing envelope','X '+ft(c.center[0])+' / Y '+ft(c.center[1]),ft(c.topY-c.bottomY),'One of two corner members; verify receiver details.']);
   for(const r of cover.screenRuns)register.push(['E-SCREEN-'+r.id.toUpperCase(),'Screen wall / '+wallTreatment(project,r.id),ft(Math.hypot(r.to[0]-r.from[0],r.to[1]-r.from[1]))+' clear run',ft(r.topFrom-height)+' / '+ft(r.topTo-height),'Modeled setout; confirm manufacturer deductions.']);
   ceiling.forEach((f, i) => register.push(['E-L' + String(i + 1).padStart(2, '0'), f.category + (f.hasLight ? ' + light' : ''),
@@ -235,9 +239,8 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
         const id = addUpright(0, 0, topL, 'shared section H');
         addDrcPair(id, 0, 0, topL, profile.hFaceIn / 24, true);
       }
-      const reachesRoof = section.uprightMode !== 'main-only' && section.uprightMode !== 'main-kick';
-      sunroomUprightOffsetsExcludingDoor(section).forEach(x => {
-        const extent = sunroomUprightVerticalExtent(section, x);
+      sunroomUprightMembers(section).forEach(extent => {
+        const x=extent.stationFt,reachesRoof=extent.reachesRoof;
         if (extent.lengthFt < .06) return;
         const id = addUpright(x, extent.bottomFt, extent.topFt, 'H upright', reachesRoof);
         addDrcPair(id, x, extent.bottomFt, extent.topFt,
@@ -288,7 +291,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
         register.push([id, section.doorType + ' entry', 'Station ' + ft(cursor + door.start),
           ft(door.end - door.start) + ' W x ' + ft(ELITE_PRIME_DOOR_HEIGHT_FT) + ' H', (section.doorHinge ?? 'left') + ' hinge (outside); selected frame details govern.']);
       }
-      const stations = [...new Set([0, section.width, ...sunroomUprightOffsetsExcludingDoor(section), ...(door ? [door.start, door.end] : [])])].sort((a, b) => a - b);
+      const stations = [...new Set([0, section.width, ...sunroomUprightMembers(section).map(u=>u.stationFt), ...(door ? [door.start, door.end] : [])])].sort((a, b) => a - b);
       for (let i = 1; i < stations.length; i++) dimension(s, local(stations[i - 1], 0), local(stations[i], 0), 61);
       cursor += section.width;
     }

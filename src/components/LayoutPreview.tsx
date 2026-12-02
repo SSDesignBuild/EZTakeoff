@@ -9,7 +9,7 @@ import type { ConsultationProject } from '../lib/consultationProject';
 import { buildPatioPanelLayout, serializeFanSelections, shiftFanSelection } from '../lib/patioLayout';
 import { parseGableSections, parseSections, parseSunroomSections } from '../lib/sectioning';
 import { isSunroomWindowKind,sunroomDoorWidthFeet,sunroomDoorLeftFeet,
-  sunroomSpansExcludingDoor,sunroomUprightOffsetsExcludingDoor,
+  sunroomSpansExcludingDoor,sunroomUprightMembers,sunroomZoneBays,sunroomRoofTopFtAt,
   sunroomHasTransom,sunroomKickHeightFt } from '../lib/sunroomSectionGeometry';
 import { deckingLabelForLength, deriveDeckingLabelPlan } from '../lib/deckingLabels';
 import { planPhysicalDeckBoards, type PhysicalDeckBoard } from '../lib/deckPhysicalFinish';
@@ -2020,11 +2020,11 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
           const mainBottom = section.kickSection === 'none' ? bottom : kickTop;
           const receiverInset = 4;
           const frameInset = 12;
-          const bayCount = Math.max(1, section.uprights + 1);
+          const bayCount = sunroomZoneBays(section,'main').length;
           const spans = sunroomSpansExcludingDoor(section);
           const showKickUprights = section.uprightMode === 'main-kick' || section.uprightMode === 'all';
+          const uprightMembers = sunroomUprightMembers(section);
           const showTransomUprights = section.uprightMode === 'main-transom' || section.uprightMode === 'all';
-          const uprightXs = sunroomUprightOffsetsExcludingDoor(section).map((x) => left + x * scale);
           const doorWidth = Math.min(sunroomDoorWidthFeet(section), section.width) * scale;
           const doorOffset = sunroomDoorLeftFeet(section) * scale;
           const doorLeft = left + doorOffset;
@@ -2035,8 +2035,8 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
           const mainFillColor = section.mainSection === 'panel' ? panelFill : windowFill;
           const kickFillColor = section.kickSection === 'panel' || section.kickSection === 'insulated' ? panelFill : section.kickSection === 'window' ? windowFill : 'transparent';
           const transomFillColor = !transomNeeded ? 'transparent' : isWindowZone(section.transomType) ? windowFill : panelFill;
-          const transomSlopeLeft = top + section.leftTransomHeight * scale;
-          const transomSlopeRight = top + section.rightTransomHeight * scale;
+          const transomSlopeLeft = bottom - sunroomRoofTopFtAt(section,0)*scale;
+          const transomSlopeRight = bottom - sunroomRoofTopFtAt(section,section.width)*scale;
           const transomPoly = transomNeeded ? `${left + frameInset},${transomSlopeLeft} ${left + w - frameInset},${transomSlopeRight} ${left + w - frameInset},${mainTop} ${left + frameInset},${mainTop}` : '';
           const mainHeight = Math.max(0, section.height - kickHeight - transomMaxHeight);
           const dimensionX = left + w + 12;
@@ -2051,13 +2051,14 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
               <line x1={left + receiverInset} y1={bottom - receiverInset} x2={left + w - receiverInset} y2={bottom - receiverInset} className="sunroom-base-line" />
               <line x1={left + frameInset} y1={top + frameInset} x2={left + frameInset} y2={bottom - frameInset} className="sunroom-drc-line" />
               <line x1={left + w - frameInset} y1={top + frameInset} x2={left + w - frameInset} y2={bottom - frameInset} className="sunroom-drc-line" />
-              {uprightXs.map((x, idx) => {
-                const y1 = showTransomUprights ? top + frameInset : mainTop;
-                const y2 = showKickUprights ? bottom - frameInset : mainBottom;
+              {uprightMembers.map((member, idx) => {
+                const x=left+member.stationFt*scale;
+                const y1=bottom-member.topFt*scale;
+                const y2=bottom-member.bottomFt*scale;
                 return <g key={idx}><line x1={x} y1={y1} x2={x} y2={y2} className="sunroom-hbeam-line" /><line x1={x - 6} y1={y1} x2={x - 6} y2={y2} className="sunroom-drc-line" /><line x1={x + 6} y1={y1} x2={x + 6} y2={y2} className="sunroom-drc-line" />{section.electricChase && <line x1={x} y1={y1} x2={x} y2={y2} className="sunroom-chase-line" />}</g>;
               })}
-              {mainBottom > mainTop && spans.map((span, idx) => <rect key={`main-fill-${idx}`} x={left + span.start * scale + 18} y={mainTop + 6} width={Math.max(0, (span.end - span.start) * scale - 36)} height={Math.max(0, mainBottom - mainTop - 12)} fill={mainFillColor} stroke="rgba(0,0,0,0.12)" rx="4" />)}
-              {section.kickSection !== 'none' && spans.map((span, idx) => <rect key={`kick-fill-${idx}`} x={left + span.start * scale + 18} y={kickTop + 6} width={Math.max(0, (span.end - span.start) * scale - 36)} height={Math.max(0, bottom - kickTop - 12)} fill={kickFillColor} stroke="rgba(0,0,0,0.12)" rx="4" />)}
+              {mainBottom > mainTop && sunroomZoneBays(section,'main').map((span, idx) => <rect key={`main-fill-${idx}`} x={left + span.start * scale + 18} y={mainTop + 6} width={Math.max(0, (span.end - span.start) * scale - 36)} height={Math.max(0, mainBottom - mainTop - 12)} fill={mainFillColor} stroke="rgba(0,0,0,0.12)" rx="4" />)}
+              {section.kickSection !== 'none' && sunroomZoneBays(section,'kick').map((span, idx) => <rect key={`kick-fill-${idx}`} x={left + span.start * scale + 18} y={kickTop + 6} width={Math.max(0, (span.end - span.start) * scale - 36)} height={Math.max(0, bottom - kickTop - 12)} fill={kickFillColor} stroke="rgba(0,0,0,0.12)" rx="4" />)}
               {section.kickSection !== 'none' && !showKickUprights && spans.map((span, idx) => <line key={`kick-support-${idx}`} x1={left + span.start * scale + frameInset} y1={kickTop} x2={left + span.end * scale - frameInset} y2={kickTop} className="sunroom-hbeam-support-line" />)}
               {section.kickSection !== 'none' && (() => {
                 const kickWindow = isWindowZone(section.kickSection);

@@ -82,7 +82,7 @@ export function buildTimberTechIRE(deck:Deck,inputs:Inputs,tierName='Main deck')
   };
   for(const run of levelRuns){
     run.posts.forEach((point,i)=>{
-      addPost(point,run.edgeIndex,'IR-P'+(map.size+1));
+      if(!run.supports?.[i])addPost(point,run.edgeIndex,'IR-P'+(map.size+1));
       if(i===run.posts.length-1)return;
       const next=run.posts[i+1];
       const length=Math.hypot(next[0]-point[0],next[2]-point[2]);
@@ -100,6 +100,8 @@ export function buildTimberTechIRE(deck:Deck,inputs:Inputs,tierName='Main deck')
       start+=length;
     });
   }
+  const reused=new Set(levelRuns.flatMap(run=>(run.supports??[]).flatMap(p=>p?[p.id]:[])));
+  if(reused.size){issues.push(`${reused.size} existing cover-column guard supports: verify actual column capacity, anchorage and approved rail-to-column bracket details before ordering or installation.`);notes.push(`Proposal reuses ${reused.size} actual cover column positions; separate guard post kits and their cap/base accessories omitted.`);}
   const posts=[...map.values()];
   const materials:MaterialItem[]=[];
   const colorText=color==='dark-bronze'?'Dark Bronze':color[0].toUpperCase()+color.slice(1);

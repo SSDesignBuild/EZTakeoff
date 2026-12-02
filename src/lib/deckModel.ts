@@ -1,3 +1,4 @@
+import { DECK_FRAMING_STOCK_FT } from './constructionPreferences';
 import { oneSidedPostSetout, reviewPostBearing, type NotchedPostSetout, type BearingRun } from './postBearing';
 import { DeckEdgeSegment, DeckPoint, DeckRailCoverage, LockedPostPoint } from './types';
 import { ExactSupportPost, parseExactPostLayouts, validateExactPostLayout } from './exactPostLayouts';
@@ -124,6 +125,8 @@ export interface StairPlacement {
 }
 
 export interface DeckModel {
+  /** Derived consultation geometry only; never parsed from saved input. */
+  coverGuardColumns?: {id:string;x:number;y:number;widthFt:number}[];
   points: DeckPoint[];
   area: number;
   perimeter: number;
@@ -246,7 +249,7 @@ const DEFAULT_SHAPE: DeckPoint[] = [
   { x: 16, y: 12 },
   { x: 0, y: 12 },
 ];
-const STOCK_LENGTHS = [8, 10, 12, 16, 20];
+const STOCK_LENGTHS:number[] = [...DECK_FRAMING_STOCK_FT];
 const BOARD_STOCK_LENGTHS = [8, 12, 16, 20];
 const JOIST_SPACING = 1;
 const BEAM_TARGET_SPACING = 10;

@@ -1,3 +1,4 @@
+import { projectConstructionPreferences } from './constructionPreferences';
 import type { WallSectionChoice } from './enclosurePerimeter';
 import { SERVICES } from '../data/services';
 import { deckVisualProducts, coverVisualProducts, type CoverColor, type CoverFamily, type CoverRoofColor, type CoverCeilingFinish } from '../data/visualCatalog';
@@ -91,7 +92,7 @@ const iso=()=>new Date().toISOString();
 export const makeConsultationProject = (id: string): ConsultationProject => ({
   schemaVersion:1,id,revision:1,createdAt:iso(),updatedAt:iso(),title:'New outdoor living consultation',
   kind:'deck',client:{name:'',address:'',phone:'',email:''},
-  values:{...deckDefaults,
+  values:{...deckDefaults,...projectConstructionPreferences(),
     deckingMaterial:'TimberTech Vintage - Coastline',
     pictureFrameMaterial:'match',pictureFrameMaterial2:'match',pictureFrameMaterial3:'match',
     borderSameBoard:true,stairFasciaStyle:'profiled',

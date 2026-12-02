@@ -85,7 +85,7 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
         {infill==='midrail'&&<Beam start={railFrom} end={railTo} height={deckHeight+height/2+.02} thickness={.11} depth={.13} color={color} metalness={.5}/>}
         {Array.from({length:bays+1},(_,i)=>{
           const p=at(i/bays),key=railPointKey([p[0],deckHeight,p[1]]);
-          if(postKeys.has(key))return null;postKeys.add(key);
+          if(run.supports[i]||postKeys.has(key))return null;postKeys.add(key);
           return <group key={'railing-post-'+i}>
             <Block position={[p[0],deckHeight+(height+.0285)/2,p[1]]}
               size={[postWidth,height+.0285,postWidth]} color={color} metalness={metallic ? .65 : .025}/>

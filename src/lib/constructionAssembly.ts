@@ -37,6 +37,8 @@ export interface ConstructionPart {
   /** End cuts and pitched rails can have varying heights at their footprint vertices. */
   vertices?:ConstructionPoint3[];
   postNotch?:{seatZ:number;upperFootprint:DeckPoint[]};
+  /** A cover column already present in the roof plan; not an additional guard post. */
+  existingCoverSupport?:boolean;
 }
 export interface ConstructionConnection {
   id:string;tierId:'M'|'L';kind:string;partIds:string[];point:ConstructionPoint3;
@@ -295,15 +297,17 @@ function addStairs(a:ConstructionAssembly,tier:ConstructionTier){
 function addRailing(a:ConstructionAssembly,tier:ConstructionTier,options:ConstructionAssemblyOptions){
   const plan=planConstructionRailing(tier.deck,tier.values,tier.heightFt,{project:options.project,lowerTier:tier.id==='L'});
   const {style,postWidthFt,guardHeightFt:height,topWidthFt,topThicknessFt,wooden,metallic,drink,infill}=plan;
+  if(plan.levels.some(run=>run.supports?.some(Boolean)))a.issues.push("Verify proposed rail-to-cover-column connections and actual support anchorage before installation or purchasing.");
   const sourceRail=source('constructionRailing.ts / railingLayout.ts / stairRailVisualGeometry.ts',
     'Shared selected-system post stations, bay cuts and visual section envelopes',[
       'Rail profiles/infill sections are representative until confirmed against selected manufacturer fabrication drawings.',
       'Rail lengths are measured between actual post faces. Posts and kit subcomponents are not extra purchasable panel kits.'],style.sourcePage);
   const postMap=new Map<string,ConstructionPart>();
   const p3=(p:readonly number[]):ConstructionPoint3=>({x:p[0],y:p[2],z:p[1]});
-  const addPost=(id:string,assemblyId:string,point:readonly number[],bottom:number,top:number,vertices?:ConstructionPoint3[])=>{
+  const addPost=(id:string,assemblyId:string,point:readonly number[],bottom:number,top:number,vertices?:ConstructionPoint3[],support?:NonNullable<DeckModel['coverGuardColumns']>[number]|null)=>{
     const key=railPointKey(point);let existing=postMap.get(key);if(existing)return existing;
     const p={x:point[0],y:point[2]};
+    if(support){existing=partFor(tier,support.id,'rail-post',assemblyId,'Existing roof column (guard attachment proposal)',rect(p,support.widthFt),p,p,bottom,top,support.widthFt,top-bottom,source('renaissanceCoverWallLayout.ts','Actual roof-column position; guard connection not approved',['Existing cover component, not a new guard post or order quantity. Confirm anchor and bracket.']),{existingCoverSupport:true,purchaseRole:'assembly',geometryStatus:'representative',dressed:{widthIn:support.widthFt*12,depthIn:support.widthFt*12},axis:{from:point3(p,bottom),to:point3(p,top)},stockReference:'Existing roof column reference only'});a.parts.push(existing);postMap.set(key,existing);return existing;}
     existing=partFor(tier,id,'rail-post',assemblyId,style.label,rect(p,postWidthFt),p,p,bottom,top,postWidthFt,top-bottom,sourceRail,
       {nominalSize:`${style.postWidthIn}×${style.postWidthIn}-in selected post`,purchaseRole:'kit-component',
         dressed:{widthIn:postWidthFt*12,depthIn:postWidthFt*12},
@@ -323,7 +327,7 @@ function addRailing(a:ConstructionAssembly,tier:ConstructionTier,options:Constru
       {axis:{from,to},dressed:{widthIn:width*12,depthIn:depth*12},purchaseRole:'kit-component',geometryStatus:'representative',stockReference:'Selected railing panel kit'});
     a.parts.push(part);
     if(kind==='rail'&&posts.length)for(const [i,post]of posts.entries())addConnection(a,tier,`${id}-END${i+1}`,'rail-to-post',[part,post],i===0?from:to,
-      [{name:'Selected rail bracket',quantity:1,unit:'ea'}],'constructionRailing.ts');
+      [{name:post.existingCoverSupport?'Proposed rail-to-cover-column connection (hardware unresolved)':'Selected rail bracket',quantity:1,unit:'ea'}],'constructionRailing.ts');
     return part;
   };
   const addInfill=(id:string,assemblyId:string,from:ConstructionPoint3,to:ConstructionPoint3,isStair:boolean,
@@ -359,7 +363,7 @@ function addRailing(a:ConstructionAssembly,tier:ConstructionTier,options:Constru
   };
   for(const [index,bay]of plan.levelBays.entries()){
     const id=`RL${index+1}`,from=p3(bay.clearFrom),to=p3(bay.clearTo);
-    const posts=bay.posts.map((p,i)=>addPost(`${id}-P${i+1}`,id,p,tier.heightFt,tier.heightFt+height+.0285));
+    const posts=bay.posts.map((p,i)=>addPost(`${id}-P${i+1}`,id,p,tier.heightFt,tier.heightFt+height+.0285,undefined,bay.supports[i]));
     const upper=drink?height+.0285-topThicknessFt/2:height-.13;
     addRail(`${id}-TOP`,id,'rail',{...from,z:from.z+upper},{...to,z:to.z+upper},topWidthFt,topThicknessFt,posts);
     addRail(`${id}-BOT`,id,'rail',{...from,z:from.z+.28},{...to,z:to.z+.28},wooden?3.5/12:.13,wooden?1.5/12:.11,posts);

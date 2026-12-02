@@ -148,6 +148,43 @@ describe('EZTakeoff browser release gate',()=>{
   readSaved(p=>{expect(p.values.woodKneeBraces).eq(true);expect(p.values.woodGutter).eq(true);expect(p.values.woodGutterDownspouts).eq('both');expect(p.values.woodCeilingBacking).eq(true);});
   render('wood-services-after',null,'woodBare');
  });
+ it(cases[10],()=>{
+  open('layout',1440,950,'house');const panel=()=>cy.get('.property-site-plan');
+  panel().contains('button','Survey / measured lot').scrollIntoView().click();
+  panel().contains('label','Provider').find('input').clear().type('Synthetic survey');
+  panel().contains('label','Source reference').find('input').clear().type('Synthetic QA only');
+  panel().contains('label','Data or survey date').find('input').type('2026-12-01');
+  panel().find('textarea').clear().type(JSON.stringify([{x:0,y:0},{x:80,y:0},{x:80,y:120},{x:0,y:120}]),{parseSpecialCharSequences:false});
+  panel().contains('button','Use surveyed / measured boundary').click();
+  const field=label=>panel().contains('label',label).find('input');
+  field('East offset').clear().type('20');field('South offset').clear().type('30');
+  readSaved(p=>{const a=JSON.parse(p.values.propertySitePlan);expect(a.placement.x).eq(20);expect(a.placement.y).eq(30);expect(a.source.kind).eq('survey');expect(a.boundary.length).eq(4);});
+  panel().find('svg[aria-label^="Property plan"]').should('be.visible');panel().find('tbody tr').should('have.length',4);
+  panel().find('svg[aria-label^="Property plan"]').scrollIntoView();cy.screenshot('site-plan-placement',{capture:'viewport',overwrite:true});
+  field('Required distance').clear().type('100');field('Jurisdiction / rule reference').clear().type('Synthetic rule (not a real jurisdiction)');panel().contains('button','Set entered rule').click();
+  readSaved(p=>expect(JSON.parse(p.values.propertySitePlan).rules['0'].feet).eq(100));panel().find('tbody tr').first().should('contain.text','below rule');
+  panel().find('tbody').scrollIntoView();cy.screenshot('site-plan-rule',{capture:'viewport',overwrite:true});
+ });
+ it(cases[11],()=>{
+  open('photo',1440,950,'house');
+  // A synthetic house-like photo with a strongly contrasting existing deck;
+  // no real property photo is copied into the test fixture or QA artifacts.
+  cy.window().then(async w=>{const c=w.document.createElement('canvas');c.width=960;c.height=480;const ctx=c.getContext('2d');ctx.fillStyle='#d4cbbc';ctx.fillRect(0,0,960,480);ctx.fillStyle='#4e7185';ctx.fillRect(100,90,200,120);ctx.fillStyle='#a2613d';ctx.fillRect(230,215,500,170);ctx.fillStyle='#f5f2ea';for(let y=10;y<200;y+=26)ctx.fillRect(0,y,960,3);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());}).then(contents=>cy.get('input[type="file"][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'synthetic-property.png',mimeType:'image/png'},{force:true}));
+  cy.get('img[alt="Client\'s house"]').should('be.visible');cy.get('.consultation-step-nav button').eq(1).click();
+  cy.contains('summary','House context').scrollIntoView().click();
+  const image=()=>cy.get('img[alt^="Private property photograph"]');
+  const clickPhoto=(u,v)=>image().scrollIntoView().should($img=>expect($img[0].naturalWidth).greaterThan(0)).then($img=>cy.wrap($img).click(Math.round($img[0].clientWidth*u),Math.round($img[0].clientHeight*v)));
+  [[.05,.05],[.95,.05],[.95,.95],[.05,.95]].forEach(([u,v])=>clickPhoto(u,v));
+  exactButton('Apply to measured 3D wall');readSaved(p=>expect(JSON.parse(p.values.housePhotoFacade).quad.length).eq(4));
+  exactButton('Mark existing items to exclude');clickPhoto(.23,.44);clickPhoto(.77,.81);
+  readSaved(p=>{const f=JSON.parse(p.values.housePhotoFacade);expect(f.exclusions.length).eq(1);expect(f.exclusions[0].kind).eq('Existing deck');expect(f.exclusions[0].left).closeTo(.23,.02);});
+  image().scrollIntoView();cy.screenshot('facade-exclusion-editor',{capture:'viewport',overwrite:true});
+  cy.get('.consultation-step-nav button').eq(2).click();render('facade-masked','maskedFacade');
+  exactButton('Detailed options');cy.get('#studio-detail-options').contains('button',/^House$/).scrollIntoView().click();
+  cy.get('#studio-detail-options').contains('summary','House context').scrollIntoView().click();
+  exactButton('Restore item 1');readSaved(p=>expect(JSON.parse(p.values.housePhotoFacade).exclusions).deep.eq([]));
+  render('facade-restored',null,'maskedFacade');
+ });
 });
 
 // Pure utilities are exported for Node regression checks; Cypress still runs every case above.

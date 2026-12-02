@@ -1,3 +1,5 @@
+import {ClientReviewPage} from './components/ClientReviewPage';
+import {ConstructionPreferencesDialog} from './components/ConstructionPreferencesDialog';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { ServiceWorkspacePage } from './pages/ServiceWorkspacePage';
@@ -32,6 +34,7 @@ export default function App() {
   const location=useLocation();
   const onSales=location.pathname.startsWith('/consultation');
   const onHome=location.pathname==='/';
+  const [settingsOpen,setSettingsOpen]=useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const stored = window.localStorage.getItem('sns-theme');
     return stored === 'dark' ? 'dark' : 'light';
@@ -42,6 +45,7 @@ export default function App() {
     window.localStorage.setItem('sns-theme', theme);
   }, [theme]);
 
+  if(location.pathname==='/review')return <ClientReviewPage/>;
   return (
     <div className={'shell shell-top-tabs'+(onSales?' shell--studio':'')}>
       <header className="topbar">
@@ -54,6 +58,7 @@ export default function App() {
             <h1>S&amp;S Design Build</h1>
           </div>
           <div className="topbar-mode-actions">
+            <button type="button" className="ghost-btn small-btn" onClick={()=>setSettingsOpen(true)}>Construction settings</button>
             {!onHome&&<Link to="/" className="ghost-btn small-btn">Change workspace</Link>}
             <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} />
           </div>
@@ -74,6 +79,7 @@ export default function App() {
         </nav>
       </div>}
 
+      {settingsOpen&&<ConstructionPreferencesDialog onClose={()=>setSettingsOpen(false)}/>}
       <main className="main-panel">
         <Routes>
           <Route path="/" element={<WorkspaceChooser/>} />

@@ -86,6 +86,8 @@ export interface RenaissanceFramePlan {
   attached:boolean;postCountPerRow:number;
   frontPostXsFt:number[];rearPostXsFt:number[];
   projectionTrussStationsFt:number[];
+  /** Gable courses run from ridge to eave; stations are offsets along the full roof projection. */
+  gableTrussStationsFt:number[];
 }
 const finite=(n:number,fallback:number)=>Number.isFinite(n)?n:fallback;
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
@@ -133,6 +135,7 @@ export function makeRenaissanceFramePlan(input:RenaissancePlanInput):Renaissance
     frontPostXsFt:postXs,rearPostXsFt:attached?[]:postXs,
     // Stations are offsets from the ROOF CENTER, never the frame's left edge.
     // SD example with 10ft roof centers at -5 to +5ft, minus half truss width.
+    gableTrussStationsFt:gable?gableTrussStations(roofProjectionFt):[],
     projectionTrussStationsFt:Array.from({length:trussCount},(_,i)=>
       -trussRunFt/2+trussRunFt*i/(trussCount-1)),
   };
@@ -153,3 +156,12 @@ export const RENAISSANCE_ANONYMIZED_REFERENCE_CASES=[
   {id:'moderno-sd-dolce',family:'Moderno',variant:'standard',mount:'wall-attached',roofStyle:'studio',
     frameWidthFt:12,frameProjectionFt:10,postHeightFt:10,roofWidthFt:14,roofProjectionFt:11,frontPosts:2},
 ] as const;
+
+/** Equal, at-most-2-ft gable course spacing, with the complete extrusion width
+ * within the roof front/rear envelope. Units are feet from the rear roof edge. */
+export function gableTrussStations(depthFt:number):number[]{
+ const half=inchToFoot(RENAISSANCE_TRUSS.outsideWidthIn/2);
+ if(!Number.isFinite(depthFt)||depthFt<2*half)return [];
+ const run=depthFt-2*half,count=Math.max(1,Math.ceil(run/RENAISSANCE_TRUSS.spacingFt));
+ return Array.from({length:count+1},(_,i)=>half+run*i/count);
+}

@@ -3,7 +3,7 @@ import {useMemo,useState} from 'react';
 import { SunroomSectionEditor } from './SunroomSectionEditor';
 import type { DeckModel } from '../lib/deckModel';
 import type { ConsultationProject } from '../lib/consultationProject';
-import type { CoverWallSide } from '../lib/renaissanceCoverWallLayout';
+import type { CoverWallSide,RenaissanceWallMeasure } from '../lib/renaissanceCoverWallLayout';
 import type { EliteSunroomSettings } from '../lib/eliteSunroomStudio';
 import { planRenaissanceCoverWalls } from '../lib/renaissanceCoverWallLayout';
 import { currentEliteSunroomSettings,eliteWallSections,eliteWallDimensionWarnings,
@@ -12,16 +12,16 @@ import { SERVICES } from '../data/services';
 
 const sunroomService=SERVICES.find(service=>service.slug==='sunrooms');
 const FIELD_KEYS=['roomSystem','framingColor','panelColor','windowColor'] as const;
-export function EliteSunroomStudioOptions({project,model,onChange}:{
- project:ConsultationProject;model:DeckModel;
+export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns}:{
+ project:ConsultationProject;model:DeckModel;measuredRuns?:RenaissanceWallMeasure[];
  onChange:(changes:Partial<ConsultationProject>)=>void;
 }){
  const [selectedSide,setSelectedSide]=useState<CoverWallSide>('front');
  const settings=currentEliteSunroomSettings(project);
  const center:[number,number]=[(model.minX+model.maxX)/2,(model.minY+model.maxY)/2];
  const deckHeight=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
- const walls=useMemo(()=>planRenaissanceCoverWalls(model,project,center,deckHeight).eliteRuns,
-  [model,project,center[0],center[1],deckHeight]);
+ const walls=useMemo(()=>measuredRuns??planRenaissanceCoverWalls(model,project,center,deckHeight).eliteRuns,
+  [model,project,center[0],center[1],deckHeight,measuredRuns]);
  const names=measuredWallLabels(model,walls);
  const side=walls.some(w=>w.id===selectedSide)?selectedSide:(walls[0]?.id??'front');
  const wall=walls.find(w=>w.id===side);
@@ -62,7 +62,7 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
        <h3>One opening per wall · uprights divide windows</h3>
        <p className="muted">This is the same editable Sunroom section system and
        24-foot-stock material calculator used in Admin Takeoff. Its walls follow
-       the actual Renaissance cover posts. One physical wall opening is a
+       the actual measured support posts. One physical wall opening is a
        single section, regardless of how many window bays it contains.
        Existing cover posts are reused; unposted corner connections require supplier-approved Elite framing.</p>
      </div>
@@ -84,7 +84,7 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
        </select>
      </label>
    </div>
-   <p className="consultation-visual-note">Mounted to existing Renaissance structural
+   <p className="consultation-visual-note">Mounted to existing structural
      posts and roof; 3″ thermally broken or 2″ non-thermal Elite wall extrusions
      remain distinct. Match glass thickness, Low-E/tempering, roof isolation,
      jamb adapters, and code with ABC Supply/Elite before ordering.</p>
@@ -98,7 +98,7 @@ export function EliteSunroomStudioOptions({project,model,onChange}:{
    {wall&&<>
      <div className="elite-studio-wall-status">
        <strong>{names[side]??wallLabel(side)} — {configured.length===1?'one complete physical opening':configured.length+' saved sections (rebuild required)'}</strong>
-       <span>Measured between Renaissance posts: {wall.widthFt.toFixed(2)} ft.
+       <span>Measured clear opening: {wall.widthFt.toFixed(2)} ft.
          Entered total: {configured.reduce((n,s)=>n+s.width,0).toFixed(2)} ft.
          {' '}Internal uprights: {configured.reduce((n,s)=>n+s.uprights,0)}.
          {' '}A wall with no door and 2 uprights has 3 window bays.</span>

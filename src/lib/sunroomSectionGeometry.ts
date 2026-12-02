@@ -108,24 +108,48 @@ export function sunroomUprightOffsetsExcludingDoor(section:SunroomSectionConfig)
  return allocations.flatMap(({span,count})=>Array.from({length:count},(_,i)=>
   span.start+(i+1)*(span.end-span.start)/(count+1)));
 }
-export function sunroomGlazingBays(section:SunroomSectionConfig):SunroomSpan[]{
- const uprights=sunroomUprightOffsetsExcludingDoor(section);
- return sunroomSpansExcludingDoor(section).flatMap(span=>{
-  const edges=[span.start,...uprights.filter(x=>x>span.start+.01&&x<span.end-.01),span.end];
-  return edges.slice(1).map((right,i)=>({start:edges[i],end:right}))
-   .filter(b=>b.end-b.start>.12);
+/** Owner-specified gross design limits; supplier net unit limits still apply. */
+export const SUNROOM_WINDOW_MAX_FT=6;
+export type SunroomBand='main'|'kick'|'transom';
+const dividesBand=(section:SunroomSectionConfig,zone:SunroomBand)=>zone==='main'||section.uprightMode==='all'||(zone==='kick'?section.uprightMode==='main-kick':section.uprightMode==='main-transom');
+const bandKind=(section:SunroomSectionConfig,zone:SunroomBand)=>zone==='main'?section.mainSection:zone==='kick'?section.kickSection:section.transomType;
+/** Use the requested upright coverage only within the selected band. Independently
+ * partition any oversized glazing bay into equal units <= 6 ft. Door jambs
+ * remain shared full-height boundaries; no extra H at a jamb. */
+export function sunroomZoneBays(section:SunroomSectionConfig,zone:SunroomBand):SunroomSpan[]{
+ if(zone==='kick'&&sunroomKickHeightFt(section)<=.01||zone==='transom'&&!sunroomHasTransom(section))return [];
+ const door=sunroomDoorRect(section);
+ const spans=zone==='transom'?(door?[{start:0,end:door.start},door,{start:door.end,end:section.width}]:[{start:0,end:section.width}]):sunroomSpansExcludingDoor(section);
+ const offsets=dividesBand(section,zone)?sunroomUprightOffsetsExcludingDoor(section):[];
+ return spans.flatMap(span=>{
+  const edges=[span.start,...offsets.filter(x=>x>span.start+.001&&x<span.end-.001),span.end];
+  return edges.slice(1).flatMap((end,i)=>{
+   const start=edges[i],length=end-start;if(length<=.01)return [];
+   const count=isSunroomWindowKind(bandKind(section,zone))?Math.max(1,Math.ceil(length/SUNROOM_WINDOW_MAX_FT-1e-8)):1;
+   return Array.from({length:count},(_,j)=>({start:start+length*j/count,end:start+length*(j+1)/count}));
+  });
  });
 }
-/** Include upper glazing over a door: the lower wall opening excludes the
- * door, but the pitched transom and head span above the door continue. */
-export function sunroomTransomBays(section:SunroomSectionConfig):SunroomSpan[]{
- const door=sunroomDoorRect(section);
- const breaks=[0,section.width,...sunroomUprightOffsetsExcludingDoor(section),
-  ...(door?[door.start,door.end]:[])];
- const stations=[...new Set(breaks.filter(Number.isFinite))]
-  .sort((a,b)=>a-b);
- return stations.slice(1).map((end,i)=>({start:stations[i],end}))
-  .filter(span=>span.end-span.start>.12);
+export const sunroomGlazingBays=(section:SunroomSectionConfig)=>sunroomZoneBays(section,'main');
+export const sunroomTransomBays=(section:SunroomSectionConfig)=>sunroomZoneBays(section,'transom');
+export interface SunroomUprightMember {stationFt:number;bottomFt:number;topFt:number;lengthFt:number;reachesRoof:boolean;}
+/** Canonical physical H/DRC runs. Merge adjacent bands at identical stations,
+ * but never bridge an uncovered zone or duplicate a full door jamb. */
+export function sunroomUprightMembers(section:SunroomSectionConfig):SunroomUprightMember[]{
+ const runs:SunroomUprightMember[]=[],door=sunroomDoorRect(section),kick=sunroomKickHeightFt(section),head=sunroomMainTopFt(section);
+ for(const zone of ['kick','main','transom'] as const){
+  const bays=sunroomZoneBays(section,zone);
+  const positions=[...new Set(bays.map(b=>Math.round(b.end*1e8)/1e8))].filter(x=>x>.01&&x<section.width-.01&&(!door||Math.abs(x-door.start)>.001&&Math.abs(x-door.end)>.001));
+  for(const stationFt of positions){
+   const bottomFt=zone==='kick'?0:zone==='main'?kick:head,topFt=zone==='kick'?kick:zone==='main'?head:sunroomRoofTopFtAt(section,stationFt);
+   if(topFt-bottomFt<=.01)continue;
+   const reachesRoof=zone==='transom'||zone==='main'&&!sunroomHasTransom(section);
+   const previous=runs.find(r=>Math.abs(r.stationFt-stationFt)<1e-7&&Math.abs(r.topFt-bottomFt)<1e-7);
+   if(previous){previous.topFt=topFt;previous.lengthFt=topFt-previous.bottomFt;previous.reachesRoof=reachesRoof;}
+   else runs.push({stationFt,bottomFt,topFt,lengthFt:topFt-bottomFt,reachesRoof});
+  }
+ }
+ return runs.sort((a,b)=>a.stationFt-b.stationFt||a.bottomFt-b.bottomFt);
 }
 export function sunroomWindowOpenings(section:SunroomSectionConfig):EliteGlazingOpening[]{
  const kick=sunroomKickHeightFt(section),hasTransom=sunroomHasTransom(section);
@@ -148,7 +172,7 @@ export function sunroomWindowOpenings(section:SunroomSectionConfig):EliteGlazing
   }
  };
  add('main',section.mainSection,kick,mainTop,mainTop);
- if(kick>.01)add('kick',section.kickSection,0,kick,kick);
+ if(kick>.01)add('kick',section.kickSection,0,kick,kick,sunroomZoneBays(section,'kick'));
  if(hasTransom)add('transom',section.transomType,mainTop,
   mainTop+leftTransom,mainTop+rightTransom,sunroomTransomBays(section));
  // Over-door fixed glass ends at the LEVEL transom break, not the high roof.
@@ -162,6 +186,9 @@ export function sunroomWindowOpenings(section:SunroomSectionConfig):EliteGlazing
  }
  return openings;
 }
+/** An excessive height needs the user's level head/kick/transom choice;
+ * never invent a factory-approved horizontal slider or order oversize glass. */
+export const sunroomOversizeWindows=(section:SunroomSectionConfig)=>sunroomWindowOpenings(section).filter(o=>o.end-o.start>SUNROOM_WINDOW_MAX_FT+1e-7||Math.max(o.topLeftFt,o.topRightFt)-o.bottomFt>SUNROOM_WINDOW_MAX_FT+1e-7);
 export function sunroomDoorRect(section:SunroomSectionConfig):SunroomSpan|null{
  return section.doorType==='none'?null:{
   start:sunroomDoorLeftFeet(section),

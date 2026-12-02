@@ -15,11 +15,11 @@ const friendly:Record<string,string>={
   'hanger-nails':'Approved joist-hanger nails',
   'approved-screws':'Manufacturer-approved connector screws',
 };
-export function ConsultationTechnicalSettings({values,onValuesChange}:{
-  values:V;onValuesChange:(fn:(current:V)=>V)=>void;
+export function ConsultationTechnicalSettings({values,onValuesChange,open=false}:{
+  values:V;onValuesChange:(fn:(current:V)=>V)=>void;open?:boolean;
 }){
   const set=(key:string,val:string|number|boolean)=>onValuesChange(v=>({...v,[key]:val}));
-  return <details className="consultation-technical-settings">
+  return <details className="consultation-technical-settings" open={open||undefined}>
     <summary><span aria-hidden="true">⚙</span> S&S construction standards & engineering settings
       <small>Preconfigured · expand only when a job needs different framing</small></summary>
     <div className="consultation-technical-body">

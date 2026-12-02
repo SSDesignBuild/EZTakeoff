@@ -146,3 +146,19 @@
  .studio-workspace .deck-designer-controls .form-grid.compact-grid { grid-template-columns:minmax(0,1fr); }
  .studio-workspace .deck-designer-controls input,.studio-workspace .deck-designer-controls select { min-width:0;max-width:100%; }
 }
+
+/* R7: one full-width configuration surface below the live model. */
+.finish-dock-details { min-width:0; padding:0 12px 12px; }
+.finish-dock-details .studio-inspector { border-radius:10px; }
+.finish-dock-details .studio-inspector-body { max-height:none; overflow:visible; min-width:0; }
+.finish-dock-details .manufacturer-board-grid,.finish-dock-details .manufacturer-rail-grid,.finish-dock-details .manufacturer-cover-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); }
+.finish-dock-details .consultation-form-two,.finish-dock-details .manufacturer-rail-config,.finish-dock-details .consultation-cover-finish-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); }
+.finish-dock-details .consultation-option-card { overflow-wrap:anywhere; min-width:0; max-width:100%; }
+.finish-dock-details .consultation-option-card > * { min-width:0; }
+.finish-dock-details .consultation-skirting-finish { grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+
+.construction-preferences-dialog { box-sizing:border-box; width:min(900px,calc(100% - 24px)); max-height:calc(100dvh - 36px); border:1px solid var(--border); border-radius:14px; color:var(--ink); background:var(--panel); padding:24px; overflow:auto; }
+.construction-preferences-dialog::backdrop { background:#14232699; }
+.construction-preferences-dialog header,.construction-preferences-dialog footer { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.construction-preferences-dialog .consultation-quick-inputs { grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); }
+.construction-preferences-dialog input,.construction-preferences-dialog select { min-width:0;max-width:100%; }

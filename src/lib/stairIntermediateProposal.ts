@@ -1,3 +1,4 @@
+import {SKIRT_FRAME_DEPTH_FT} from './skirtingPhysicalLayout';
 import type {DeckModel,StairPlacement} from './deckModel';
 import type {DeckPoint} from './types';
 import type {StairPhysicalGeometry} from './constructionStairs';
@@ -21,7 +22,7 @@ export interface StairSupportProposal {status:'review-only';parts:StairProposalP
  * connection schedule. Default sizes are explicitly derived from existing
  * deck settings (not allowable span calculations). Each station must clear
  * adjacent deck, existing foundations, landing and other flight envelopes. */
-export function planIntermediateStairProposal(deck:DeckModel,placement:StairPlacement,stair:StairPhysicalGeometry,heightFt:number,values:Values={}):StairSupportProposal{
+export function planIntermediateStairProposal(deck:DeckModel,placement:StairPlacement,stair:StairPhysicalGeometry,heightFt:number,values:Values={},lowerTier=false):StairSupportProposal{
  const stations=planDeckStairSupport(deck,placement,stair,heightFt).stations;
  const defaultBeam=deck.beamMemberSize==='PSL'?'2x10':deck.beamMemberSize;
  const beamSize=String(values.stairProposalBeamSize??defaultBeam),postSize=String(values.stairProposalPostSize??deck.postSize);
@@ -31,7 +32,17 @@ export function planIntermediateStairProposal(deck:DeckModel,placement:StairPlac
  const beamDepth=({'2x8':7.25,'2x10':9.25,'2x12':11.25}[beamSize]??NaN)/12,postWidth=({'6x6':5.5,'8x8':7.5}[postSize]??NaN)/12,r=footingDiaIn/24,depth=footingDepthIn/12,ply=1.5/12,half=stair.widthFt/2;
  result.notes.push('PROPOSED only: two full-width beam plies, two posts and circular footings per modeled station. Defaults use the selected deck dimensions (PSL falls back to proposed 2x10), not a verified stair beam span or soil calculation. Edit sizes and grade for the engineering submission.','Saddle solids show the exact slope/contact envelope required between flat beam and unmodified stringer; material, bearing, uplift/lateral restraint, connector, post-base stand-off and fastening are not selected. No approved loads, anchor details or purchasing quantities are implied.','Grade defaults to the model zero datum. Survey actual grade, footing conflicts, other deck tiers, utilities and soil before engineering approval; this set is a geometry proposal only.');
  if(![beamDepth,postWidth,r,depth,gradeFt].every(Number.isFinite)||postWidth<=0||stair.widthFt<=postWidth+EPS){result.issues.push('Invalid proposed support section, footing, grade or stair width. No support solids generated.');return result;}
- const crossStations=[-half+postWidth/2,half-postWidth/2];
+ // Keep the full support post inside the stair skirt BACKING, not merely
+ // behind the finish plane. Actual beam bearing and footing spacing must
+ // still pass the same geometric checks below.
+ const pref=(key:string)=>lowerTier?'lower'+key[0].toUpperCase()+key.slice(1):key;
+ const enabled=(key:string)=>values[pref(key)]===true||values[pref(key)]==='true';
+ const skirtEnabled=enabled('skirtingEnabled')&&enabled('skirtingStairsEnabled');
+ const finishDepth=(String(values[pref('skirtingMaterial')]??'kdat')==='kdat'?.75:1)/12;
+ const skirtInset=skirtEnabled?finishDepth+SKIRT_FRAME_DEPTH_FT+.125/12:0;
+ const crossStations=[-half+postWidth/2+skirtInset,half-postWidth/2-skirtInset];
+ if(crossStations[1]-crossStations[0]<postWidth-EPS){result.issues.push('Proposed posts cannot clear stair skirting backing and each other at this width. Review support layout.');return result;}
+ if(skirtEnabled)result.notes.push('Proposed intermediate posts are inset behind the selected finish thickness and dressed 2x4 skirt backing, plus 1/8-in clearance; recheck the changed beam cantilever and footing layout.');
  const deckFoot=deck.points;
  const others=deck.stairPlacements.filter(p=>p!==placement&&!(p.edgeIndex===placement.edgeIndex&&p.start?.x===placement.start?.x&&p.start?.y===placement.start?.y&&p.end?.x===placement.end?.x&&p.end?.y===placement.end?.y)).flatMap(p=>{const f=stairFlightFrame(deck,p,[0,0]);if(!f)return [];const at=(x:number,z:number)=>({x:f.originX+Math.cos(f.yaw)*x+f.outwardX*z,y:f.originZ-Math.sin(f.yaw)*x+f.outwardZ*z});return [[at(-f.widthFt/2,0),at(f.widthFt/2,0),at(f.widthFt/2,deck.stairRunFt),at(-f.widthFt/2,deck.stairRunFt)]];});
  const oldFootings=deck.postLocations.map(p=>({x:p.x,y:p.y}));

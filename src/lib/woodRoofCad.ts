@@ -7,7 +7,7 @@ import {screenRunPieces,screenDoorPercentForRun,screenEndReceivers} from './scre
 import {wallUprights} from './enclosurePerimeter';
 import {planDolceScreenProfile} from './renaissanceDetailGeometry';
 import {eliteWallSections} from './eliteSunroomStudio';
-import {sunroomMainTopFt,sunroomUprightOffsetsExcludingDoor,sunroomUprightVerticalExtent,sunroomWindowOpenings,sunroomKickHeightFt} from './sunroomSectionGeometry';
+import {sunroomMainTopFt,sunroomUprightMembers,sunroomWindowOpenings,sunroomKickHeightFt} from './sunroomSectionGeometry';
 const layer=(p:WoodSolid):CadLayer=>p.kind==='footing'?'FOOTINGS':p.kind==='sheathing'||p.kind==='roof-cover'||p.kind==='roof-panel'?'DECKING':p.kind==='purlin'||p.kind==='roof-blocking'?'FINISH_SUPPORT':p.kind==='post'?'POSTS':p.kind==='beam'||p.kind==='ridge'?'BEAMS':p.kind==='rafter'?'JOISTS':p.kind==='gable-detail'?'RIMS':'OUTLINE';
 const scales=[12,16,24,32,48,64,96,128,192];
 function sheet(id:string,title:string,scale:number):ConstructionSheet{
@@ -88,7 +88,7 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
     const band=(y:number)=>{if(entry&&y<entry.height-1e-7){if(entry.start>1e-7)line(s,at(0,y),at(entry.start,y),'RIMS',1.1);if(entry.end<L-1e-7)line(s,at(entry.end,y),at(L,y),'RIMS',1.1);}else line(s,at(0,y),at(L,y),'RIMS',1.1);};
     if(kick>0)band(kick);
     if(headY<H-1e-7)band(headY);
-    for(const [i,x] of sunroomUprightOffsetsExcludingDoor(section).entries()){const u=sunroomUprightVerticalExtent(section,x);centerline(prefix+'-U'+(i+1),at(x,u.bottomFt),at(x,u.topFt));}
+    for(const [i,u] of sunroomUprightMembers(section).entries()){centerline(prefix+'-U'+(i+1),at(u.stationFt,u.bottomFt),at(u.stationFt,u.topFt));}
     for(const [i,w] of sunroomWindowOpenings(section).entries()){const id=prefix+'-GLAZING-'+(i+1);outline(id,[at(w.start,w.bottomFt),at(w.end,w.bottomFt),at(w.end,w.topRightFt),at(w.start,w.topLeftFt)],'OUTLINE');const left=at(w.start,w.bottomFt),right=at(w.end,w.topRightFt);if(right.x-left.x>46&&left.y-right.y>18)text(s,(left.x+right.x)/2,(left.y+right.y)/2,w.zone+' '+(i+1),7,'TAGS',false,'center');}
    }
   }

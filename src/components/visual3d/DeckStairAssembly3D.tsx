@@ -45,8 +45,8 @@ export function makeStairFinishGeometry(outline:readonly StairSideFasciaPoint[],
  g.computeVertexNormals();
  return g;
 }
-function Flight({placement,model,center,height,values,texture,fasciaTexture,riserTexture,fasciaColor}:{
-  placement:StairPlacement;model:DeckModel;center:P2;height:number;
+function Flight({placement,model,center,height,values,texture,fasciaTexture,riserTexture,fasciaColor,lowerTier=false}:{
+  lowerTier?:boolean;placement:StairPlacement;model:DeckModel;center:P2;height:number;
   values:ConsultationProject['values'];texture:THREE.Texture|null;
   fasciaTexture:THREE.Texture|null;
   fasciaColor?:string;
@@ -68,7 +68,7 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
   const stringerStations=physical?.stringerStations??[];
   const profile=physical?.stringerProfile??[];
   const support=physical?planDeckStairSupport(model,placement,physical,height):null;
-  const proposal=useMemo(()=>physical&&support?.stations.length&&values.stairProposalVisible!==false?planIntermediateStairProposal(model,placement,physical,height,values):null,[model,placement,physical,height,values,support?.stations.length]);
+  const proposal=useMemo(()=>physical&&support?.stations.length&&values.stairProposalVisible!==false?planIntermediateStairProposal(model,placement,physical,height,values,lowerTier):null,[model,placement,physical,height,values,lowerTier,support?.stations.length]);
   const geo=useMemo(()=>makeStringer(profile),[profile]);
   const fasciaDimensions=resolveFasciaDimensions(resolveStairSideFasciaMaterial(values),stairFasciaDimensionOverrides(values));
   const fasciaThicknessFt=fasciaDimensions.thicknessIn/12;
@@ -115,8 +115,8 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
     </group>)}
   </group>;
 }
-export function DeckStairAssembly3D({model,center,height,values,texture,fasciaTexture,riserTexture,fasciaColor}:{
-  model:DeckModel;center:P2;height:number;
+export function DeckStairAssembly3D({model,center,height,values,texture,fasciaTexture,riserTexture,fasciaColor,lowerTier=false}:{
+  lowerTier?:boolean;model:DeckModel;center:P2;height:number;
   values:ConsultationProject['values'];texture:THREE.Texture|null;
   fasciaTexture:THREE.Texture|null;
   fasciaColor?:string;
@@ -126,7 +126,7 @@ export function DeckStairAssembly3D({model,center,height,values,texture,fasciaTe
   return <group name="stair-stringer-framing-and-selectable-fascia">
     {model.stairPlacements.filter(item=>item.start&&item.end&&item.edgeIndex!==null).map((placement,i)=>
       <Flight key={placement.edgeIndex+'-'+i} placement={placement} model={model}
-        center={center} height={height} values={values} texture={texture}
+        center={center} height={height} values={values} lowerTier={lowerTier} texture={texture}
         fasciaTexture={fasciaTexture} riserTexture={riserTexture} fasciaColor={fasciaColor}
 />)}
   </group>;

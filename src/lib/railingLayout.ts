@@ -8,6 +8,8 @@ export type RailPlanPoint = [number,number];
 export interface LevelRailRun {
  id:string;edgeIndex:number;from:RailPoint;to:RailPoint;
  lengthFt:number;posts:RailPoint[];
+ /** Existing cover supports, parallel to posts; no additional guard kit. */
+ supports?: (NonNullable<DeckModel['coverGuardColumns']>[number]|null)[];
 }
 export interface DrinkRailPiece {
  id:string;kind:'level'|'stair'|'landing';edgeIndex:number;
@@ -81,6 +83,22 @@ export function planLevelRailingRuns(model:DeckModel,center:readonly [number,num
   };
   const from=pointAt(span.start,a),to=pointAt(span.end,b),lengthFt=distance(from,to);
   if(lengthFt<.08)return [];
+  if(model.coverGuardColumns?.length&&span.start<1e-6&&Math.abs(span.end-edge.length)<1e-6&&!extraOpenings.length&&!stairCuts.length){
+   const dx=to[0]-from[0],dz=to[2]-from[2],L=Math.hypot(dx,dz),ux=dx/L,uz=dz/L;
+   type Column=NonNullable<DeckModel['coverGuardColumns']>[number];
+   type Anchor={point:RailPoint;support:Column|null;station:number};
+   const maxOffset=.5; // limit the actual displacement from an existing guard line to six inches
+   const candidates=model.coverGuardColumns.map(support=>{const point:RailPoint=[support.x-center[0],deckHeightFt,support.y-center[1]];const qx=point[0]-from[0],qz=point[2]-from[2];return {point,support,station:qx*ux+qz*uz,normal:Math.abs(qx*uz-qz*ux)};}).filter(q=>q.normal<=maxOffset&&q.station>=-maxOffset&&q.station<=L+maxOffset);
+   const near=(p:RailPoint)=>candidates.filter(q=>distance(q.point,p)<=maxOffset).sort((a,b)=>distance(a.point,p)-distance(b.point,p))[0];
+   const first=near(from),last=near(to);
+   const anchors:Anchor[]=[first??{point:from,support:null,station:0},...candidates.filter(q=>q!==first&&q!==last&&q.station>1.5&&q.station<L-1.5).sort((a,b)=>a.station-b.station),last??{point:to,support:null,station:L}];
+   if(anchors.some(a=>a.support)&&anchors.every((a,i)=>i===0||a.station-anchors[i-1].station>=1)){
+    const posts:RailPoint[]=[],supports:(Column|null)[]=[];
+    for(let i=0;i<anchors.length-1;i++){const A=anchors[i],B=anchors[i+1],n=Math.max(1,Math.ceil(distance(A.point,B.point)/maxBayFt));for(let j=0;j<n;j++){const t=j/n;posts.push([A.point[0]+(B.point[0]-A.point[0])*t,deckHeightFt,A.point[2]+(B.point[2]-A.point[2])*t]);supports.push(j===0?A.support:null);}}
+    posts.push(anchors[anchors.length-1].point);supports.push(anchors[anchors.length-1].support);
+    return [{id:'level-'+span.edgeIndex+'-'+index,edgeIndex:span.edgeIndex,from:posts[0],to:posts[posts.length-1],lengthFt:posts.slice(1).reduce((n,p,i)=>n+distance(posts[i],p),0),posts,supports}];
+   }
+  }
   const count=Math.max(1,Math.ceil(lengthFt/maxBayFt));
   return [{id:'level-'+span.edgeIndex+'-'+index,edgeIndex:span.edgeIndex,from,to,lengthFt,
    posts:Array.from({length:count+1},(_,i)=>[

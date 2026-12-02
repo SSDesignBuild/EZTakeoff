@@ -2,7 +2,7 @@ import {StudioWoodRoof3D} from './visual3d/StudioWoodRoof3D';
 import {studioWoodEnabled} from '../lib/studioWoodRoof';
 import {HouseContext3D} from './visual3d/HouseContext3D';
 import { Suspense, useMemo, useRef } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas,useFrame } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { buildDeckModel, buildLowerTierDeckModel } from '../lib/deckModel';
@@ -15,7 +15,8 @@ import { LightingAddons3D } from './visual3d/LightingAddons3D';
 import { StudioCameraFit } from './visual3d/StudioCameraFit';
 import { planSiteConcrete, siteConcreteSceneBounds } from '../lib/siteConcrete';
 
-function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest}:{project:ConsultationProject;photoMode:boolean;lightingPreview:boolean;focusHeight:number;fitRequest:number}){
+function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest,onFirstFrame,photoUrl}:{project:ConsultationProject;photoMode:boolean;lightingPreview:boolean;focusHeight:number;fitRequest:number;onFirstFrame?:()=>void;photoUrl:string|null}){
+ const reported=useRef(false);useFrame(()=>{if(onFirstFrame&&!reported.current&&document.visibilityState==='visible'){reported.current=true;onFirstFrame();}});
   const content=useRef<THREE.Group>(null);
   const initialTarget=useRef<[number,number,number]>([0,focusHeight,0]);
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
@@ -49,7 +50,7 @@ function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest}:{proje
       covered={false} lowerTier/>}
     <SiteConcrete3D areas={concrete.areas} center={center}/>
     {studioWoodEnabled(project.values)&&<StudioWoodRoof3D project={project} center={center} lightingPreview={lightingPreview}/>}
-    {!photoMode&&<HouseContext3D model={model} values={project.values} center={center}/>}
+    {!photoMode&&<HouseContext3D model={model} values={project.values} center={center} photoUrl={photoUrl}/>}
     <LightingAddons3D project={project} center={center} lightingPreview={lightingPreview}/>
     </group>
     </EveningSurfaceContext.Provider>
@@ -66,11 +67,12 @@ function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest}:{proje
     <StudioCameraFit content={content} geometryKey={geometryKey} request={fitRequest}/>
   </>;
 }
-export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=740,lightingPreview=false,fitRequest=0}:{
+export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=740,lightingPreview=false,fitRequest=0,onFirstFrame}:{
   project:ConsultationProject;photoUrl:string|null;photoMode?:boolean;
   viewportHeight?:number;
   lightingPreview?:boolean;
   fitRequest?:number;
+  onFirstFrame?:()=>void;
 }){
   const bounds=useMemo(()=>siteConcreteSceneBounds(project.values),[project.values]);
   const dimension=Math.max(bounds.width,bounds.depth,12);
@@ -99,7 +101,7 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
           camera={camera}
           gl={{antialias:true,alpha:true,preserveDrawingBuffer:true,
             toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:1.25}}>
-          <Scene project={project} photoMode={photoMode} lightingPreview={lightingPreview} focusHeight={focusHeight} fitRequest={fitRequest}/>
+          <Scene project={project} photoMode={photoMode} lightingPreview={lightingPreview} focusHeight={focusHeight} fitRequest={fitRequest} onFirstFrame={onFirstFrame} photoUrl={photoUrl}/>
         </Canvas>
       </Suspense>
     </div>
