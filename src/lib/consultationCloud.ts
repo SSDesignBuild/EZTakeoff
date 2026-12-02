@@ -67,10 +67,10 @@ const parseSession=(data:Record<string,unknown>|null):AuthSession=>{
  };
 };
 export const currentCloudUser=()=>read()?.user??null;
-type ContactQuote={id:string;status:string;created_at:string};
+type ContactQuote={id:string;status:string;created_at:string;updated_at:string;cash_price:number|null;financing_price:number|null};
 export async function listContactQuotes(contactId:string,id?:string):Promise<ContactQuote[]>{
  const rep=(await session()).user.id;
- const params=new URLSearchParams({select:'id,status,created_at',ghl_contact_id:'eq.'+contactId,
+ const params=new URLSearchParams({select:'id,status,created_at,updated_at,cash_price,financing_price',ghl_contact_id:'eq.'+contactId,
   or:'(owner_id.eq.'+rep+',and(owner_id.is.null,created_by.eq.'+rep+'))',
   sold_at:'is.null',order:'created_at.desc',limit:'50'});
  if(id)params.set('id','eq.'+id);

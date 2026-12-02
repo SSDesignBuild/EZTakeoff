@@ -282,7 +282,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
               viewportHeight={viewportHeight} lightingPreview={lightingPreview} fitRequest={fitRequest}/>
           </Suspense>
           <ConsultationFinishDock project={project} onChange={onChange} onRequestDetails={requestDetails} onShowFinishes={()=>setInspectorSection(null)}
-            details={inspectorSection&&<ConsultationDetailsPanel photoUrl={photoUrl} project={project} onChange={onChange}
+            details={inspectorSection&&<ConsultationDetailsPanel key={inspectorSection} photoUrl={photoUrl} project={project} onChange={onChange}
               section={inspectorSection}
               onClose={()=>setInspectorSection(null)} onEditLayout={editLayout}/>}/>
         </div>

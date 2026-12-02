@@ -9,6 +9,7 @@ import {
 } from '../lib/consultationCloud';
 
 type User={id:string;email?:string};
+const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 type Props={
  project:ConsultationProject|null;
  onOpen:(project:ConsultationProject)=>void;
@@ -21,6 +22,8 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
  const [quoteId,setQuoteId]=useState('');
  const [contactQuotes,setContactQuotes]=useState<Awaited<ReturnType<typeof listContactQuotes>>>([]);
  const [quoteStatus,setQuoteStatus]=useState('');
+ const [quoteRefresh,setQuoteRefresh]=useState(0);
+ const activeQuote=contactQuotes.find(row=>row.id===quoteId);
  const [items,setItems]=useState<CloudDesignRecord[]>([]);
  const [loadedVersions,setLoadedVersions]=useState<Record<string,number>>(()=>{
   try{
@@ -45,7 +48,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
    }).catch(()=>{if(active)setQuoteStatus('Could not load quotes from Estimator.');});
   }
   return ()=>{active=false;};
- },[user?.id,project?.ghlContactId,project?.id]);
+ },[user?.id,project?.ghlContactId,project?.id,quoteRefresh]);
  const reload=async()=>{
   const rows=await listEstimatorDesigns();setItems(rows);
   return rows;
@@ -170,7 +173,13 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
       <option value="" disabled={!!items.find(item=>item.id===project.id)?.quote_id}>Save design without adding a quote link</option>
       {quoteId&&!contactQuotes.some(row=>row.id===quoteId)&&<option value={quoteId}>Existing quote link · {quoteId.slice(-8)}</option>}
       {contactQuotes.map(row=><option key={row.id} value={row.id}>{row.status||'Quote'} · {new Date(row.created_at).toLocaleDateString()} · {row.id.slice(-8)}</option>)}
-     </select></label>{quoteStatus&&<small role="status">{quoteStatus}</small>}</>:<label>Estimator quote ID (optional)
+     </select></label><button className="ghost-btn small-btn" type="button" onClick={()=>setQuoteRefresh(n=>n+1)}>Refresh Estimator quotes</button>
+     {quoteStatus&&<small role="status">{quoteStatus}</small>}
+     {activeQuote&&<div className="stored-estimator-price"><strong>Saved Estimator quote</strong>
+      {typeof activeQuote.cash_price==='number'&&<span>Cash price · {dollars.format(activeQuote.cash_price)}</span>}
+      {typeof activeQuote.financing_price==='number'&&<span>Financing price · {dollars.format(activeQuote.financing_price)}</span>}
+      <small>Updated in Estimator {new Date(activeQuote.updated_at).toLocaleString()}. Studio design edits require repricing.</small></div>}
+     </>:<label>Estimator quote ID (optional)
      <input type="text" value={quoteId} placeholder="Paste the quote UUID to link this design"
        onChange={e=>setQuoteId(e.target.value)} />
     </label>}

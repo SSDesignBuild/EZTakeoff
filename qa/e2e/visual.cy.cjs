@@ -216,7 +216,7 @@ describe('EZTakeoff browser release gate',()=>{
    expect(req.headers.authorization).eq('Bearer synthetic-only');
    const u=new URL(req.url);
    if(u.pathname.endsWith('/sns_ghl_customer_quickfill_v404')){expect(req.body).deep.eq({p_search:'',p_limit:12});return req.reply([contact]);}
-   if(u.pathname.endsWith('/quotes')){expect(u.searchParams.get('ghl_contact_id')).eq('eq.qa-lead');expect(u.searchParams.get('or')).includes('owner_id.eq.'+rep);return req.reply([{id:quote,status:'Draft',created_at:'2026-11-23T12:00:00Z'}]);}
+   if(u.pathname.endsWith('/quotes')){expect(u.searchParams.get('ghl_contact_id')).eq('eq.qa-lead');expect(u.searchParams.get('or')).includes('owner_id.eq.'+rep);return req.reply([{id:quote,status:'Draft',created_at:'2026-11-23T12:00:00Z',updated_at:'2026-11-23T12:00:00Z',cash_price:1234.56,financing_price:null}]);}
    expect(u.pathname).to.match(/\/quote_designs$/);
    if(req.method==='POST'){savedDesign={...req.body,current_revision:1};expect(savedDesign.owner_id).eq(rep);expect(savedDesign.quote_id).eq(quote);expect(savedDesign.design_json.ghlContactId).eq(contact.id);}
    return req.reply(savedDesign?[savedDesign]:[]);
@@ -230,6 +230,7 @@ describe('EZTakeoff browser release gate',()=>{
   exactButton('Choose a GoHighLevel lead');cy.contains('.estimator-lead-results button',contact.name).click();
   cy.contains('label','Property address').find('input').should('have.value','1 Example Road, La Vergne, TN 37086');
   cy.contains('label','Estimator quote for this lead').find('select').select(quote);
+  cy.contains('.stored-estimator-price','Cash price · $1,234.56').should('be.visible');
   exactButton('Save this design to secure cloud');cy.contains('Design saved securely').should('exist');
   cy.then(()=>expect(savedDesign.design_json.client.email).eq(contact.email));
  });

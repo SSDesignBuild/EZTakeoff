@@ -953,7 +953,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
                 <title>{'Existing house wall '+(wall.edgeIndex+1)+' · modeled roof extent'}</title>
                 <polygon points={wall.roof.map(p=>{const q=toSvgPoint(p);return q.x+','+q.y;}).join(' ')} fill="#958475" fillOpacity=".19" stroke="#85786b" strokeDasharray="5 4"/>
                 <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#6b5340" strokeWidth="8"/>
-                {wall.openings.map((opening,i)=>{const a=toSvgPoint(opening.from),b=toSvgPoint(opening.to);return <line key={i} aria-label={'House '+opening.kind} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={opening.kind==='door'?'#d5a968':'#67abc6'} strokeWidth="11"/>;})}
+                {wall.openings.map((opening,i)=>{const a=toSvgPoint(opening.from),b=toSvgPoint(opening.to);return <line key={i} aria-label={'House '+opening.kind} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={opening.kind==='door'?'#d5a968':'#67abc6'} strokeDasharray={opening.measurement==='photo-inferred'?'6 3':undefined} strokeWidth="11"/>;})}
               </g>;
             })}
             {drawingSequence && points.length > 0 && previewPoint && lastPoint && <>

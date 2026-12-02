@@ -522,7 +522,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
       <div className="finish-dock-add">
         <button type="button" className="finish-dock-add-button" ref={addButton}
           aria-expanded={menuOpen} aria-controls={uid+'-add-menu'} aria-haspopup="menu"
-          onClick={()=>setMenuOpen(previous=>!previous)}><span aria-hidden="true">＋</span> Add / edit <Chevron direction="down"/></button>
+          onClick={()=>setMenuOpen(previous=>!previous)}><span aria-hidden="true">+</span> Add / edit <Chevron direction="down"/></button>
         {menuOpen&&<div className="finish-dock-add-menu" id={uid+'-add-menu'} role="menu" aria-label="Add or edit a feature"
           onKeyDown={event=>{
             if(event.key==='Escape'){setMenuOpen(false);addButton.current?.focus();return;}
