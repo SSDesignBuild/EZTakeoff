@@ -6,7 +6,7 @@ Updated 2026-12-02 13:35 UTC. Read [AGENTS.md](../AGENTS.md) and the [timestampe
 
 Production R6 is Git commit `348cd6dbf36d03145c14b6feb7dad256b74f7cad`, Netlify site `afb809fb-cc3e-4b69-ae1a-1e8d5fd8c764`, Ready Git-built production deploy `6b0e67648a235a0db167964b`. Prior R5 rollback is `6b0e0f22f15709a7700f73ec`. [Production](https://eztakeoff.netlify.app)
 
-Continue from [PR 45](https://github.com/SSDesignBuild/EZTakeoff/pull/45), branch `release/r7-signature-20261202`, commit `68311d99d8cc5035c31168bfe2b1a540e57f342f`. The owner rejected the older `edece674` layout. The complete 25:38 recording has been reviewed. Keep recordings, transcripts, customer photos and credentials outside Git. Production awaits owner review and outstanding release criteria.
+Continue from [PR 45](https://github.com/SSDesignBuild/EZTakeoff/pull/45), branch `release/r7-signature-20261202`, commit `f540145`. The owner rejected the older `edece674` layout. The complete 25:38 recording has been reviewed. Keep recordings, transcripts, customer photos and credentials outside Git. Production awaits owner review and outstanding release criteria.
 
 ## Photo reconstruction and Studio
 
