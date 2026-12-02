@@ -1,6 +1,6 @@
 # EZTakeoff project continuation
 
-Updated 2026-12-02 13:35 UTC. Read [AGENTS.md](../AGENTS.md) and the [timestamped owner acceptance register](https://github.com/SSDesignBuild/EZTakeoff/blob/release/r7-signature-20261202/docs/OWNER_ACCEPTANCE.md).
+Updated 2026-12-02 16:38 UTC. Read [AGENTS.md](../AGENTS.md) and the [timestamped owner acceptance register](https://github.com/SSDesignBuild/EZTakeoff/blob/release/r7-signature-20261202/docs/OWNER_ACCEPTANCE.md).
 
 ## Source and deployment
 
