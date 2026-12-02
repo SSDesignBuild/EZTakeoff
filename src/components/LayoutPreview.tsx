@@ -1928,7 +1928,7 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
       <line x1={x0} y1={y0 - 10} x2={x0 + roofW} y2={y0 - 10} className="trim-line" />
       <text x={x0 + 6} y={y0 - 14} className="svg-note">{structureType === 'attached' ? 'C-channel / house side' : 'Freestanding back edge'}</text>
       <line x1={x0} y1={y0 + roofD + 10} x2={x0 + roofW} y2={y0 + roofD + 10} className="gutter-line" />
-      <text x={x0 + 6} y={y0 + roofD + 26} className="svg-note">5 in gutter</text>
+      <text x={x0 + 6} y={y0 + roofD + 26} className="svg-note patio-gutter-label">5 in gutter</text>
       <line x1={x0 - 10} y1={y0} x2={x0 - 10} y2={y0 + roofD + 10} className="fascia-line" />
       <line x1={x0 + roofW + 10} y1={y0} x2={x0 + roofW + 10} y2={y0 + roofD + 10} className="fascia-line" />
       <line x1={beamLeft} y1={y0 + roofD - projectionOverhang * scale} x2={beamRight} y2={y0 + roofD - projectionOverhang * scale} className="beam-line" />
@@ -1936,9 +1936,13 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
         const x = beamLeft + ((beamRight - beamLeft) * postIndex) / Math.max(supportPostCount - 1, 1);
         return <rect key={`support-post-${index}-${postIndex}`} x={x - 5} y={y - 5} width="10" height="10" className="post-node support-post" rx="2" />;
       })}</g>)}
-      {postXs.map((x, index) => <g key={`post-${index}`}><rect x={x - 6} y={y0 + roofD - projectionOverhang * scale - 6} width="12" height="12" className="post-node" rx="2" /><text x={x - 10} y={y0 + roofD + 22} className="svg-note">P{index + 1}</text></g>)}
+      {postXs.map((x, index) => {
+        const beamY = y0 + roofD - projectionOverhang * scale;
+        return <g key={`post-${index}`}><rect x={x - 6} y={beamY - 6} width="12" height="12" className="post-node" rx="2" />
+          <text x={x} y={beamY - 12} textAnchor="middle" className="svg-note patio-post-label" data-post-label={index + 1}>P{index + 1}</text></g>;
+      })}
       <line x1={x0} y1={y0 + roofD + 40} x2={x0 + roofW} y2={y0 + roofD + 40} className="dimension-line" />
-      <text x={x0 + roofW / 2 - 16} y={y0 + roofD + 34} className="svg-note">{feetAndInches(width)}</text>
+      <text x={x0 + roofW / 2 - 16} y={y0 + roofD + 34} className="svg-note patio-width-label">{feetAndInches(width)}</text>
       <line x1={x0 - 28} y1={y0} x2={x0 - 28} y2={y0 + roofD} className="dimension-line" />
       <text x={x0 - 42} y={y0 + roofD / 2} textAnchor="middle" className="svg-note">{feetAndInches(projection)}</text>
       <text x={x0} y={y0 + roofD + 62} className="svg-note">{`${beamStyle} beam · ${frontPostCount} front posts · ${supportBeamCount} intermediate beam(s)${supportBeamCount ? ` · ${supportPostCount} posts each` : ''} · ${frontOverhang}' side overhang · ${projectionOverhang}' projection overhang`}</text>

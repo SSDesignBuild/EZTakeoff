@@ -1,4 +1,4 @@
-import {fixtureCustomPosition,studioFanBeamLayout} from './studioOverheadLayout';
+import {fixtureCustomPosition,studioRoofPanelLayout} from './studioOverheadLayout';
 import {resolveBoardDimensions} from './deckProductDimensions';
 import {buildDeckModel,buildLowerTierDeckModel,type DeckModel} from './deckModel';
 import type {ConsultationProject} from './consultationProject';
@@ -504,7 +504,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       const trusses=plan.gable?plan.gableTrussStationsFt.map(z=>z+roofBack):plan.projectionTrussStationsFt.map(x=>x+xMid);
       const clearTrusses=(x:number,z:number,clearFt:number)=>trusses.every(t=>Math.abs(t-(plan.gable?z:x))>clearFt);
       const fanDiameter=52/12,fanRadius=fanDiameter/2,fanSites:V2[]=[];
-      const fanPanelPlan=!trussFan?studioFanBeamLayout(plan.gable?plan.roofProjectionFt:plan.roofWidthFt,settings.patioFanCount):null;
+      const fanPanelPlan=!trussFan?studioRoofPanelLayout(project,plan.gable?plan.roofProjectionFt:plan.roofWidthFt,settings.patioFanCount):null;
       const roofLeft=xMid-plan.roofWidthFt/2,usedPanels=new Set<string>();
       if(!trussFan&&settings.patioFanCount&&(!fanPanelPlan||!fanPanelPlan.supported))issues.push('Panel-mounted fan needs an approved modular fan-beam layout; non-6-inch modular widths require supplier layout review.');
       const fanDrop=settings.patioFanMount==='low-profile'?8/12:1;

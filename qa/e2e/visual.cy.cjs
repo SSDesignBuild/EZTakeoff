@@ -290,8 +290,9 @@ describe('EZTakeoff browser release gate',()=>{
  it(cases[14],()=>{
   const project=seed('stairs')[0],id='qa-cover-cad',now='2026-12-02T00:00:00.000Z';
   project.kind='covered-deck';
-  Object.assign(project,{coverFamily:'Moderno',coverFraming:'standard',coverMount:'freestanding',coverRoofStyle:'gable',coverWidthFt:16,coverProjectionFt:12,coverHeightFt:9,coverScreenStyle:'elite-add-a-room',estimatingResponse:null});
-  project.values={...project.values,deckShape:JSON.stringify([{x:0,y:0},{x:16,y:0},{x:16,y:12},{x:0,y:12}]),deckHeight:5,
+  Object.assign(project,{coverFamily:'Moderno',coverFraming:'standard',coverMount:'wall-attached',coverRoofStyle:'studio',coverWidthFt:16,coverProjectionFt:11,coverSideOverhangFt:1,coverFrontOverhangFt:1,coverHeightFt:9,coverScreenStyle:'none',coverDoorEnabled:false,estimatingResponse:null});
+  project.values={...project.values,deckShape:JSON.stringify([{x:0,y:0},{x:18,y:0},{x:18,y:12},{x:0,y:12}]),deckHeight:5,
+   panelWidth:4,fanBeamCount:2,fanBeamSelections:'[]',patioFanCount:2,patioFanAttachment:'panel',
    stairCount:1,stairEdgeIndex:2,stairOffset:6,stairWidth:4,stairRailingLeft:true,stairRailingRight:true,stairProposalVisible:true};
   const snapshot={schemaVersion:1,id,createdAt:now,updatedAt:now,copyRevision:1,sourceProjectId:project.id,sourceRevision:project.revision,title:project.title,
    project,values:{...project.values,poJobName:project.title,customerName:'',jobAddress:'',customerPhone:'',customerEmail:''}};
@@ -305,6 +306,14 @@ describe('EZTakeoff browser release gate',()=>{
    cy.get(`[data-sheet-id="${sheetId}"]`).should('exist').click().should('have.attr','aria-current','page');
    cy.get('[data-testid="construction-cad-sheet"] svg').scrollIntoView().should($svg=>{
     expect($svg[0].querySelectorAll('text,line,polyline,polygon,circle').length,'rendered CAD geometry and labels').greaterThan(10);
+    if(sheetId==='E101'){
+     const labels=[...$svg[0].querySelectorAll('text')].map(e=>e.textContent).join(' ');
+     expect(labels).to.include('PANEL MODULE SCHEDULE');
+     expect(labels).to.include('FAN BEAM');
+     expect(labels).to.include('1 FT INSET');
+     expect($svg[0].querySelectorAll('[data-part-id^="E-PANEL-"]').length).to.be.greaterThan(3);
+     expect($svg[0].querySelectorAll('line[data-part-id^="E-FAN-BEAM-"]').length).to.equal(2);
+    }
    });
    cy.screenshot(screenshotName,{capture:'viewport',overwrite:true});
   }
@@ -324,6 +333,14 @@ describe('EZTakeoff browser release gate',()=>{
     expect(labelBox.top,'panel label starts inside its module').at.least(panelBox.top-1);
     expect(labelBox.bottom,'panel label ends inside its module').at.most(panelBox.bottom+1);
    expect(label.textContent).to.contain(panel.getAttribute('data-panel-kind')==='cut'?'cut panel':panel.getAttribute('data-panel-kind')==='fan-beam'?'fan beam':'standard panel');
+  });
+  cy.get('.patio-sheet-svg .patio-post-label').each($label=>{
+   const box=$label[0].getBoundingClientRect();
+   const gutter=document.querySelector('.patio-sheet-svg .patio-gutter-label').getBoundingClientRect();
+   const widthLabel=document.querySelector('.patio-sheet-svg .patio-width-label').getBoundingClientRect();
+   const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+   expect(overlaps(box,gutter),'post callout clears gutter label').to.equal(false);
+   expect(overlaps(box,widthLabel),'post callout clears overall width dimension').to.equal(false);
   });
   cy.screenshot('patio-fan-panels',{capture:'viewport',overwrite:true});
  });

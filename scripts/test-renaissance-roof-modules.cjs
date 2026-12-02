@@ -46,7 +46,8 @@ assert.equal(planDolceGableInfill({
 const cover=fs.readFileSync(path.join(root,'src/components/visual3d/RenaissanceCover3D.tsx'),'utf8');
 assert.ok(cover.includes('studioRoofModules(project,width)')&&cover.includes('studioRoofModules(project,depth)'));
 const shared=fs.readFileSync(path.join(root,'src/lib/studioOverheadLayout.ts'),'utf8');
-assert.ok(shared.includes('buildPatioPanelLayout(width,4,count)')&&shared.includes('planInsulatedRoofPanels(width,48)'),'Admin fan-beam layout and normal modular fallback share the same roof path');
+assert.ok(shared.includes('buildPatioPanelLayout(width,panelWidth,targetCount,serializedSelections)')&&shared.includes('planInsulatedRoofPanels(width,48)'),
+  'Studio panel widths, saved fan slots, inch cuts and unsupported-width fallback share the Admin roof path');
 assert.ok(cover.includes('studioPanels.modules.map')&&cover.includes('gablePanels.modules.map'),
   'Studio and gable need individually drawn panel modules');
 assert.ok(cover.includes('studioPanels.seamsFt.map')&&cover.includes('gablePanels.seamsFt.map'),
