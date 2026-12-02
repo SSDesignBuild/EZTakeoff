@@ -1,4 +1,5 @@
 import type { ConsultationProject } from './consultationProject';
+import { estimatorContacts } from './estimatorContact';
 
 /**
  * S&S Estimator Supabase Auth + RLS design store.
@@ -25,8 +26,10 @@ const storage=()=>{
 };
 const store=(s:AuthSession|null)=>{
  const target=storage();if(!target)return;
+  const previous=read()?.user.id;
  if(!s)target.removeItem(SESSION_KEY);
  else target.setItem(SESSION_KEY,JSON.stringify(s));
+  if(previous!==s?.user.id)window.dispatchEvent(new Event('estimator-session-changed'));
 };
 const read=():AuthSession|null=>{
  try{
@@ -64,22 +67,45 @@ const parseSession=(data:Record<string,unknown>|null):AuthSession=>{
  };
 };
 export const currentCloudUser=()=>read()?.user??null;
+type ContactQuote={id:string;status:string;created_at:string};
+export async function listContactQuotes(contactId:string,id?:string):Promise<ContactQuote[]>{
+ const rep=(await session()).user.id;
+ const params=new URLSearchParams({select:'id,status,created_at',ghl_contact_id:'eq.'+contactId,
+  or:'(owner_id.eq.'+rep+',and(owner_id.is.null,created_by.eq.'+rep+'))',
+  sold_at:'is.null',order:'created_at.desc',limit:'50'});
+ if(id)params.set('id','eq.'+id);
+ const result=await rest('quotes?'+params);
+ if(!Array.isArray(result))throw Error('Estimator returned an invalid quote list.');
+ return result;
+}
+export async function findEstimatorContacts(term:string,signal:AbortSignal){
+ const s=await session();
+ const response=await fetch(URL_ROOT+'/rest/v1/rpc/sns_ghl_customer_quickfill_v404',{
+  method:'POST',signal,cache:'no-store',
+  headers:{apikey:PUBLISHABLE,Authorization:'Bearer '+s.access_token,'Content-Type':'application/json'},
+  body:JSON.stringify({p_search:term.trim(),p_limit:12}),
+ });
+ return estimatorContacts(await decode(response));
+}
 export async function signInEstimator(email:string,password:string){
  if(!email.trim()||!password)throw new Error('Email and password required.');
  const data=await authPost('token?grant_type=password',{email:email.trim(),password});
  const session=parseSession(data);store(session);return session.user;
 }
+let refreshing:{token:string;request:Promise<AuthSession>}|undefined;
 async function session(){
- let s=read();if(!s)throw new Error('Sign in using your Estimator account.');
- if(s.expires_at<Date.now()+60000){
-  try{
-   const refreshed=await authPost('token?grant_type=refresh_token',{
-    refresh_token:s.refresh_token,
-   });
-   s=parseSession(refreshed);store(s);
-  }catch(error){store(null);throw error;}
- }
- return s;
+ const saved=read();if(!saved)throw new Error('Sign in using your Estimator account.');
+ if(saved.expires_at>=Date.now()+60000)return saved;
+ if(refreshing?.token===saved.refresh_token)return refreshing.request;
+ const request=authPost('token?grant_type=refresh_token',{refresh_token:saved.refresh_token}).then(data=>{
+  if(read()?.refresh_token!==saved.refresh_token)throw Error('Estimator sign-in changed. Try again.');
+  const next=parseSession(data);store(next);return next;
+ }).catch(error=>{
+  if(read()?.refresh_token===saved.refresh_token)store(null);
+  throw error;
+ }).finally(()=>{if(refreshing?.request===request)refreshing=undefined;});
+ refreshing={token:saved.refresh_token,request};
+ return request;
 }
 async function rest(path:string,method='GET',body?:unknown){
  const s=await session();
@@ -116,6 +142,8 @@ export async function saveEstimatorDesign(project:ConsultationProject,
  cloudRevision:number|null,quoteId:string|null):Promise<CloudDesignRecord>{
  if(!uuid.test(project.id))throw new Error('A valid design ID is required.');
  if(quoteId!==null&&!uuid.test(quoteId))throw new Error('Quote ID must be a valid UUID.');
+ if(project.ghlContactId&&quoteId&&!(await listContactQuotes(project.ghlContactId,quoteId)).length)
+  throw Error('Choose an open quote for this lead under your Estimator account.');
  const payload=publicDesignSnapshot(project);
  let result:unknown;
  if(cloudRevision===null){

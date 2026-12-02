@@ -6,6 +6,17 @@ const api=read('src/lib/consultationCloud.ts');
 const ui=read('src/components/ConsultationCloudPanel.tsx');
 const studio=read('src/components/ConsultationStudio.tsx');
 const bridge=read('src/lib/estimatingBridge.ts');
+const load=require('./load-project-ts.cjs');
+const {estimatorContacts}=load('src/lib/estimatorContact');
+const {makeConsultationProject,updateConsultation}=load('src/lib/consultationProject');
+const {createEstimateHandoff}=load('src/lib/estimatingBridge');
+const [lead]=estimatorContacts([{id:'synthetic-lead',name:' QA Client ',address1:'1 Example Road',city:'La Vergne',state:'TN',postal_code:'37086',country:'US',email:'qa@example.invalid',phone:'555-0100',source_raw:'internal'},{id:'missing-name'}]);
+assert.deepEqual(lead,{id:'synthetic-lead',name:'QA Client',address:'1 Example Road, La Vergne, TN 37086',email:'qa@example.invalid',phone:'555-0100'});
+const {id,...client}=lead,design=makeConsultationProject('qa-design');
+const linked=updateConsultation({...design,estimatingResponse:{externalEstimateId:'older'}},{ghlContactId:id,client});
+assert.equal(linked.estimatingResponse,null);
+assert.equal(linked.revision,design.revision+1);
+assert.deepEqual(createEstimateHandoff(linked).customer,{...client,ghlContactId:id});
 assert.ok(api.includes('VITE_SUPABASE_URL')&&api.includes('VITE_SUPABASE_PUBLISHABLE_KEY'),
  'Use the scoped Estimator connection, not private credentials');
 assert.ok(!/service[_-]?role|SUPABASE_SERVICE|apikey:\\s*['"]eyJ/i.test(api),

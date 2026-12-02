@@ -313,8 +313,13 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
     return { x: snap(x), y: snap(y) };
   };
 
+  const touchDrawing=useRef<number|null>(null);
+  const suppressTouchClick=useRef(false);
+  const [lastTouchSpan,setLastTouchSpan]=useState<number|null>(null);
   const appendPoint = (point: DeckPoint) => {
     const resolved = points.length ? snapPointFromAnchor(points[points.length - 1], point) : { x: snap(point.x), y: snap(point.y) };
+    const previous=points[points.length-1];
+    if(previous&&touchDrawing.current!==null)setLastTouchSpan(Math.hypot(resolved.x-previous.x,resolved.y-previous.y));
     const next = [...points, resolved];
     commitChange((current) => ({ ...current, [activeShapeKey]: JSON.stringify(next) }));
     setSelectedIndex(next.length - 1);
@@ -330,6 +335,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   };
 
   const handleCanvasClick = (event: MouseEvent<SVGSVGElement>) => {
+    if(suppressTouchClick.current){suppressTouchClick.current=false;return;}
     const point = fromClientToModelPoint(event.clientX, event.clientY);
     if (!point) return;
     if (mode === 'concrete') {
@@ -864,8 +870,23 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
         <div className="deck-canvas-wrap centered-canvas-wrap full-grid-canvas-wrap">
           <div className="designer-scroll-shell fixed-canvas-shell no-scroll-shell">
           {points.length === 0 && <div className="empty-designer-state"><p>Click anywhere on the canvas to place point P1. Each next click places the next corner. Click back on P1 to close the shape.</p></div>}
-          {drawingSequence && points.length > 0 && <div className="empty-designer-state drawing-hint drawing-hint-bottom"><p>Place point P{points.length + 1}. When ready, click P1 to close the deck. Live segment: {previewDelta ? `${feetAndInches(previewDelta.distance)} · ΔX ${feetAndInches(Math.abs(previewDelta.dx))} · ΔY ${feetAndInches(Math.abs(previewDelta.dy))}` : 'move the cursor to preview the next segment'}</p></div>}
-          <svg ref={svgRef} viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`} className="deck-canvas" onClick={handleCanvasClick} onPointerMove={handlePointerMove} onPointerLeave={() => setPreviewPoint(null)} onLostPointerCapture={event => { if (event.target === event.currentTarget && draggingPointRef.current?.pointerId === event.pointerId) draggingPointRef.current = null; }}>
+          {drawingSequence && points.length > 0 && <div className="empty-designer-state drawing-hint drawing-hint-bottom"><p>Place point P{points.length + 1}. When ready, click P1 to close the deck. Live segment: {previewDelta ? `${feetAndInches(previewDelta.distance)} · ΔX ${feetAndInches(Math.abs(previewDelta.dx))} · ΔY ${feetAndInches(Math.abs(previewDelta.dy))}` : lastTouchSpan!==null&&points.length>1?'Last segment '+feetAndInches(lastTouchSpan):'Touch and drag or move the pointer to measure'}</p></div>}
+          <svg ref={svgRef} viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`} className="deck-canvas" style={drawingSequence&&mode==='points'?{touchAction:'none'}:undefined}
+            onPointerDown={event=>{
+              suppressTouchClick.current=false;
+              if(!event.isPrimary||event.pointerType==='mouse'||!drawingSequence||mode!=='points'||(event.target as Element).closest('.deck-point'))return;
+              touchDrawing.current=event.pointerId;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              handlePointerMove(event);
+            }}
+            onPointerUp={event=>{
+              if(touchDrawing.current!==event.pointerId)return;
+              const point=fromClientToModelPoint(event.clientX,event.clientY);
+              if(point)appendPoint({x:clamp(point.x,limits.minX,limits.maxX),y:clamp(point.y,limits.minY,limits.maxY)});
+              touchDrawing.current=null;suppressTouchClick.current=true;setPreviewPoint(null);
+            }}
+            onPointerCancel={()=>{touchDrawing.current=null;setPreviewPoint(null);}}
+            onClick={handleCanvasClick} onPointerMove={handlePointerMove} onPointerLeave={() => setPreviewPoint(null)} onLostPointerCapture={event => { if (event.target === event.currentTarget && draggingPointRef.current?.pointerId === event.pointerId) draggingPointRef.current = null; }}>
             <rect x={PADDING} y={PADDING} width={VIEW_SIZE - PADDING * 2} height={VIEW_SIZE - PADDING * 2} className="canvas-background" rx="8" />
             {(() => {
               const inchXs: number[] = [];

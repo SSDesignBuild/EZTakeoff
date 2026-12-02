@@ -102,7 +102,7 @@ describe('EZTakeoff browser release gate',()=>{
   cy.screenshot('touch-drag',{capture:'viewport',overwrite:true});
  });
  it(cases[3],()=>{open('options',1440,950);render('desktop-webgl');});
- it(cases[4],()=>{open('options',1440,950);exactButton('Edit screen room walls');let initial;fields().should('have.length',6).then($f=>{initial=[...$f].map(s=>s.value);});fields().eq(1).select('open');fields().eq(2).select('sunroom');fields().should($f=>{const a=[...$f].map(s=>s.value);expect(a[1]).eq('open');expect(a[2]).eq('sunroom');a.forEach((v,i)=>{if(i!==1&&i!==2)expect(v).eq(initial[i]);});});readSaved(p=>{expect(p.coverWallSections['edge-1'].system).eq('open');expect(p.coverWallSections['edge-2'].system).eq('sunroom');});render('mixed-wall-sections');exactButton('Edit sunroom walls');cy.get('.elite-studio-options').should('be.visible');cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});});
+ it(cases[4],()=>{open('options',1440,950);cy.get('.finish-dock-add-button').click();exactButton('Screen room');let initial;fields().should('have.length',6).then($f=>{initial=[...$f].map(s=>s.value);});fields().eq(1).select('open');fields().eq(2).select('sunroom');fields().should($f=>{const a=[...$f].map(s=>s.value);expect(a[1]).eq('open');expect(a[2]).eq('sunroom');a.forEach((v,i)=>{if(i!==1&&i!==2)expect(v).eq(initial[i]);});});readSaved(p=>{expect(p.coverWallSections['edge-1'].system).eq('open');expect(p.coverWallSections['edge-2'].system).eq('sunroom');});render('mixed-wall-sections');cy.get('.finish-dock-add-button').click();exactButton('Sunroom');cy.get('.elite-studio-options').should('be.visible');cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});});
  it(cases[5],()=>{open('options',1440,950,'stairs');render('fascia-before','beforeFascia');exactButton('Fascia');chooseFinish('fasciaMaterial','Dark Hickory','TimberTech Vintage - Dark Hickory');render('fascia-changed','afterFascia','beforeFascia');exactButton('Stairs');exactButton('Side fascia');chooseFinish('stairFasciaMaterial','Boardwalk','TimberTech Landmark - Boardwalk');render('stair-fascia-changed',null,'afterFascia');});
  it(cases[6],()=>{
   open('options',1440,950,'lighting');
@@ -131,8 +131,8 @@ describe('EZTakeoff browser release gate',()=>{
  });
  it(cases[8],()=>{
   open('options',1440,950,'wood');render('wood-frame','woodFrame');
-  exactButton('Detailed options');cy.get('#studio-detail-options').contains('button','Wood roof').scrollIntoView().click();
-  cy.get('#studio-detail-options').contains('summary','Screen room / Elite sunroom').scrollIntoView().click();
+  cy.get('.finish-dock-add-button').click();exactButton('Wood roof');
+  cy.get('.studio-setting-tabs').contains('button',/^Room$/).click();
   const enclosure=()=>cy.get('#studio-detail-options select[data-wood-field="woodEnclosure"]');
   enclosure().select('screen');readSaved(p=>expect(p.values.woodEnclosure).eq('screen'));
   render('wood-screen','woodScreen','woodFrame');
@@ -142,9 +142,9 @@ describe('EZTakeoff browser release gate',()=>{
  });
  it(cases[9],()=>{
   open('options',1440,950,'wood');render('wood-services-before','woodBare');
-  exactButton('Detailed options');cy.get('#studio-detail-options').contains('button','Wood roof').scrollIntoView().click();
+  cy.get('.finish-dock-add-button').click();exactButton('Wood roof');
   const field=id=>cy.get(`#studio-detail-options [data-wood-field="${id}"]`).scrollIntoView();
-  field('woodKneeBraces').check();field('woodGutter').check();field('woodGutterDownspouts').select('both');field('woodCeilingBacking').check();
+  field('woodKneeBraces').check();exactButton('Finishes & drainage');field('woodGutter').check();field('woodGutterDownspouts').select('both');field('woodCeilingBacking').check();
   readSaved(p=>{expect(p.values.woodKneeBraces).eq(true);expect(p.values.woodGutter).eq(true);expect(p.values.woodGutterDownspouts).eq('both');expect(p.values.woodCeilingBacking).eq(true);});
   render('wood-services-after',null,'woodBare');
  });
@@ -180,7 +180,7 @@ describe('EZTakeoff browser release gate',()=>{
   readSaved(p=>{const f=JSON.parse(p.values.housePhotoFacade);expect(f.exclusions.length).eq(1);expect(f.exclusions[0].kind).eq('Existing deck');expect(f.exclusions[0].left).closeTo(.23,.02);});
   image().scrollIntoView();cy.screenshot('facade-exclusion-editor',{capture:'viewport',overwrite:true});
   cy.get('.consultation-step-nav button').eq(2).click();render('facade-masked','maskedFacade');
-  exactButton('Detailed options');cy.get('#studio-detail-options').contains('button',/^House$/).scrollIntoView().click();
+  cy.get('.finish-dock-add-button').click();exactButton('House context');
   cy.get('#studio-detail-options').contains('summary','House context').scrollIntoView().click();
   exactButton('Restore item 1');readSaved(p=>expect(JSON.parse(p.values.housePhotoFacade).exclusions).deep.eq([]));
   render('facade-restored',null,'maskedFacade');

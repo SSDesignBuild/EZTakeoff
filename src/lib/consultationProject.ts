@@ -22,6 +22,7 @@ export interface ConsultationProject {
   title: string;
   kind: ProjectKind;
   client: ConsultationClient;
+  ghlContactId?: string;
   values: Record<string,string|number|boolean>;
   coverFamily: CoverFamily;
   coverColor: CoverColor; // Legacy field, retained as the aluminum FRAME finish.

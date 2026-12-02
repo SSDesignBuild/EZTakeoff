@@ -1,7 +1,8 @@
+import {AddressParcelLookup} from './AddressParcelLookup';
 import {PropertySitePlan} from './PropertySitePlan';
 import {HouseContextControls} from './HouseContextControls';
-import { hasScreenWalls,hasSunroomWalls } from '../lib/enclosurePerimeter';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
+import { EstimatorLeadPicker } from './EstimatorLeadPicker';
 import { lazy, Suspense, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { DeckDesigner } from './DeckDesigner';
@@ -12,6 +13,7 @@ import { loadConsultations, saveConsultations, makeConsultationProject, updateCo
   type PhotoCalibration } from '../lib/consultationProject';
 import { saveHousePhoto, readHousePhoto, deleteHousePhoto } from '../lib/consultationPhoto';
 import { createEstimateHandoff, parseEstimateResponse, makeAcceptedScope, downloadJson, selectedPricedTier } from '../lib/estimatingBridge';
+import { StaffLibrary } from './StaffLibrary';
 import { ConsultationCloudPanel } from './ConsultationCloudPanel';
 import { ConsultationFinishDock } from './ConsultationFinishDock';
 import { ConsultationDetailsPanel, type ConsultationDetailSection } from './ConsultationDetailsPanel';
@@ -78,7 +80,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const [notice,setNotice]=useState('');
   const [overlay,setOverlay]=useState(false);
   const [lightingPreview,setLightingPreview]=useState(false);
-  const [expandedView,setExpandedView]=useState(false);
+  const [viewFraction,setViewFraction]=useState(.50);
   const [fitRequest,setFitRequest]=useState(0);
   const [inspectorSection,setInspectorSection]=useState<ConsultationDetailSection|null>(null);
   const [detailsFocusRequest,setDetailsFocusRequest]=useState(0);
@@ -86,7 +88,6 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     if(!inspectorSection||!detailsFocusRequest)return;
     const frame=window.requestAnimationFrame(()=>{
       const panel=document.getElementById('studio-detail-options');
-      panel?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
       panel?.focus({preventScroll:true});
     });
     return ()=>window.cancelAnimationFrame(frame);
@@ -102,11 +103,10 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const handoff=useMemo(()=>createEstimateHandoff(project),[project]);
   const currentTier=selectedPricedTier(project);
   useEffect(()=>{
-    const resize=()=>setViewportHeight(Math.max(window.innerWidth<700?280:360,
-      Math.min(expandedView?1000:700,window.innerHeight-(expandedView?180:410))));
+    const resize=()=>setViewportHeight(Math.max(220,Math.round(window.innerHeight*viewFraction)));
     resize();window.addEventListener('resize',resize);
     return ()=>window.removeEventListener('resize',resize);
-  },[expandedView]);
+  },[viewFraction]);
   useEffect(()=>{
     let alive=true,activeUrl:string|null=null;
     readHousePhoto(project.id).then((blob)=>{
@@ -151,7 +151,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     catch(error){setNotice(error instanceof Error?error.message:String(error));}
     finally{setRenderBusy(false);}
   };
-  const changeStep=(next:Step)=>{setStep(next);window.scrollTo({top:0,behavior:'smooth'});};
+  const changeStep=(next:Step)=>{setStep(next);window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};
   const openPlans=()=>{
     try{navigate(openConsultationInTakeoff(project).href);}
     catch(error){setNotice(error instanceof Error?error.message:'Could not open the Takeoff copy. Keep this design open and try again.');}
@@ -160,10 +160,12 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     setLayoutMode(mode);changeStep('layout');
   };
   const requestDetails=(section:string)=>{
+    if(section==='privacy'){setInspectorSection('privacy');setDetailsFocusRequest(value=>value+1);return;}
     if(section==='screen'||section==='sunroom'){
       const action=enclosureQuickAction(project,section);
       if(Object.keys(action.patch).length)onChange(action.patch);
-      setInspectorSection(action.section);setNotice(action.message);
+      setInspectorSection(action.section==='cover'?'screen':action.section);
+      setNotice(action.message);
       setDetailsFocusRequest(value=>value+1);return;
     }
     if(section==='concrete'){editLayout('concrete');return;}
@@ -210,8 +212,10 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           {photoError&&<p role="alert">{photoError}</p>}
         </div>
         <div className="consultation-form">
+          <EstimatorLeadPicker key={project.id} linked={!!project.ghlContactId} onSelect={({id,...client})=>onChange({ghlContactId:id,client})}/>
           <label>Customer name<input value={project.client.name} onChange={(e)=>setClient('name',e.target.value)} placeholder="Homeowner's name"/></label>
           <label>Property address<input value={project.client.address} onChange={(e)=>setClient('address',e.target.value)} placeholder="Project location"/></label>
+          <AddressParcelLookup address={project.client.address} stored={project.values.propertySitePlan} onFound={site=>setValue('propertySitePlan',JSON.stringify(site))}/>
           <div className="consultation-form-two">
             <label>Phone<input value={project.client.phone} onChange={(e)=>setClient('phone',e.target.value)} placeholder="Phone"/></label>
             <label>Email<input type="email" value={project.client.email} onChange={(e)=>setClient('email',e.target.value)} placeholder="Email"/></label>
@@ -250,8 +254,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     {(step==='options'||step==='render')&&<section className="studio-live-section" aria-label="Live design workbench">
       <div className="studio-workbench-intro">
         <div><p className="eyebrow">{step==='options'?'Step 3 / Live materials':'Step 4 / Review & export'}</p>
-          <h3>{step==='options'?'See every choice come together':'Your outdoor living design'}</h3>
-          <p>{step==='options'?'Choose a part below the model, then browse its finishes. Rotate or zoom to see the details.':'Review the design together, save a concept image, then open the plans and material list.'}</p>
+          <h3>{step==='options'?'Materials & finishes':'Design review'}</h3>
         </div>
         <button type="button" className="ghost-btn small-btn" onClick={()=>editLayout('points')}>Edit layout</button>
       </div>
@@ -268,15 +271,8 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
               <button type="button" aria-pressed={lightingPreview} onClick={()=>setLightingPreview(true)}>Evening</button>
             </div>
             <div className="studio-view-actions">
-              <button type="button" className="ghost-btn small-btn" aria-expanded={!!inspectorSection}
-                onClick={()=>setInspectorSection(current=>current?null:'deck')}>Detailed options</button>
-              {hasScreenWalls(project)&&<button type="button" className="ghost-btn small-btn"
-                onClick={()=>{setInspectorSection('cover');setDetailsFocusRequest(value=>value+1);}}>Edit screen room walls</button>}
-              {hasSunroomWalls(project)&&<button type="button" className="ghost-btn small-btn"
-                onClick={()=>{setInspectorSection('sunroom');setDetailsFocusRequest(value=>value+1);}}>Edit sunroom walls</button>}
               <button type="button" className="ghost-btn small-btn" onClick={()=>setFitRequest(current=>current+1)}>Fit design</button>
-              <button type="button" className="ghost-btn small-btn" aria-pressed={expandedView}
-                onClick={()=>setExpandedView(current=>!current)}>{expandedView?'Standard size':'Expand view'}</button>
+              <label className="studio-view-size">View height<input type="range" min=".32" max=".76" step=".02" value={viewFraction} onChange={event=>setViewFraction(Number(event.target.value))}/></label>
               <button type="button" className="secondary-btn small-btn" disabled={renderBusy} onClick={preview}>
                 {renderBusy?'Saving…':'Save image'}</button>
             </div>
@@ -285,9 +281,9 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <Live3D project={project} photoUrl={photoUrl} photoMode={overlay}
               viewportHeight={viewportHeight} lightingPreview={lightingPreview} fitRequest={fitRequest}/>
           </Suspense>
-          <ConsultationFinishDock project={project} onChange={onChange} onRequestDetails={requestDetails}
+          <ConsultationFinishDock project={project} onChange={onChange} onRequestDetails={requestDetails} onShowFinishes={()=>setInspectorSection(null)}
             details={inspectorSection&&<ConsultationDetailsPanel photoUrl={photoUrl} project={project} onChange={onChange}
-              section={inspectorSection} onSectionChange={setInspectorSection}
+              section={inspectorSection}
               onClose={()=>setInspectorSection(null)} onEditLayout={editLayout}/>}/>
         </div>
       </div>
@@ -393,6 +389,20 @@ export function ConsultationStudio(){
     if(!projectId)return;
     setProjects((current)=>current.map((p)=>p.id===projectId?updateConsultation(p,changes):p));
   };
+  const openRemote=(remote:ConsultationProject)=>{
+      // Opening a cloud revision replaces only that matching local record.
+      // A photo that was already saved in this browser is kept unchanged.
+      setProjects(current=>{
+        const prior=current.find(p=>p.id===remote.id);
+        return [{...remote,values:{fasciaHouseSide:true,...remote.values},photoPresent:prior?.photoPresent??false},
+          ...current.filter(p=>p.id!==remote.id)];
+      });
+      navigate('/consultation/'+remote.id);
+  };
+  const photoRestored=(id:string)=>{
+      setProjects(current=>current.map(p=>p.id===id?
+        updateConsultation(p,{photoPresent:true,values:{...p.values,housePhotoFacade:''}}):p));
+  };
   return <div className={'consultations-shell studio-workspace'+(project?' studio-workspace--editing':'')}>
     <div className={project?'studio-workspace-strip':'consultations-banner'}>
       {project?<button type="button" className="ghost-btn small-btn" onClick={()=>navigate('/consultation')}>← All consultations</button>:
@@ -404,19 +414,8 @@ export function ConsultationStudio(){
     </div>
     <details className="studio-save-sync">
       <summary>Save & sync <span>Private cloud projects and property photos</span></summary>
-    <ConsultationCloudPanel project={project??null} onOpen={(remote)=>{
-      // Opening a cloud revision replaces only that matching local record.
-      // A photo that was already saved in this browser is kept unchanged.
-      setProjects(current=>{
-        const prior=current.find(p=>p.id===remote.id);
-        return [{...remote,values:{fasciaHouseSide:true,...remote.values},photoPresent:prior?.photoPresent??false},
-          ...current.filter(p=>p.id!==remote.id)];
-      });
-      navigate('/consultation/'+remote.id);
-    }} onPhotoRestored={(id)=>{
-      setProjects(current=>current.map(p=>p.id===id?
-        updateConsultation(p,{photoPresent:true,values:{...p.values,housePhotoFacade:''}}):p));
-    }}/>
+      <StaffLibrary project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
+      <ConsultationCloudPanel project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
     </details>
     {project?<ConsultationEditor key={project.id} project={project} onChange={update} saveError={saveError}/>:
       <section className="consultation-list">

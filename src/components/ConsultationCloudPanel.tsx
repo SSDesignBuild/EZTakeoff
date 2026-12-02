@@ -1,10 +1,9 @@
-import {ClientReviewPanel} from './ClientReviewPanel';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
 import {readHousePhoto,saveHousePhoto} from '../lib/consultationPhoto';
 import {
  cloudConfigured,currentCloudUser,signInEstimator,signOutEstimator,
- listEstimatorDesigns,saveEstimatorDesign,isValidQuoteId,
+ listEstimatorDesigns,saveEstimatorDesign,isValidQuoteId,listContactQuotes,
  uploadEstimatorHousePhoto,downloadEstimatorHousePhoto,
  type CloudDesignRecord,
 } from '../lib/consultationCloud';
@@ -20,6 +19,8 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
  const [email,setEmail]=useState('');
  const [password,setPassword]=useState('');
  const [quoteId,setQuoteId]=useState('');
+ const [contactQuotes,setContactQuotes]=useState<Awaited<ReturnType<typeof listContactQuotes>>>([]);
+ const [quoteStatus,setQuoteStatus]=useState('');
  const [items,setItems]=useState<CloudDesignRecord[]>([]);
  const [loadedVersions,setLoadedVersions]=useState<Record<string,number>>(()=>{
   try{
@@ -34,6 +35,17 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
+ useEffect(()=>{
+  let active=true;
+  setContactQuotes([]);setQuoteStatus('');
+  if(user&&project?.ghlContactId){
+   setQuoteStatus('Loading your Estimator quotes…');
+   listContactQuotes(project.ghlContactId).then(rows=>{
+    if(active){setContactQuotes(rows);setQuoteStatus(rows.length?'':'No open quotes found for this lead.');}
+   }).catch(()=>{if(active)setQuoteStatus('Could not load quotes from Estimator.');});
+  }
+  return ()=>{active=false;};
+ },[user?.id,project?.ghlContactId,project?.id]);
  const reload=async()=>{
   const rows=await listEstimatorDesigns();setItems(rows);
   return rows;
@@ -153,10 +165,15 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
   </form>:<>
    <p className="muted">Signed in: {user.email??'Estimator team member'}</p>
    {project&&<div className="consultation-form" style={{maxWidth:720}}>
-    <label>Estimator quote ID (optional)
+    {project.ghlContactId?<><label>Estimator quote for this lead
+     <select value={quoteId} onChange={e=>setQuoteId(e.target.value)}>
+      <option value="" disabled={!!items.find(item=>item.id===project.id)?.quote_id}>Save design without adding a quote link</option>
+      {quoteId&&!contactQuotes.some(row=>row.id===quoteId)&&<option value={quoteId}>Existing quote link · {quoteId.slice(-8)}</option>}
+      {contactQuotes.map(row=><option key={row.id} value={row.id}>{row.status||'Quote'} · {new Date(row.created_at).toLocaleDateString()} · {row.id.slice(-8)}</option>)}
+     </select></label>{quoteStatus&&<small role="status">{quoteStatus}</small>}</>:<label>Estimator quote ID (optional)
      <input type="text" value={quoteId} placeholder="Paste the quote UUID to link this design"
        onChange={e=>setQuoteId(e.target.value)} />
-    </label>
+    </label>}
     <p className="muted">Quote assignment is checked by database permissions. Saving never changes Estimator prices or overwrites previous design revisions.</p>
     <button className="secondary-btn" type="button" disabled={busy} onClick={save}>
       {busy?'Saving…':'Save this design to secure cloud'}
@@ -170,7 +187,6 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
       </button>
     </div>}
    </div>}
-   {project&&items.find(item=>item.id===project.id&&item.owner_id===user.id)&&<ClientReviewPanel key={project.id} record={items.find(item=>item.id===project.id&&item.owner_id===user.id)!}/>}
    <div style={{marginTop:16}}>
     <div className="consultation-list-heading">
      <h4>Team-accessible designs ({items.length})</h4>

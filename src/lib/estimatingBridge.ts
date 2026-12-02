@@ -25,7 +25,7 @@ export interface EstimateHandoffV1 {
   projectId:string;
   revision:number;
   exportedAt:string;
-  customer:{name:string;address:string;phone:string;email:string};
+  customer:{name:string;address:string;phone:string;email:string;ghlContactId?:string};
   project:{kind:string;coverFamily:string;coverColor:string;coverRoofColor:string;coverCeilingFinish:string;coverScreenColor:string;coverRoofStyle:string;coverFraming:string;coverMount:string;coverTrussMount:string;coverScreenStyle:string;photoAttachedToThisPayload:false};
   geometry:{footprint:{x:number;y:number}[];areaSqFt:number;deckHeightFt:number;stairCount:number;
     siteConcreteAreas:SiteConcreteAreaPlan[];siteConcreteQuantitiesValid:boolean};
@@ -141,7 +141,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   return {
     schemaVersion:1,messageType:'sns.eztakeoff.estimate-request',
     projectId:project.id,revision:project.revision,exportedAt:new Date().toISOString(),
-    customer:{...project.client},
+    customer:{...project.client,...(project.ghlContactId?{ghlContactId:project.ghlContactId}:{})},
     project:{kind:project.kind,coverFamily:project.coverFamily,coverColor:project.coverColor,
       coverRoofColor:project.coverRoofColor??'White',coverCeilingFinish:project.coverCeilingFinish??'White',
       coverScreenColor:screenColor,

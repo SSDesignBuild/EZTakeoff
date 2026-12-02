@@ -2,6 +2,10 @@ const assert=require('node:assert/strict'),load=require('./load-project-ts.cjs')
 const {makeCountyParcelDataset,lookupCountyParcels,parcelAddressMatches}=load('src/lib/parcelLibrary');
 const {proposeVisibleFacade,suggestFacadeCorners,suggestFacadeOpenings}=load('src/lib/housePhotoSuggestions');
 const {importParcel}=load('src/lib/propertySitePlan');
+const {davidsonAddress}=load('src/lib/addressParcel');
+assert.deepEqual(davidsonAddress('1 Public Square, Nashville, TN 37201'),{street:'1 PUBLIC SQ',city:'NASHVILLE',zip:'37201'});
+assert.equal(davidsonAddress('1 Public Square, La Vergne, TN 37086'),null);
+assert.equal(davidsonAddress('Nashville TN'),null);
 const ring=[[-86,36],[-85.9999,36],[-85.9999,35.9999],[-86,35.9999],[-86,36]];
 const feature=(id,address)=>({type:'Feature',properties:{...(id?{PARCELID:id}:{}),SITUS:address,OWNER:'Private owner test',VALUE:200000},geometry:{type:'Polygon',coordinates:[ring]}});
 const source={name:'Synthetic licensed data',date:'2026-12-01',reference:'Synthetic fixture'};

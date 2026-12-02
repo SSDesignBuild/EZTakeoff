@@ -250,7 +250,7 @@ export function changeCoverFinishStyle(project:ConsultationProject,id:CoverFamil
   if(project.coverFamily===id)return {};
   const item=coverVisualProducts.find(style=>style.id===id);
   if(!item||coverFinishStyleIssue(project,id))return {};
-  return {coverFamily:item.id,kind:item.id==='none'?'deck':'covered-deck',
+  return {...(id!=='none'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')?{values:{...project.values,woodRoofEnabled:false}}:{}),coverFamily:item.id,kind:item.id==='none'?'deck':'covered-deck',
     coverColor:item.colors.includes(project.coverColor)?project.coverColor:item.colors[0],
     coverRoofStyle:item.roofStyles.includes(project.coverRoofStyle??'studio')?project.coverRoofStyle:'studio',
     coverAccentEnd:['Contempo','Classico'].includes(item.id)?'curved':'straight',

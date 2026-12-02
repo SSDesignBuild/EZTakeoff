@@ -1,6 +1,6 @@
 import {clientReviewEnabled} from '../lib/clientReviewFeature';
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
-import {guestReviewRpc} from '../lib/consultationCloud';
+import {reviewRpc as guestReviewRpc} from '../lib/staffLibrary';
 import {applyReviewPatch,REVIEW_FIELDS,REVIEW_LABELS,type ReviewSession,type ReviewPatch,type ReviewField} from '../lib/clientReview';
 const Live3D=lazy(()=>import('./Consultation3D').then(m=>({default:m.Consultation3D})));
 export function ClientReviewPage(){

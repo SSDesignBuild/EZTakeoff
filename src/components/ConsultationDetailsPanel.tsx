@@ -11,19 +11,18 @@ import { EliteSunroomStudioOptions } from './EliteSunroomStudioOptions';
 import { DeckGateEditor } from './DeckGateEditor';
 import { deckVisualProducts } from '../data/visualCatalog';
 
-export type ConsultationDetailSection='deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates'|'house'|'wood';
+export type ConsultationDetailSection='deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates'|'house'|'wood'|'privacy'|'screen';
 const sections:{id:ConsultationDetailSection;label:string}[]=[
   {id:'deck',label:'Deck & trim'},{id:'railing',label:'Railing'},
   {id:'stairs',label:'Stairs'},{id:'skirting',label:'Skirting'},
   {id:'cover',label:'Cover & screens'},{id:'sunroom',label:'Sunroom'},
-  {id:'gates',label:'Gates'},{id:'house',label:'House'},{id:'wood',label:'Wood roof'},
+  {id:'gates',label:'Gates'},{id:'house',label:'House'},{id:'wood',label:'Wood roof'},{id:'privacy',label:'Privacy walls'},{id:'screen',label:'Screen walls'},
 ];
 const number=(value:unknown,fall:number)=>Number.isFinite(Number(value))?Number(value):fall;
-export function ConsultationDetailsPanel({project,onChange,section,onSectionChange,onClose,onEditLayout,photoUrl=null}:{
+export function ConsultationDetailsPanel({project,onChange,section,onClose,onEditLayout,photoUrl=null}:{
   project:ConsultationProject;
   onChange:(patch:Partial<ConsultationProject>)=>void;
   section:ConsultationDetailSection;
-  onSectionChange:(section:ConsultationDetailSection)=>void;
   onClose:()=>void;
   onEditLayout:(mode:'stairs'|'railing')=>void;
   photoUrl?:string|null;
@@ -32,13 +31,9 @@ export function ConsultationDetailsPanel({project,onChange,section,onSectionChan
   const setValue=(key:string,value:string|number|boolean)=>onChange({values:{...project.values,[key]:value}});
   const updateValues=(updater:(current:ConsultationProject['values'])=>ConsultationProject['values'])=>onChange({values:updater(project.values)});
   return <aside id="studio-detail-options" tabIndex={-1} className="studio-inspector" aria-label="Detailed design options" style={{scrollMarginTop:24}}>
-    <header className="studio-inspector-heading"><div><span className="eyebrow">Design details</span><h3>Make it yours</h3></div>
-      <button type="button" className="ghost-btn small-btn" aria-label="Close detailed options" onClick={onClose}>Close ×</button>
+    <header className="studio-inspector-heading"><h3>{sections.find(item=>item.id===section)?.label}</h3>
+      <button type="button" className="ghost-btn small-btn" onClick={onClose}>Back to finishes</button>
     </header>
-    <nav className="studio-inspector-sections" aria-label="Detailed option sections">
-      {sections.filter(item=>item.id!=='sunroom'||hasSunroomWalls(project)).map(item=><button
-        type="button" key={item.id} aria-pressed={section===item.id} onClick={()=>onSectionChange(item.id)}>{item.label}</button>)}
-    </nav>
     <div className="studio-inspector-body">
       {section==='deck'&&<><ManufacturerBoardPicker values={project.values} onValues={values=>onChange({values})}/>
         <ConsultationDeckFinishes values={project.values} onValues={values=>onChange({values})}/></>}
@@ -106,7 +101,7 @@ export function ConsultationDetailsPanel({project,onChange,section,onSectionChan
         </article>
       </>}
       {section==='skirting'&&<ConsultationSkirtingOptions values={project.values} onValuesChange={updateValues}/>}
-      {section==='cover'&&<ManufacturerCoverPicker project={project} onChange={onChange}/>}
+      {(section==='cover'||section==='privacy'||section==='screen')&&<ManufacturerCoverPicker project={project} onChange={onChange} section={section}/>}
       {section==='sunroom'&&hasSunroomWalls(project)&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange}/>}
       {section==='wood'&&<StudioWoodRoofControls project={project} onChange={onChange}/>}
       {section==='house'&&<HouseContextControls photoUrl={photoUrl} model={model} values={project.values} onChange={values=>onChange({values})}/>}

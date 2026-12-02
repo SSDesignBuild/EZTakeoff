@@ -207,10 +207,7 @@ const {ConsultationFinishDock}=load('src/components/ConsultationFinishDock.tsx')
 const {ManufacturerCoverPicker}=load('src/components/ConsultationVisualPickers.tsx');
 const coverMarkup=renderToStaticMarkup(React.createElement(ManufacturerCoverPicker,{project:covered,onChange(){}}));
 const coverCards=coverMarkup.match(/<button\b[^>]*class="manufacturer-cover-card[^>]*>[\s\S]*?<\/button>/g)||[];
-assert.equal(coverCards.filter(card=>/ disabled=""/.test(card)).length,4,
-  'Detailed cover controls also disable None, Fresco, Aria and Solé while an Elite sunroom is installed');
-assert.ok(coverCards.filter(card=>/ disabled=""/.test(card)).every(card=>card.includes('Change the room type in details first.')),
-  'Incompatible detailed cover choices explain how to deliberately change the room without dropping saved scope');
+assert.equal(coverCards.length,0,'A selected roof must use the single finish gallery in the dock');
 const markup=renderToStaticMarkup(React.createElement(ConsultationFinishDock,{project:withStairs,onChange(){}}));
 assert.ok(markup.includes('role="tablist"')&&markup.includes('role="tabpanel"'));
 assert.ok(markup.includes('aria-selected="true"')&&markup.includes('aria-pressed="true"'));

@@ -4,7 +4,7 @@ type CountyParcelDataset=CountyParcelMetadata&{geo:{type:'FeatureCollection';fea
 const DB='sns-authorized-county-parcels',STORE='counties';
 const MAX_BYTES=100*1024*1024,MAX_FEATURES=200000;
 export function normalizeParcelAddress(raw:string){
- const abbr:Record<string,string>={street:'st',road:'rd',avenue:'ave',drive:'dr',lane:'ln',court:'ct',circle:'cir',boulevard:'blvd',highway:'hwy',place:'pl',terrace:'ter',parkway:'pkwy',north:'n',south:'s',east:'e',west:'w'};
+ const abbr:Record<string,string>={street:'st',road:'rd',avenue:'ave',drive:'dr',lane:'ln',court:'ct',circle:'cir',boulevard:'blvd',highway:'hwy',place:'pl',terrace:'ter',square:'sq',parkway:'pkwy',north:'n',south:'s',east:'e',west:'w'};
  return raw.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(/\s+/).map(w=>abbr[w]??w).join(' ');
 }
 export function parcelAddressMatches(address:string,id:string,query:string){

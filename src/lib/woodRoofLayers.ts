@@ -19,7 +19,7 @@ export function readWoodLayers(v:WoodValues){
   roofColor:str(v.woodShingleColor,'Charcoal'),membraneColor:str(v.woodMembraneColor,'#535357'),
   polySystem:str(v.woodPolySystem,'Hercules')==='Apollo'?'Apollo':'Hercules',polyColor:str(v.woodPolyColor,'Clear'),polyWidthIn:num(v.woodApolloCoverageIn,0,0,96),polyThicknessMm:num(v.woodApolloThicknessMm,0,0,32),polyMaxSpacingIn:num(v.woodPolySupportSpacingIn,19,6,36),polySupportWidthIn:num(v.woodPolySupportWidthIn,1.5,1.5,5.5),polySupportDepthIn:num(v.woodPolySupportDepthIn,1.5,1.5,5.5),
   ceilingPlane:v.woodCeilingPlane==='sloped'?'sloped' as const:'flat' as const,
-  ceilingFaceIn:num(v.woodCeilingFaceIn,5.5,1,16),ceilingThicknessIn:num(v.woodCeilingThicknessIn,.75,.25,1.5),ceilingColor:str(v.woodCeilingColor,'#c4a276'),ceilingDropIn:num(v.woodCeilingDropIn,2,0,18),
+  ceilingFaceIn:num(v.woodCeilingFaceIn,5.5,1,16),ceilingThicknessIn:num(v.woodCeilingThicknessIn,.75,.25,1.5),ceilingColor:str(v.woodCeilingColor,'#c4a276'),ceilingDirection:v.woodCeilingDirection==='up-slope'?'up-slope' as const:'cross-slope' as const,ceilingDropIn:num(v.woodCeilingDropIn,v.woodCeilingPlane==='sloped'?0:2,0,18),
   fasciaHeightIn:num(v.woodTrimFasciaIn,7.25,3.5,14),fasciaThicknessIn:num(v.woodTrimFasciaThicknessIn,.75,.25,2),trimColor:str(v.woodTrimColor,'#f4f2eb'),
   wrapThicknessIn:num(v.woodWrapThicknessIn,.75,.018,1.5),wrapColor:str(v.woodWrapColor,'#f4f2eb'),
   soffitMaterial:v.woodSoffitMaterial==='pvc'?'pvc' as const:'vinyl' as const,soffitFaceIn:num(v.woodSoffitFaceIn,12,3,24),soffitThicknessIn:num(v.woodSoffitThicknessIn,.375,.125,.75),
@@ -64,9 +64,7 @@ export function woodCeilingSurface(c:Frame,faces:WoodRoofFace[],frameParts:WoodS
  if(c.ceiling==='none'||!faces.length)return null;
  const axis=c.shape==='gable'?0:2,slope=c.pitch/12,cos=1/Math.hypot(1,slope),th=d.ceilingThicknessIn/12;
  const roofAt=(u:number)=>{const face=faces.find(f=>u>=Math.min(f.corners[0][axis],f.corners[3][axis])-EPS&&u<=Math.max(f.corners[0][axis],f.corners[3][axis])+EPS);if(!face)return NaN;const [a,,,b]=face.corners;return a[1]+(b[1]-a[1])*(u-a[axis])/(b[axis]-a[axis]);};
- const wrap=c.beamWrap==='none'?0:(c.beamWrap==='coil'?Math.min(d.wrapThicknessIn,.032):d.wrapThicknessIn)/12;
- const beams=frameParts.filter(p=>['beam','ridge','ledger','existing-bearing'].includes(p.kind));
- const clearance=Math.max(0,...beams.flatMap(p=>{const b=bounds(p);return [b.lo[axis],b.hi[axis],(b.lo[axis]+b.hi[axis])/2].map(u=>roofAt(u)-b.lo[1]+wrap).filter(Number.isFinite);}),...frameParts.filter(p=>p.kind==='rafter').map(p=>({'2x6':5.5,'2x8':7.25,'2x10':9.25,'2x12':11.25}[p.section]??0)/12/cos));
+ const clearance=Math.max(0,...frameParts.filter(p=>p.kind==='rafter').map(p=>({'2x6':5.5,'2x8':7.25,'2x10':9.25,'2x12':11.25}[p.section]??0)/12/cos));
  const verticalThickness=d.ceilingPlane==='sloped'?th/cos:th;
  const topAt=(x:number,z:number)=>d.ceilingPlane==='sloped'?roofAt(axis===0?x:z)-clearance-d.ceilingDropIn/12:c.baseY+c.clearHeight-d.ceilingDropIn/12;
  const bottomAt=(x:number,z:number)=>topAt(x,z)-verticalThickness;
@@ -214,35 +212,60 @@ export function addWoodRoofLayers(values:WoodValues,c:Frame,faces:WoodRoofFace[]
  if(c.ceiling!=='none'&&d.ceilingPlane==='sloped'){
   const surface=woodCeilingSurface(c,faces,frameParts,d)!;
   const axis=surface.axis,along=axis===0?2:0,origin=axis===0?c.x:c.z,span=axis===0?c.width:c.depth,loAlong=along===0?c.x:c.z,hiAlong=loAlong+frameLength;
-  const wrap=c.postWrap==='none'?0:(c.postWrap==='coil'?Math.min(d.wrapThicknessIn,.032):d.wrapThicknessIn)/12;
-  const posts=frameParts.filter(p=>p.kind==='post').map(p=>bounds(p));
+  // End finish boards at the supporting members. Their depth does not set the finish datum.
+  const barriers=frameParts.filter(p=>['post','beam','ridge','ledger','existing-bearing'].includes(p.kind)).map(p=>{
+    const {lo,hi}=bounds(p);
+    const finish=p.kind==='post'?c.postWrap:c.beamWrap;
+    const wrap=finish==='none'?0:(finish==='coil'?Math.min(d.wrapThicknessIn,.032):d.wrapThicknessIn)/12;
+    return {lo:lo.map((n,i)=>i===1?n:n-wrap),hi:hi.map((n,i)=>i===1?n:n+wrap)};
+  });
   const ridge=c.shape==='gable'?span/2:null;
   const zones=ridge===null?[[0,span]]:[[0,ridge],[ridge,span]];
-  const project=(u:number,t:number,y:number):WoodPoint=>axis===0?[u,y,t]:[t,y,u];
-  const top=(u:number,t:number)=>surface.topAt(axis===0?u:t,axis===0?t:u);
+  const point=(u:number,t:number,drop:number):WoodPoint=>{
+    const x=axis===0?u:t,z=axis===0?t:u;
+    return [x,surface.topAt(x,z)-drop,z];
+  };
+  const acrossSlope=d.ceilingDirection==='cross-slope';
   for(const [start,end] of zones){
-   const slices=[...cuts(end-start,d.ceilingFaceIn/12*cos).map(u=>u+start+origin),...posts.flatMap(p=>[p.lo[axis]-wrap,p.hi[axis]+wrap]).filter(u=>u>origin+start+EPS&&u<origin+end-EPS)].sort((a,b)=>a-b).filter((u,i,list)=>!i||u-list[i-1]>EPS);
-   for(let i=1;i<slices.length;i++){
-    const a=slices[i-1],b=slices[i];let runs:[number,number][]=[[loAlong,hiAlong]];
-    for(const post of posts){if(post.hi[axis]+wrap<=a+EPS||post.lo[axis]-wrap>=b-EPS)continue;
-     if(Math.min(top(a,loAlong),top(b,loAlong))-surface.verticalThickness>=post.hi[1]-EPS)continue;
-     const l=post.lo[along]-wrap,r=post.hi[along]+wrap;runs=runs.flatMap(([u,v])=>r<=u+EPS||l>=v-EPS?[[u,v]]:[[u,Math.max(u,l)],[Math.min(v,r),v]].filter(q=>q[1]-q[0]>EPS) as [number,number][]);
+    const cutAxis=acrossSlope?axis:along,runAxis=acrossSlope?along:axis;
+    const left=acrossSlope?origin+start:loAlong,right=acrossSlope?origin+end:hiAlong;
+    const runStart=acrossSlope?loAlong:origin+start,runEnd=acrossSlope?hiAlong:origin+end;
+    const faceStep=d.ceilingFaceIn/12*(acrossSlope?cos:1);
+    const sliceEdges=[...cuts(right-left,faceStep).map(n=>n+left),
+      ...barriers.flatMap(q=>[q.lo[cutAxis],q.hi[cutAxis]]).filter(n=>n>left+EPS&&n<right-EPS)
+    ].sort((a,b)=>a-b).filter((n,i,list)=>!i||n-list[i-1]>EPS);
+    for(let i=1;i<sliceEdges.length;i++){
+      const a=sliceEdges[i-1],b=sliceEdges[i];
+      let runs:number[][]=[[runStart,runEnd]];
+      for(const barrier of barriers){
+        if(barrier.hi[cutAxis]<=a+EPS||barrier.lo[cutAxis]>=b-EPS)continue;
+        const low=Math.max(runStart,barrier.lo[runAxis]),high=Math.min(runEnd,barrier.hi[runAxis]);
+        if(high<=low+EPS)continue;
+        const elevations=acrossSlope?[point(a,low,0)[1],point(b,high,0)[1]]:[point(low,a,0)[1],point(high,b,0)[1]];
+        if(Math.min(...elevations)-surface.verticalThickness>=barrier.hi[1]-EPS||Math.max(...elevations)<=barrier.lo[1]+EPS)continue;
+        runs=runs.flatMap(([u,v])=>high<=u||low>=v?[[u,v]]:[[u,Math.min(v,low)],[Math.max(u,high),v]].filter(([l,r])=>r-l>EPS));
+      }
+      for(const [u,v] of runs){
+        const ring=(drop:number)=>acrossSlope?[point(a,u,drop),point(b,u,drop),point(b,v,drop),point(a,v,drop)]:
+          [point(u,a,drop),point(v,a,drop),point(v,b,drop),point(u,b,drop)];
+        const length=(v-u)/(acrossSlope?1:cos),width=(b-a)/(acrossSlope?cos:1);
+        add('ceiling',c.ceiling==='tongue-groove'?'Sloped tongue-and-groove ceiling board':'Sloped vinyl beadboard ceiling panel',
+          prism(ring(surface.verticalThickness),ring(0)),length,`${fmt(width)} effective face / ${d.ceilingThicknessIn} in`,d.ceilingColor,width*length);
+      }
     }
-    for(const [u,v] of runs){if(v-u<EPS)continue;const ring=(drop:number)=>[project(a,u,top(a,u)-drop),project(b,u,top(b,u)-drop),project(b,v,top(b,v)-drop),project(a,v,top(a,v)-drop)];
-     add('ceiling',c.ceiling==='tongue-groove'?'Sloped tongue-and-groove ceiling board':'Sloped vinyl beadboard ceiling panel',prism(ring(surface.verticalThickness),ring(0)),v-u,`${fmt((b-a)/cos)} effective face / ${d.ceilingThicknessIn} in`,d.ceilingColor,(b-a)/cos*(v-u));}
-   }
   }
-  issues.push('Sloped ceiling finish follows the measured roof planes with clearances below beam packs. Sloped attachment/backing and fixture box details require project-specific review; flat backing must not be reused.');
+  issues.push('Sloped ceiling finish follows the measured roof planes at the rafter undersides, trimmed at beams and posts. Sloped attachment/backing and fixture box details require project-specific review; flat backing must not be reused.');
  }
  // Flat ceiling below the lowest beam bottom, with measured individual boards.
  // Not a structural suspended-ceiling approval; no hidden phantom ceiling beams.
  if(c.ceiling!=='none'&&d.ceilingPlane==='flat'){
   const y=c.baseY+c.clearHeight-d.ceilingDropIn/12,th=d.ceilingThicknessIn/12,step=d.ceilingFaceIn/12;
-  const across=c.shape==='gable'?c.width:c.depth;const slices=cuts(across,step);for(let i=1;i<slices.length;i++){
-   const lo:WoodPoint=c.shape==='gable'?[c.x+slices[i-1],y-th,c.z]:[c.x,y-th,c.z+slices[i-1]],hi:WoodPoint=c.shape==='gable'?[c.x+slices[i],y,c.z+c.depth]:[c.x+c.width,y,c.z+slices[i]];
+  const widthAxis=(c.shape==='gable')===(d.ceilingDirection==='cross-slope')?0:2;
+  const across=widthAxis===0?c.width:c.depth,boardLength=widthAxis===0?c.depth:c.width;const slices=cuts(across,step);for(let i=1;i<slices.length;i++){
+   const lo:WoodPoint=widthAxis===0?[c.x+slices[i-1],y-th,c.z]:[c.x,y-th,c.z+slices[i-1]],hi:WoodPoint=widthAxis===0?[c.x+slices[i],y,c.z+c.depth]:[c.x+c.width,y,c.z+slices[i]];
    // Leave a tiny visual groove between board faces; exact effective width in BOM.
-   hi[c.shape==='gable'?0:2]-=Math.min(.015/12,(slices[i]-slices[i-1])*.05);
-   addBox('ceiling',c.ceiling==='tongue-groove'?'Tongue-and-groove ceiling board':'Vinyl beadboard ceiling panel',lo,hi,frameLength,`${fmt(slices[i]-slices[i-1])} effective face / ${d.ceilingThicknessIn} in`,c.ceiling==='vinyl-beadboard'?'#f3f2eb':d.ceilingColor);
+   hi[widthAxis]-=Math.min(.015/12,(slices[i]-slices[i-1])*.05);
+   addBox('ceiling',c.ceiling==='tongue-groove'?'Tongue-and-groove ceiling board':'Vinyl beadboard ceiling panel',lo,hi,boardLength,`${fmt(slices[i]-slices[i-1])} effective face / ${d.ceilingThicknessIn} in`,c.ceiling==='vinyl-beadboard'?'#f3f2eb':d.ceilingColor);
   }
   if(d.ceilingBacking){
    const height=d.ceilingBackingDepthIn/12,width=1.5/12,topY=y+height,axis=alongAxis,cross=axis===0?2:0,acrossOrigin=cross===0?c.x:c.z;
@@ -252,7 +275,7 @@ export function addWoodRoofLayers(values:WoodValues,c:Frame,faces:WoodRoofFace[]
     const rafterStations=[...new Set(framed.map(p=>{const b=bounds(p);return Math.round((b.lo[axis]+b.hi[axis])/2*1e8)/1e8;}))];
     for(const t of rafterStations){
      const conflicts=structural.filter(p=>p.p.kind==='post'&&t+width/2>p.lo[axis]+EPS&&t-width/2<p.hi[axis]-EPS&&topY>p.lo[1]+EPS&&y<p.hi[1]-EPS).map(p=>[p.lo[cross],p.hi[cross]]).sort((a,b)=>a[0]-b[0]);
-     let spans:[[number,number]]|[number,number][]=[[acrossOrigin,acrossOrigin+across]];
+     let spans:[[number,number]]|[number,number][]=[[acrossOrigin,acrossOrigin+(cross===0?c.width:c.depth)]];
      for(const [lo,hi] of conflicts)spans=spans.flatMap(([a,b])=>b<=lo||a>=hi?[[a,b]]:[[a,Math.max(a,lo)],[Math.min(b,hi),b]].filter(q=>q[1]-q[0]>EPS) as [number,number][]);
      for(const [a,b] of spans){if(b-a<width)continue;
       const point=(u:number,h:number,v:number):WoodPoint=>axis===0?[v,h,u]:[u,h,v];

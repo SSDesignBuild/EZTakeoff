@@ -144,11 +144,12 @@ export interface ConsultationFinishDockProps {
   /** Layout-dependent additions open the corresponding existing editor. */
   onRequestDetails?:(section:string)=>void;
   details?:ReactNode;
+  onShowFinishes?:()=>void;
 }
 
 /** A compact catalog at the bottom of the live 3D workbench. Every selection
  * updates the same saved project values used by drawings and takeoff. */
-export function ConsultationFinishDock({project,onChange,onRequestDetails,details}:ConsultationFinishDockProps){
+export function ConsultationFinishDock({project,onChange,onRequestDetails,details,onShowFinishes}:ConsultationFinishDockProps){
   const uid=useId().replace(/:/g,'');
   const [activeId,setActiveId]=useState('deck');
   const [revealed,setRevealed]=useState<FinishDockCategory|null>(null);
@@ -169,6 +170,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
   const concreteIssues=active.category==='concrete'&&area?resolveConcreteAppearance(area).issues:[];
   const mode=modes[active.category]??active.mode??(active.category==='add-ons'?'post':'style');
   const activateTab=(item:FinishDockTab)=>{
+    onShowFinishes?.();
     setActiveId(item.id);
     setModes(previous=>({...previous,[item.category]:item.mode??(item.category==='add-ons'?'post':'style')}));
   };
@@ -496,9 +498,13 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
       if(!installedTabs.some(tab=>tab.category==='breaker'))onChange({values:changeFinishCourseCount(values,'breaker',1)});
       setActiveId('breaker-1');setRevealed(null);setMenuOpen(false);
     }},
+    {label:'Deck & trim settings',action:()=>requestDetails('deck')},
+    {label:'Skirting',action:()=>requestDetails('skirting')},
+    {label:'Gates',action:()=>requestDetails('gates')},
     {label:'Stairs',action:()=>requestDetails('stairs')},
     {label:'Railing',action:()=>installedTabs.some(tab=>tab.category==='railing')?openCategory('railing'):requestDetails('railing')},
     {label:'Patio cover',action:()=>openCategory('cover')},
+    ...(project.coverFamily!=='none'?[{label:'Cover settings',action:()=>requestDetails('cover')},{label:'Privacy wall',action:()=>requestDetails('privacy')}]:[]),
     {label:'Wood roof',action:()=>requestDetails('wood')},
     {label:'House context',action:()=>requestDetails('house')},
     {label:'Screen room',action:()=>requestDetails('screen')},
@@ -510,8 +516,8 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     <div className="finish-dock-navigation">
       <div className="finish-dock-tabs" role="tablist" aria-label="Design finish categories" ref={tabsRef} onKeyDown={tabKeys}>
         {tabs.map(item=><button type="button" role="tab" key={item.id} id={uid+'-tab-'+item.id}
-          aria-selected={active.id===item.id} aria-controls={uid+'-panel'} tabIndex={active.id===item.id?0:-1}
-          className={active.id===item.id?'is-active':''} onClick={()=>activateTab(item)}>{item.label}</button>)}
+          aria-selected={!details&&active.id===item.id} aria-controls={uid+'-panel'} tabIndex={active.id===item.id?0:-1}
+          className={!details&&active.id===item.id?'is-active':''} onClick={()=>activateTab(item)}>{item.label}</button>)}
       </div>
       <div className="finish-dock-add">
         <button type="button" className="finish-dock-add-button" ref={addButton}
@@ -532,7 +538,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
         </div>}
       </div>
     </div>
-    <div id={uid+'-panel'} role="tabpanel" aria-labelledby={uid+'-tab-'+active.id} className="finish-dock-panel">
+    {details?<div className="finish-dock-details">{details}</div>:<div id={uid+'-panel'} role="tabpanel" aria-labelledby={uid+'-tab-'+active.id} className="finish-dock-panel">
       <div className="finish-dock-toolbar">
         <div className="finish-dock-selection">
           <span>{active.label}</span><strong title={selectedTitle}>{selectedTitle||'Choose a feature'}</strong>
@@ -561,8 +567,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
           active.category==='breaker'?'breaker-boards':active.category==='deck'?'materials':active.category
         )}>Details <ExternalLinkIcon/></button>}
       </div>
-    </div>
-    {details&&<div className="finish-dock-details">{details}</div>}
+    </div>}
     <span className="finish-dock-sr-only" role="status" aria-live="polite">{announcement}</span>
   </section>;
 }

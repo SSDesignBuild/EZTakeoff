@@ -19,5 +19,20 @@ for(const shape of ['lean-to','gable'])for(const pitch of [1,4,8])for(const plan
  if(plane==='sloped')assert.ok(m.issues.some(i=>i.includes('Sloped attachment/backing')));
 }
 const k=woodKStyleProfile(6,.032);near(k.widthFt,.5);near(k.backHeightFt,5/12);near(k.bottomWidthFt,3.85/12);assert.ok(k.section.flat().every(Number.isFinite));
+for(const direction of ['up-slope','cross-slope'])for(const thickness of [.5,.75]){
+ const model=planWoodRoof({...base,woodRoofShape:'lean-to',woodRafterSize:'2x6',woodBeamSize:'2x12',woodCeilingPlane:'sloped',woodCeilingDirection:direction,woodCeilingThicknessIn:thickness});
+ const [a,,,b]=model.faces[0].corners;
+ const slope=(b[1]-a[1])/(b[2]-a[2]),factor=Math.hypot(1,slope);
+ const boards=model.parts.filter(part=>part.kind==='ceiling');
+ assert.ok(boards.length);
+ for(const board of boards){
+  const top=board.vertices.slice(board.vertices.length/2),bottom=board.vertices.slice(0,top.length);
+  const box=bounds(board);
+  const face=direction==='up-slope'?box.hi[0]-box.lo[0]:(box.hi[2]-box.lo[2])*factor;
+  assert.ok(face>0&&face<=5.5/12+1e-7);
+  for(const vertex of top)near(vertex[1],a[1]+(vertex[2]-a[2])*slope-5.5/12*factor);
+  for(const vertex of bottom)near(vertex[1],a[1]+(vertex[2]-a[2])*slope-(5.5+thickness)/12*factor);
+ }
+}
 assert.deepEqual(sanitizeConstructionPreferences({woodStock2x6:'20,8,8,12',woodPostSize:'8x8',approval:'approved',woodBeamPlies:4,footingDepthIn:18}),{woodPostSize:'8x8',footingDepthIn:18,woodStock2x6:'8,12,20'});assert.equal(projectConstructionPreferences().woodCeilingPlane,'sloped');
 console.log(`PASS R7: ${solidCount} closed ceiling solids, two roof families, three pitches, preserved flat option, K-style nominal envelope, construction preference validation.`);

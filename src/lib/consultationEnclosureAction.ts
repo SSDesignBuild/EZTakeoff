@@ -2,6 +2,12 @@ import type { ConsultationProject } from './consultationProject';
 /** Quick-add changes only the enclosure/required cover choice. Existing
  * dimensions, saved wall options, deck and finishes remain editable. */
 export function enclosureQuickAction(project:ConsultationProject,kind:'screen'|'sunroom'){
+ if(project.coverFamily==='none'&&(project.values?.woodRoofEnabled===true||project.values?.woodRoofEnabled==='true')){
+  const patch:Partial<ConsultationProject>=project.values.woodEnclosure===kind?{}:{
+   values:{...project.values,woodEnclosure:kind},
+  };
+  return {patch,section:'wood' as const,message:'Configure the measured wood structure '+kind+' walls.'};
+ }
  const isSunroom=kind==='sunroom';
  const selected=isSunroom?'elite-add-a-room':
   project.coverScreenStyle?.startsWith('dolce-')?project.coverScreenStyle:'dolce-open-view';
