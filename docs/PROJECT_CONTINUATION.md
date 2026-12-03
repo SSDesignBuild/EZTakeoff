@@ -1,10 +1,10 @@
 # EZTakeoff project continuation
 
-Updated 2026-12-03 05:48 UTC. Read [AGENTS.md](../AGENTS.md) and the [reference UI acceptance checklist](https://github.com/SSDesignBuild/EZTakeoff/blob/29efa7976d2bfd7a3f553efa6512706297303a4e/docs/OWNER_UI_REFERENCE.md).
+Updated 2026-12-03 05:56 UTC. Read [AGENTS.md](../AGENTS.md) and the [reference UI acceptance checklist](https://github.com/SSDesignBuild/EZTakeoff/blob/4998ee4fad139ae089e440bb48f08b4c4155a0f8/docs/OWNER_UI_REFERENCE.md).
 
 ## Release and owner acceptance
 
-[PR 45](https://github.com/SSDesignBuild/EZTakeoff/pull/45) is open on `release/r7-signature-20261202`. Source `29efa7976d2bfd7a3f553efa6512706297303a4e` descends from the previous Ready mobile preview `6d1e5cd` and requested baseline `f540145`. The [reference UI Git build](https://app.netlify.com/projects/eztakeoff/deploys/6b11028a85b2e5d227aa32bf) is in progress. Production remains Ready at `348cd6dbf36d03145c14b6feb7dad256b74f7cad`, deploy `6b0e67648a235a0db167964b`. Owner approval gates any merge.
+[PR 45](https://github.com/SSDesignBuild/EZTakeoff/pull/45) is open on `release/r7-signature-20261202`. Source `4998ee4fad139ae089e440bb48f08b4c4155a0f8` descends from the previous Ready mobile preview `6d1e5cd` and requested baseline `f540145`. The [reference UI Git build](https://app.netlify.com/projects/eztakeoff/deploys/6b11045c6b87d0065477ffa8) is in progress. Prior commit `29efa79` passed regressions and build, and 18 of 21 browser cases. The follow-up keeps the open Project menu above the panels, hides it from hit testing while closed, and handles absent pre-save wall settings in the test. Production remains Ready at `348cd6dbf36d03145c14b6feb7dad256b74f7cad`, deploy `6b0e67648a235a0db167964b`. Owner approval gates any merge.
 
 ## Reference UI pass
 
@@ -16,4 +16,4 @@ Independent Edge review passed at 390 × 844, 768 × 1024 and 960 × 922 after f
 
 The [video results](https://github.com/SSDesignBuild/EZTakeoff/blob/6d1e5cdc9d0ea5a1ceba6a2fe128a7546f4e48b0/docs/OWNER_REVIEW_MOBILE.md) record local WhisperX, the CAD and Classico fan fixes, wood drainage, photo draft and icons. Private footage and supplier PDFs stay in owner storage. No feature backlog work proceeds until the owner accepts the reference UI.
 
-The dedicated EZTakeoff database `izepxyqeizhiwmulvrwa` has the confirmed master admin and shared-defaults migration `20261203013900_shared_construction_defaults`. Auth uses the approved PR activation route until release. The Estimator source is 1.0.61 build 436. Use the matching Mac mini checkout for future native changes and keep the separate pricing authority. [Estimator contract](https://github.com/SSDesignBuild/EZTakeoff/blob/29efa7976d2bfd7a3f553efa6512706297303a4e/docs/ESTIMATOR_BRIDGE_V1.md). External guest sharing still requires staging and all-service parity. Wilson and Rutherford exports, complex home measurements, independent CAD re-save and physical iPhone/iPad acceptance remain open. No new dependencies or paid services.
+The dedicated EZTakeoff database `izepxyqeizhiwmulvrwa` has the confirmed master admin and shared-defaults migration `20261203013900_shared_construction_defaults`. Auth uses the approved PR activation route until release. The Estimator source is 1.0.61 build 436. Use the matching Mac mini checkout for future native changes and keep the separate pricing authority. [Estimator contract](https://github.com/SSDesignBuild/EZTakeoff/blob/4998ee4fad139ae089e440bb48f08b4c4155a0f8/docs/ESTIMATOR_BRIDGE_V1.md). External guest sharing still requires staging and all-service parity. Wilson and Rutherford exports, complex home measurements, independent CAD re-save and physical iPhone/iPad acceptance remain open. No new dependencies or paid services.
