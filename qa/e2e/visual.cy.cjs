@@ -75,7 +75,7 @@ function render(name,alias,previous,selector=canvas,captureTop=false){
   if(previous){const before=frames.get(previous);expect(before,'previous stable rendered frame').to.exist;expect(changedPixels(before.data,p.data),'changed rendered pixels').greaterThan(7);}
   capture=p;
  }).then(()=>{if(alias)frames.set(alias,capture);cy.log(name+': '+capture.visible+' visible pixels, '+capture.colors+' quantized colors');});
- if(captureTop)cy.scrollTo('top',{duration:0});
+ if(captureTop)cy.scrollTo('top',{duration:0,ensureScrollable:false});
  cy.screenshot(name,{capture:'viewport',overwrite:true});
 }
 function wallSystemField(){return cy.contains('#studio-detail-options label','Wall system').find('select');}
@@ -153,7 +153,7 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('.finish-dock-add-button').click();menuItem('Sunroom');
   cy.get('.elite-studio-options').should('be.visible');
   cy.get('.elite-studio-options select').first().should('have.css','-webkit-text-fill-color','rgb(24, 50, 48)');
-  cy.scrollTo('top',{duration:0});
+  cy.scrollTo('top',{duration:0,ensureScrollable:false});
   cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});
  });
  it(cases[5],()=>{open('options',1440,950,'stairs');render('fascia-before','beforeFascia');exactButton('Fascia');chooseFinish('fasciaMaterial','Dark Hickory','TimberTech Vintage - Dark Hickory');render('fascia-changed','afterFascia','beforeFascia');exactButton('Stairs');exactButton('Side fascia');chooseFinish('stairFasciaMaterial','Boardwalk','TimberTech Landmark - Boardwalk');render('stair-fascia-changed',null,'afterFascia');});
