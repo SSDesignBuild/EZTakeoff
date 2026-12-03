@@ -1,6 +1,6 @@
 import {clientReviewEnabled} from '../lib/clientReviewFeature';
 import {EZTakeoffLogo} from './EZTakeoffLogo';
-import {lazy,Suspense,useEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {reviewRpc as staffReviewRpc} from '../lib/staffLibrary';
 import {guestReviewRpc as estimatorReviewRpc} from '../lib/consultationCloud';
 import {applyReviewPatch,REVIEW_FIELDS,REVIEW_LABELS,type ReviewSession,type ReviewPatch,type ReviewField} from '../lib/clientReview';
@@ -11,12 +11,44 @@ export function ClientReviewPage({estimator=false}:{estimator?:boolean}){
  return <GuestReview key={String(estimator)+token} token={token} estimator={estimator}/>;
 }
 function GuestReview({token,estimator}:{token:string;estimator:boolean}){
- const visit=useRef('');
- const [session,setSession]=useState<ReviewSession|null>(null),[patch,setPatch]=useState<ReviewPatch>({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[evening,setEvening]=useState(false),[fit,setFit]=useState(0);const viewed=useRef(false);
+ const visit=useRef({id:'',visibleFrame:false,sending:false,recorded:false});
+ const [session,setSession]=useState<ReviewSession|null>(null),[patch,setPatch]=useState<ReviewPatch>({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[evening,setEvening]=useState(false),[fit,setFit]=useState(0);
  const request=<T,>(name:'sns_review_open'|'sns_review_check'|'sns_review_view'|'sns_review_submit',data:Record<string,unknown>={})=>estimator?estimatorReviewRpc<T>(name,{p_token:token,...data}):staffReviewRpc<T>(name,{p_token:token,...data});
- const open=async()=>{setBusy(true);setError('');try{const s=await request<ReviewSession>('sns_review_open');if(!s?.snapshot||s.snapshot.schemaVersion!==1)throw Error('Invalid review snapshot.');visit.current=crypto.randomUUID();viewed.current=false;setSession(s);setPatch(s.proposal??{});}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
- const id=session?.id;useEffect(()=>{if(!id)return;let active=true;const check=async()=>{try{await request('sns_review_check');}catch{if(active){setSession(null);setPatch({});setError('The review link has expired, been revoked or cannot be validated. Open it again to retry.');}}};const interval=window.setInterval(check,30000);window.addEventListener('focus',check);return()=>{active=false;clearInterval(interval);window.removeEventListener('focus',check);};},[id,token]);
- const reportViewed=()=>{if(viewed.current||!session||document.visibilityState!=='visible')return;viewed.current=true;(estimator?estimatorReviewRpc('sns_review_visit_v1',{p_token:token,p_visit:visit.current}):request('sns_review_view')).catch(()=>{viewed.current=false;});};
+ const open=async()=>{setBusy(true);setError('');try{const s=await request<ReviewSession>('sns_review_open');if(!s?.snapshot||s.snapshot.schemaVersion!==1)throw Error('Invalid review snapshot.');visit.current={id:crypto.randomUUID(),visibleFrame:false,sending:false,recorded:false};setSession(s);setPatch(s.proposal??{});}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
+ const sendVisibleVisit=useCallback(async()=>{
+  const current=visit.current;
+  if(!current.visibleFrame||current.sending||current.recorded||document.visibilityState!=='visible')return;
+  current.sending=true;
+  try{
+   if(estimator)await estimatorReviewRpc('sns_review_visit_v1',{p_token:token,p_visit:current.id});
+   else await staffReviewRpc('sns_review_view',{p_token:token});
+   current.recorded=true;
+  }catch{
+   // The server may already have recorded this visit. Reuse its id on the next successful check.
+  }finally{current.sending=false;}
+ },[estimator,token]);
+ const id=session?.id;
+ useEffect(()=>{
+  if(!id)return;
+  let active=true;
+  const check=async()=>{
+   try{
+    await request('sns_review_check');
+    if(active)await sendVisibleVisit();
+   }catch{
+    if(active){setSession(null);setPatch({});setError('The review link has expired, been revoked or cannot be validated. Open it again to retry.');}
+   }
+  };
+  const interval=window.setInterval(check,30000);
+  window.addEventListener('focus',check);
+  window.addEventListener('online',check);
+  return ()=>{active=false;clearInterval(interval);window.removeEventListener('focus',check);window.removeEventListener('online',check);};
+ },[id,token,sendVisibleVisit]);
+ const reportViewed=()=>{
+  if(!session||document.visibilityState!=='visible')return;
+  visit.current.visibleFrame=true;
+  void sendVisibleVisit();
+ };
  const submit=async()=>{if(!session)return;setBusy(true);setError('');try{const result=await request<{proposal_version:number}>('sns_review_submit',{p_patch:patch,p_expected:session.proposal_version});setSession({...session,proposal_version:result.proposal_version,proposal:patch});setMessage('Your proposed finishes were sent to S&S. They are not an approved construction or price change.');}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
  const enabled=clientReviewEnabled()&&/^[a-f0-9]{64}$/.test(token);
  let preview=session?.snapshot;try{if(session)preview=applyReviewPatch(session.snapshot,patch,session.options);}catch{/* invalid server response is not applied */}

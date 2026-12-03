@@ -1,6 +1,8 @@
 import type {ConsultationProject} from './consultationProject';
 import {deckVisualProducts,getDeckVisualProduct,coverFrameColors,coverRoofColors,coverCeilingFinishes} from '../data/visualCatalog';
 import {finishDockRailProduct} from './consultationFinishDock';
+import {getLightingProduct} from '../data/lightingCatalog';
+import {validateBoundary} from './propertySitePlan';
 export const REVIEW_FIELDS=['deckingMaterial','railingColor','coverColor','coverRoofColor','coverCeilingFinish','coverScreenColor'] as const;
 export type ReviewField=typeof REVIEW_FIELDS[number];
 export type ReviewPatch=Partial<Record<ReviewField,string>>;
@@ -8,20 +10,46 @@ export type ReviewOptions=Partial<Record<ReviewField,string[]>>;
 export type ReviewSession={id:string;expires_at:string;revision:number;snapshot:ConsultationProject;options:ReviewOptions;proposal:ReviewPatch;proposal_version:number;editable:boolean};
 export type ReviewLinkRow={id:string;revision:number;expires_at:string;revoked_at:string|null;opened_at:string|null;viewed_at:string|null;submitted_at:string|null;proposal:ReviewPatch;proposal_version:number;editable:boolean};
 export const REVIEW_LABELS:Record<ReviewField,string>={deckingMaterial:'Deck board',railingColor:'Railing finish',coverColor:'Patio cover frame',coverRoofColor:'Roof color',coverCeilingFinish:'Ceiling finish',coverScreenColor:'Screen frame'};
+function reviewRailDataValid(values:ConsultationProject['values']){
+ try{
+  return ['railCoverage','manualRailingEdges','houseEdgeIndices'].every(key=>{
+   const raw=values[key];if(raw===undefined||raw==='')return true;
+   if(typeof raw!=='string'||raw.length>16384)return false;
+   const items:unknown=JSON.parse(raw);
+   if(!Array.isArray(items)||items.length>128)return false;
+   const edge=(n:unknown)=>typeof n==='number'&&Number.isInteger(n)&&n>=0&&n<=999;
+   return key==='railCoverage'?items.every(s=>s&&edge(s.edgeIndex)&&Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.start>=0&&s.end>s.start&&s.end<=3000&&['level','angled'].includes(s.kind??'level')):items.every(edge);
+  });
+ }catch{return false;}
+}
 /** Staff preflight uses category names only. The server remains authoritative. */
-export function omittedReviewScope(project:ConsultationProject):string[]{
+export function omittedReviewScope(project:ConsultationProject,estimator=false):string[]{
  const v=project.values,flag=(k:string)=>v[k]===true||v[k]==='true';
  const saved=(k:string)=>v[k]!==undefined&&!['','[]','{}','null'].includes(String(v[k]).trim());
  const labels:string[]=[];
  if(project.kind!=='deck'||project.coverFamily!=='none')labels.push('Patio cover and room geometry');
  if(flag('woodRoofEnabled'))labels.push('Wood roof, enclosure and electrical layout');
  if(flag('multiTierEnabled'))labels.push('Lower deck tier');
- if(['deckShape','lockedPosts','beamEdits','customBeamYs'].some(saved))labels.push('Drawn perimeter or custom framing');
- if(Number(v.stairCount??0)>0||Number(v.stairEdgeIndex??-1)!==-1||['deckGateEntries','additionalStairs'].some(saved))labels.push('Stairs and gates');
+ let edges=4,unsupportedShape=saved('deckShape');
+ if(estimator&&unsupportedShape){
+  try{
+   const raw=JSON.parse(String(v.deckShape)),points=validateBoundary(raw);
+   edges=points.length;
+   unsupportedShape=edges!==raw.length||edges>128||points.some(p=>Math.max(Math.abs(p.x),Math.abs(p.y))>1000);
+  }catch{unsupportedShape=true;}
+ }
+ if(unsupportedShape||['lockedPosts','beamEdits','customBeamYs'].some(saved))labels.push('Drawn perimeter or custom framing');
+ if(estimator&&!reviewRailDataValid(v))labels.push('Railing edge layout');
+ const count=Number(v.stairCount??0),edge=Number(v.stairEdgeIndex??-1);
+ const unsupportedStairs=estimator?!((count===0&&edge===-1)||(count===1&&Number.isInteger(edge)&&edge>=0&&edge<edges)):(count>0||edge!==-1);
+ if(unsupportedStairs||['deckGateEntries','additionalStairs'].some(saved))labels.push('Stairs and gates');
+ if(estimator&&['stairTreadStyle','stairRiserStyle','stairFasciaMaterial'].some(k=>v[k]!==undefined&&
+  !['match','auto','fascia','open','match-fascia'].includes(String(v[k]))&&!getDeckVisualProduct(v[k])))labels.push('Stair finish selection');
  if(flag('skirtingEnabled')||flag('drinkRail'))labels.push('Skirting or drink rail');
  if(flag('houseContextEnabled')||project.photoPresent||saved('housePhotoModel'))labels.push('House and photo context');
  if(saved('siteConcreteAreas')||saved('propertySitePlan')||saved('existingSiteItems'))labels.push('Site layout, concrete or existing items');
- if(['lightingPostFixture','lightingPostCapFixture','lightingStairFixture','lightingDeckFixture'].some(k=>saved(k)&&v[k]!=='none')||Number(v.patioFanCount)>0||Number(v.patioCanLightCount)>0)labels.push('Fixtures and evening lighting');
+ const fixtures={lightingPostFixture:'post',lightingPostCapFixture:'post-cap',lightingStairFixture:'stair',lightingDeckFixture:'deck'};
+ if(Object.entries(fixtures).some(([key,category])=>saved(key)&&v[key]!=='none'&&(!estimator||getLightingProduct(v[key])?.category!==category))||Number(v.patioFanCount)>0||Number(v.patioCanLightCount)>0)labels.push('Fixtures and evening lighting');
  return labels;
 }
 export function reviewLinkActivity(row:ReviewLinkRow,revision:number,now=Date.now()){

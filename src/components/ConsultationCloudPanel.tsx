@@ -44,8 +44,10 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
   try{
    await prepareEstimatorDesignImage(record,accountId);
    if(currentCloudUser()?.id===accountId)setMessage('Cloud revision '+record.current_revision+' and its job design image are saved.');
+   return true;
   }catch{
    if(currentCloudUser()?.id===accountId)setMessage('Cloud revision '+record.current_revision+' is saved. Its job image is pending. Use Prepare job image to retry.');
+   return false;
   }
  };
  useEffect(()=>{
@@ -218,7 +220,15 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
     </div>}
    </div>}
    {clientReviewEnabled()&&items.filter(item=>item.id===project?.id&&item.quote_id&&item.owner_id===user.id).map(item=>
-    <ClientReviewPanel key={item.id} record={item} estimator onAccepted={async()=>{await reload();setMessage('Proposal saved as a new design revision. Reopen it before continuing.');}}/>)}
+    <ClientReviewPanel key={item.id} record={item} estimator onAccepted={async()=>{
+      const updated=(await reload()).find(row=>row.id===item.id);
+      if(!updated||currentCloudUser()?.id!==user.id)return;
+      const imageReady=await prepareImage(updated,user.id);
+      if(currentCloudUser()?.id!==user.id)return;
+      const pricing=updated.design_json.estimateHandoff?'The updated takeoff is ready to reprice in Estimator.'
+        :'Reopen the design and select its Estimator lead to prepare the revised takeoff.';
+      setMessage('Proposal accepted. '+pricing+(imageReady?'':' The job image is pending. Use Prepare job image to retry.'));
+    }}/>)}
    <div style={{marginTop:16}}>
     <div className="consultation-list-heading">
      <h4>{estimatorDesignId?'Saved design':'Team-accessible designs ('+items.length+')'}</h4>

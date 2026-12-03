@@ -278,7 +278,7 @@ export async function downloadEstimatorHousePhoto(designId:string):Promise<Blob|
 
 // Owner-only review RPCs use the same authenticated Estimator session. Guest
 // access uses a random capability in POST bodies, not an Estimator session.
-export async function ownerReviewRpc<T>(name:'sns_review_create'|'sns_review_list'|'sns_review_revoke'|'sns_review_accept',body:Record<string,unknown>):Promise<T>{return await rest('rpc/'+name,'POST',body) as T;}
+export async function ownerReviewRpc<T>(name:'sns_review_create'|'sns_review_list'|'sns_review_revoke'|'sns_review_accept'|'sns_review_accept_priced_v1'|'sns_review_preview_snapshot_v1',body:Record<string,unknown>):Promise<T>{return await rest('rpc/'+name,'POST',body) as T;}
 export async function guestReviewRpc<T>(name:'sns_review_open'|'sns_review_check'|'sns_review_view'|'sns_review_visit_v1'|'sns_review_submit',body:Record<string,unknown>):Promise<T>{
  if(!cloudConfigured())throw new Error('Client review is not configured.');
  const response=await fetch(URL_ROOT+'/rest/v1/rpc/'+name,{method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{apikey:PUBLISHABLE,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body)});
