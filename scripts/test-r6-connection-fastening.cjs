@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),React=require('react'),THREE=require('three');
 const {load,renderedMeshes}=require('./lib/three-mesh-test.cjs');
-const {buildDeckModel}=load('src/lib/deckModel'),{buildConstructionAssembly}=load('src/lib/constructionAssembly'),{calculateEstimate}=load('src/lib/estimate');
+const {buildDeckModel,buildLowerTierDeckModel}=load('src/lib/deckModel'),{buildConstructionAssembly}=load('src/lib/constructionAssembly'),{calculateEstimate}=load('src/lib/estimate');
 const {planDeckStairSupport}=load('src/lib/deckStairSupport'),{planConstructionStair}=load('src/lib/constructionStairs');
 const {planDirectFinishSupport}=load('src/lib/deckFinishSupportDirect');
 const {planWoodRoof,woodScheduleKey}=load('src/lib/woodRoofModel'),{sheathingSupports,planSheathingPanelFasteners}=load('src/lib/woodSheathingFasteners');
@@ -28,6 +28,21 @@ for(const mutate of [{straightHangerReference:''},{straightHangerSize:'2x12'},{c
  const job=calculateEstimate('decks',{...scheduled,...mutate});assert.ok(!job.materials.some(m=>m.name===scheduled.straightHangerHeaderNail));
  if(!mutate.connectorFastenerChoice)assert.ok(job.validationIssues.some(i=>i.includes('Reviewed fastener schedule')));
 }
+const mixedTiers={...scheduled,joistSizeChoice:'auto',straightHangerSize:'2x8',boardRun:'width',multiTierEnabled:true,
+ lowerDeckShape:JSON.stringify(rect(8,15,4,12)),lowerDeckHeight:3,lowerCustomBeamYs:'[0.5,14]'};
+const mainTier=buildDeckModel(mixedTiers),lowerTier=buildLowerTierDeckModel(mixedTiers);
+assert.equal(mainTier.joistSize,'2x8');assert.equal(lowerTier.joistSize,'2x10');
+assert.ok(mainTier.joistHangers>0&&lowerTier.joistHangers>0);
+const mixedOrder=calculateEstimate('decks',mixedTiers);
+const hangerHolds=order=>order.validationIssues.filter(issue=>issue.includes('straight hangers carry'));
+assert.deepEqual(hangerHolds(mixedOrder).map(issue=>issue.split(' straight')[0]),['Lower deck']);
+assert.equal(mixedOrder.materials.find(row=>row.name===scheduled.straightHangerHeaderNail).quantity,mainTier.joistHangers*4);
+const otherConnections=[mainTier,lowerTier].reduce((total,tier)=>total+tier.angledJoistHangers+tier.postBases+tier.lateralLoadBrackets+tier.rafterTies,0);
+assert.equal(mixedOrder.materials.find(row=>row.name==='Connector nails for other unscheduled hardware').quantity,(otherConnections+lowerTier.joistHangers)*10);
+const lowerReviewed=calculateEstimate('decks',{...mixedTiers,straightHangerSize:'2x10'});
+assert.deepEqual(hangerHolds(lowerReviewed).map(issue=>issue.split(' straight')[0]),['Main deck']);
+const sameSize=calculateEstimate('decks',{...mixedTiers,lowerCustomBeamYs:'[0.5,7,14]'});
+assert.deepEqual(hangerHolds(sameSize),[]);
 let contacts=0,headers=0,nails=0;
 for(const boardRun of ['width','projection'])for(const points of [rect(),rect(26,24,5,7).reverse()])for(const count of [1,3]){
  const v=vals({boardRun,deckShape:JSON.stringify(points),pictureFrameCount:count,breakerBoardCount:count}),a=buildConstructionAssembly(v),m=a.tiers[0].deck,p=m.finishSupport;

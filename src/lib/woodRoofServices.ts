@@ -102,8 +102,8 @@ export function planWoodDrainage(v:WoodValues,c:WoodRoofPlan['config'],gutters:W
    if(q.hangerSpacingIn>=4){const count=Math.ceil(setout.lengthFt/ft(q.hangerSpacingIn))+1;
     mat(spec('Gutter hangers',q.hangerSku),count,'ea',setout.eave+'; maximum '+q.hangerSpacingIn+' in spacing, including both ends');
     if(q.hangerScrews)mat(spec('Gutter hanger screws',q.hangerScrewSku),count*q.hangerScrews,'ea',q.hangerScrews+' per hanger');
-    else issues.push('Set screws per hanger under Finishes & drainage for the selected hanger and fascia.');
-   }else issues.push('Set gutter hanger spacing under Finishes & drainage using the selected hanger schedule.');
+    else issues.push('Set screws per hanger in Drainage for the selected hanger and fascia.');
+   }else issues.push('Set gutter hanger spacing in Drainage using the selected hanger schedule.');
   }
   if(setout?.outletFt===undefined)continue;
   // Each gutter half has its own low end. Use modeled ring vertices rather
@@ -204,7 +204,7 @@ export function planWoodDrainage(v:WoodValues,c:WoodRoofPlan['config'],gutters:W
    if(q.strapSpacingIn>=6)strapMaterials(id,Math.ceil(len/ft(q.strapSpacingIn))+1);
   }
  }
- if(routes.length&&q.strapSpacingIn<6)issues.push('Set downspout strap spacing under Finishes & drainage for the selected strap.');
- if(routes.length&&q.strapSpacingIn>=6&&!q.strapScrews)issues.push('Set screws per strap under Finishes & drainage for the post mounting surface.');
+ if(routes.length&&q.strapSpacingIn<6)issues.push('Set downspout strap spacing in Drainage for the selected strap.');
+ if(routes.length&&q.strapSpacingIn>=6&&!q.strapScrews)issues.push('Set screws per strap in Drainage for the post mounting surface.');
  if(q.outlets!=='none'){if(q.gradeInPerFt<=0)issues.push('Gutter grade is zero. Specify intended slope and confirm discharge.');issues.push('Downspout setout follows measured gutter outlets, upper offsets and actual exterior post faces. Confirm outlet hole/fit, actual fitting sockets, strap fit, hydraulic capacity and discharge clearance; net cuts are not stock lengths.');}
  return {parts,materials,issues,notes,routes};}

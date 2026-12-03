@@ -554,11 +554,17 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
   ptSurfaceFasteners+=woodFasciaFastenerAllowance;
   const totalDeckAreaForNails = Math.max(0, Number(deck.area || 0)) + (lowerDeck ? Math.max(0, Number(lowerDeck.area || 0)) : 0);
   const fastenerSchedule=deckFastenerSchedule(inputs);
+  const hasReviewedHangerSchedule=fastenerSchedule.nailsFor(fastenerSchedule.size).length>0;
   let connectorAllowance=0,matchedHangers=0;
   const scheduledNails:MaterialItem[]=[];
+  const hangerScheduleIssues:string[]=[];
   for(const tier of fastenerTiers){
     const model=tier.model,scheduled=fastenerSchedule.nailsFor(model.joistSize);
     connectorAllowance+=10*(model.angledJoistHangers+model.postBases+model.lateralLoadBrackets+model.rafterTies+(scheduled.length?0:model.joistHangers));
+    if(hasReviewedHangerSchedule&&model.joistHangers&&!scheduled.length){
+      const label=tier.id==='L'?'Lower deck':'Main deck';
+      hangerScheduleIssues.push(`${label} straight hangers carry ${model.joistSize} joists. Structure & site → Reviewed fastener schedule specifies ${fastenerSchedule.size}. Confirm the applicable connector schedule before purchasing. The project stores one reviewed straight-hanger size.`);
+    }
     if(!scheduled.length||!model.joistHangers)continue;
     matchedHangers+=model.joistHangers;
     for(const nail of scheduled)scheduledNails.push(toMaterial(nail.name,'Hardware',model.joistHangers*nail.quantity,'nails',fastenerSchedule.model+' / '+nail.face,undefined,
@@ -1019,7 +1025,7 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
       ...deck.postLayoutIssues.map((issue) => 'Main deck: ' + issue),
       ...finishSupportIssues,
       ...(fastenerSchedule.nailIssue?[fastenerSchedule.nailIssue]:[]),
-      ...(fastenerSchedule.nailsFor(fastenerSchedule.size).length&&!matchedHangers&&fastenerTiers.some(t=>t.model.joistHangers>0)?['The reviewed straight hanger size does not match the active joists. In Structure & site → Reviewed fastener schedule, select and document the applicable model and joist size.']:[]),
+      ...hangerScheduleIssues,
       ...(supportAttachmentScrews&&fastenerSchedule.flatIssue?[fastenerSchedule.flatIssue]:[]),
       ...stairSupportPlans.flatMap(({id,plan})=>plan.issues.map(i=>id+': '+i)),
       ...stairHeaderStock.issues,
