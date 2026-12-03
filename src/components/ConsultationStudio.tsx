@@ -183,7 +183,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       const action=enclosureQuickAction(project,section);
       if(Object.keys(action.patch).length)onChange(action.patch);
       setInspectorSection(section);
-      setNotice(action.message);
+      setNotice('');
       setDetailsFocusRequest(value=>value+1);return;
     }
     if(section==='concrete'){editLayout('concrete');return;}

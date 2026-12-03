@@ -160,6 +160,7 @@ describe('EZTakeoff browser release gate',()=>{
   enclosure().scrollIntoView().select('sunroom');readSaved(p=>expect(p.values.woodEnclosure).eq('sunroom'));
   cy.contains('.finish-dock-tabs [role="tab"]','Sunroom').should('have.attr','aria-selected','true');
   cy.get('#studio-detail-options').find('h3,h4').contains(/^Sunroom$/).should('be.visible');
+  cy.contains('Configure the measured wood structure screen walls.').should('not.exist');
   render('wood-elite','woodElite','woodScreen');
   exactButton('Evening');render('wood-evening',null,'woodElite');
  });
