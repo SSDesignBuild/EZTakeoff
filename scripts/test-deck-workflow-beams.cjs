@@ -71,7 +71,7 @@ assert.ok(designer.includes('beam-drag-hit')&&designer.includes('setPointerCaptu
 assert.ok(designer.includes('moveBeamStation')&&designer.includes('Beam placement'),'Beam inspector needs an exact station control');
 assert.ok(designer.includes("mode === 'posts' &&")&&designer.includes("mode === 'beams' &&"),'Inspector should show only relevant tools');
 const workflow=fs.readFileSync(path.resolve(__dirname,'../src/components/DeckWorkspaceFlow.tsx'),'utf8');
-for(const step of ['Structure & site','Draw & position','Deck boards & trim','Stairs & railing','Customer & takeoff'])
+for(const step of ['Structure & site','Draw & position','Deck boards & trim','Stairs & railing','Plans & materials'])
   assert.ok(workflow.includes(step), 'Missing guided deck step '+step);
 assert.ok(workflow.includes('footingDiameterIn')&&workflow.includes('connectorFastenerChoice'));
 assert.ok(workflow.includes('<DeckDesigner'));

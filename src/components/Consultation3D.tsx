@@ -110,7 +110,7 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
   const camera=useRef({position:[framingSpan*.64,focusHeight+framingSpan*.54,framingSpan*.88] as [number,number,number],
     fov:45,near:.1,far:Math.max(900,framingSpan*10)}).current;
   return <div className={'consultation-3d-frame'+(photoMode?' with-photo':'')+(lightingPreview?' studio-evening':'')}
-    style={{height:Math.max(280,Math.min(1200,viewportHeight))}}>
+    style={{height:Math.max(presentation?280:180,Math.min(1200,viewportHeight))}}>
     {photoMode&&photoUrl&&<img className="consultation-house-background" src={photoUrl}
       alt="Client property used as the background for a manually aligned concept model"/>}
     <div className="consultation-3d-canvas" style={photoMode?{

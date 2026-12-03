@@ -5,12 +5,14 @@ import './ClientPresentation.css';
 
 const View=lazy(()=>import('./Consultation3D').then(m=>({default:m.Consultation3D})));
 
-export function ClientPresentation({project,photoUrl,onClose}:{project:ConsultationProject;photoUrl:string|null;onClose:()=>void}){
+export function ClientPresentation({project,photoUrl,onClose,initialEvening=false}:{
+ project:ConsultationProject;photoUrl:string|null;onClose:()=>void;initialEvening?:boolean;
+}){
  const dialog=useRef<HTMLDialogElement>(null);
  const saveButton=useRef<HTMLButtonElement>(null);
  const close=useRef(onClose);
  close.current=onClose;
- const [evening,setEvening]=useState(false),[fit,setFit]=useState(0),[message,setMessage]=useState('');
+ const [evening,setEvening]=useState(initialEvening),[fit,setFit]=useState(0),[message,setMessage]=useState('');
  const [height,setHeight]=useState(()=>Math.max(280,window.innerHeight*.72)),[ready,setReady]=useState(false);
  useEffect(()=>{
   const el=dialog.current;if(!el)return;

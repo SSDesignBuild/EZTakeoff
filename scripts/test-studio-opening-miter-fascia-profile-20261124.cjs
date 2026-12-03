@@ -94,7 +94,8 @@ assert.ok(sun3d.includes('elite-H-beam-and-DRC-transom-break-continuous'));
 assert.ok(!sun3d.includes('mainTop:Math.min(topLeft,topRight)'));
 const sales=read('src/components/EliteSunroomStudioOptions.tsx');
 assert.ok(sales.includes('onePhysicalOpening'));
-assert.ok(sales.includes('Apply style to all walls'));
+assert.ok(sales.includes('onApply={configured.length===1&&duplicateTargets.length?()=>copyRoomStyle():undefined}'));
+assert.ok(read('src/components/RoomConfiguration.tsx').includes('<span>Apply to all</span>'));
 assert.ok(!sales.includes('Rebuild as one measured opening'));
 const editor=read('src/components/SunroomSectionEditor.tsx');
 assert.ok(editor.includes('transomEndLabels')&&

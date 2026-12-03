@@ -8,6 +8,7 @@ import { planRenaissanceCoverWalls,spanConfigurationKey } from '../lib/renaissan
 import { measuredWallLabels,wallLabel,wallTreatment } from '../lib/enclosurePerimeter';
 import { screenDoorPrivacyConflictWalls,screenDoorSelectionForRun } from '../lib/screenWallScope';
 import { StudioScreenRoomEditor } from './StudioScreenRoomEditor';
+import { RoomActions, RoomHeader, RoomSettingsGroup, type RoomSaveState } from './RoomConfiguration';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { railingPhotos, coverPhotos, type PhotoReference } from '../data/consultationPhotos';
 import { hasRenaissanceReferenceChart, maxReferenceOverhangFt } from '../lib/renaissanceGuidance';
@@ -231,9 +232,10 @@ export function ManufacturerRailPicker({values,onValues}:{
     </div>
   </section>;
 }
-export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
+export function ManufacturerCoverPicker({project,onChange,section='cover',roomSave}:{
   section?:'cover'|'screen'|'privacy';
   project:ConsultationProject;onChange:(changes:Partial<ConsultationProject>)=>void;
+  roomSave?:RoomSaveState;
 }){
   const selected=getCoverVisualProduct(project.coverFamily);
   const [ownerCalcPanel,setOwnerCalcPanel]=useState<OwnerCalcPanelId>('3-024-1');
@@ -248,6 +250,32 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
   // Fresco translucent panels, Aria shade tubes and Solé louvers do not use
   // the insulated-roof panel skins available to Moderno/Contempo/Classico.
   const hasInsulatedPanels=['solid-studio','solid-truss-ends','full-trusses'].includes(selected.family);
+  if(section==='screen'&&project.coverFamily!=='none'){
+    const system=<label>Enclosure / screen wall system
+      <select value={project.coverScreenStyle==='lumino-sunroom'?'none':(project.coverScreenStyle??'none')}
+        onChange={e=>onChange({coverScreenStyle:e.target.value as NonNullable<ConsultationProject['coverScreenStyle']>})}>
+        <option value="none">No screens · open patio</option>
+        <option value="dolce-open-view">Dolce · open-view screened walls</option>
+        <option value="dolce-standard">Dolce · standard screened panels</option>
+        {['Moderno','Contempo','Classico'].includes(project.coverFamily)&&
+          <option value="elite-add-a-room">Elite Add-A-Room · manufacturer-calculated sunroom</option>}
+      </select></label>;
+    if(!project.coverScreenStyle||project.coverScreenStyle==='none')return <section className="room-config room-config--reference">
+      <RoomHeader title="Screen rooms" icon="layers" selector={null}/>
+      <div className="room-settings-grid"><RoomSettingsGroup title="System" summary="No screens" wide>{system}</RoomSettingsGroup></div>
+      <RoomActions save={roomSave}/>
+    </section>;
+    return <StudioScreenRoomEditor project={project} rawRuns={wallPlan.rawRuns} screenRuns={wallPlan.screenRuns}
+      bottom={wallPlan.bottomY} displayWall={displayWall} onChange={onChange} roomSave={roomSave}
+      projectGroups={<>{system}
+        {!!wallPlan.issues.length&&<details className="renaissance-screen-options">
+          <summary>Measured wall checks ({wallPlan.issues.length})</summary>
+          {wallPlan.issues.map(issue=><p key={issue} className="consultation-visual-note" role="alert">{issue}</p>)}
+        </details>}
+        {wallPlan.screenRuns.some(run=>['inside','outside'].includes(wallTreatment(project,run.id))&&screenDoorSelectionForRun(project,run,wallPlan.screenRuns))&&
+          <p className="consultation-visual-note" role="status">Independent screen doors need an approved stair opening or railing gate.</p>}
+      </>}/>;
+  }
   return <section className="consultation-option-card manufacturer-cover-picker">
     {project.coverFamily==='none'&&<><header className="consultation-option-head"><div><h4>Renaissance cover styles · installation gallery</h4>
       <p className="muted">Choose a true manufacturer model. The 3D assembly follows this family and your selected frame profile.</p></div>
@@ -308,26 +336,6 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
             </select>
             <small className="consultation-visual-note">End profiles are design visuals; verify approved manufacturer cut style.</small>
           </label>}
-        </>}{section==='screen'&&<><label>Enclosure / screen wall system
-          <select value={project.coverScreenStyle==='lumino-sunroom'?'none':(project.coverScreenStyle??'none')}
-            onChange={e=>onChange({coverScreenStyle:e.target.value as NonNullable<ConsultationProject['coverScreenStyle']>})}>
-            <option value="none">No screens · open patio</option>
-            <option value="dolce-open-view">Dolce · open-view screened walls</option>
-            <option value="dolce-standard">Dolce · standard screened panels</option>
-
-            {['Moderno','Contempo','Classico'].includes(project.coverFamily)&&
-              <option value="elite-add-a-room">Elite Add-A-Room · manufacturer-calculated sunroom</option>}
-          </select></label>
-        {project.coverScreenStyle!=='none'&&project.coverScreenStyle&&<>
-          {!!wallPlan.issues.length&&<details className="renaissance-screen-options">
-            <summary>Measured wall checks ({wallPlan.issues.length})</summary>
-            {wallPlan.issues.map(issue=><p key={issue} className="consultation-visual-note" role="alert">{issue}</p>)}
-          </details>}
-          <StudioScreenRoomEditor project={project} rawRuns={wallPlan.rawRuns} screenRuns={wallPlan.screenRuns}
-            bottom={wallPlan.bottomY} displayWall={displayWall} onChange={onChange}/>
-          {wallPlan.screenRuns.some(run=>['inside','outside'].includes(wallTreatment(project,run.id))&&screenDoorSelectionForRun(project,run,wallPlan.screenRuns))&&
-            <p className="consultation-visual-note" role="status">Independent screen doors need an approved stair opening or railing gate.</p>}
-        </>}
         </>}{section==='privacy'&&<div className="renaissance-screen-options">
           <strong>Renaissance 2026 shade-tube privacy walls</strong>
           <p className="consultation-visual-note">Choose individual sides. Each privacy wall REPLACES the Dolce screen on that side; no mesh overlap. Manufacturer 2″ shade tubes, 2.1″ receiver channels and spacers use 2″, 4″ or 6″ clear gaps. Structural spans and full stock cuts require review.</p>

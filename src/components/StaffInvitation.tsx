@@ -39,7 +39,7 @@ export function StaffInvitation(){
     }
   }
 
-  return <main className="main-panel"><section className="consultation-option-card" style={{maxWidth:500,margin:'clamp(24px,8vh,80px) auto',padding:'clamp(20px,5vw,40px)'}}>
+  return <main className="main-panel workspace-app"><section className="consultation-option-card staff-invitation" style={{maxWidth:500,margin:'clamp(24px,8vh,80px) auto',padding:'clamp(20px,5vw,40px)'}}>
     <div className="ez-brand-heading"><EZTakeoffLogo/><p className="eyebrow">S&amp;S Design Build</p></div>
     <h1>{stage==='done'?'Welcome to EZTakeoff':recipient?.purpose==='recovery'?'Reset your staff password':'Accept your staff invitation'}</h1>
     {stage==='checking'&&<p role="status">Verifying your invitation…</p>}

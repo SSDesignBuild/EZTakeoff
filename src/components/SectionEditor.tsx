@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RoomSectionPicker, RoomSettingsGroup } from './RoomConfiguration';
+import { RoomActions, RoomHeader, RoomSectionPicker, RoomSettingsGroup } from './RoomConfiguration';
 import { createGableSection, createSection, parseGableSections, parseSections } from '../lib/sectioning';
 import { GableSectionConfig, SectionConfig } from '../lib/types';
 
@@ -17,10 +17,12 @@ interface SectionEditorProps {
   renaissance?: boolean;
   values: Record<string, string | number | boolean>;
   onValuesChange: (updater: (current: Record<string, string | number | boolean>) => Record<string, string | number | boolean>) => void;
+  onSectionSelect?: (index: number) => void;
 }
 
-export function SectionEditor({ renaissance = false, values, onValuesChange }: SectionEditorProps) {
-  const [preferredIndex, setSelected] = useState(0);
+export function SectionEditor({ renaissance = false, values, onValuesChange, onSectionSelect }: SectionEditorProps) {
+  const [preferredIndex, setPreferredIndex] = useState(0);
+  const setSelected = (index: number) => { setPreferredIndex(index); onSectionSelect?.(index); };
   const sections = parseSections(values.sections, 3);
   const selected = Math.min(preferredIndex, sections.length - 1);
   const section = sections[selected];
@@ -59,16 +61,12 @@ export function SectionEditor({ renaissance = false, values, onValuesChange }: S
 
   return (
     <>
-      <section className="content-card room-config">
-        <div className="room-config-toolbar">
-          <h3>{renaissance ? 'Renaissance wall sections' : 'Screen room wall sections'}</h3>
-          <button type="button" className="secondary-btn" onClick={() => addSection()}>Add section</button>
-        </div>
-        <div className="room-config-toolbar">
-          <RoomSectionPicker label="Select screen wall section" selected={selected} onSelect={setSelected}
-            sections={sections.map((item, index) => ({ id: index, label: item.label }))} />
-          <p className="room-config-summary">{section.width} × {section.height} ft · {section.uprights} uprights</p>
-        </div>
+      <section className="content-card room-config room-config--reference">
+        <RoomHeader title={renaissance?'Renaissance screen rooms':'Screen rooms'} subtitle="Configure wall layouts and openings" icon="layers"
+          selector={<RoomSectionPicker label="Select screen wall section" selected={selected} onSelect={setSelected}
+            sections={sections.map((item,index)=>({id:index,label:item.label}))}/>}
+          summary={`${section.width} × ${section.height} ft · ${section.uprights} ${section.uprights===1?'upright':'uprights'} · ${section.doorType==='none'?'no door':section.doorType==='french'?'French pair':'single entry'}`}
+          addLabel="Add section" onAdd={()=>addSection()}/>
         <div className="room-settings-grid room-settings-grid--screen">
           <RoomSettingsGroup title="Basics" summary={section.width + ' × ' + section.height + ' ft'}>
             <label className="form-field"><span>Width (ft)</span><input type="number" step="0.1" value={section.width} onChange={(event) => updateSection({ width: Number(event.target.value) })} /></label>
@@ -94,7 +92,7 @@ export function SectionEditor({ renaissance = false, values, onValuesChange }: S
             <label className="form-field"><span>Kick panel</span><select value={section.kickPanel} onChange={(event) => updateSection({ kickPanel: event.target.value as SectionConfig['kickPanel'] })}><option value="none">None</option>{!renaissance && <option value="trim-coil">Trim coil kick panel</option>}<option value="insulated">Insulated kick panel</option></select></label>
             <label className="form-field"><span>Kick panel height (ft)</span><input type="number" step="0.1" min="0" max={section.kickPanel === 'trim-coil' ? 2 : 4} value={section.kickPanelHeight} onChange={(event) => updateSection({ kickPanelHeight: Number(event.target.value) })} /></label>
           </RoomSettingsGroup>
-          <RoomSettingsGroup title="Rail" summary={section.chairRail ? 'Chair rail' + (section.pickets ? ' and pickets' : '') : 'None'}>
+          <RoomSettingsGroup title="Rail" summary={section.chairRail ? 'Chair rail' + (section.pickets ? ' and pickets' : '') : 'None'} wide>
             <div className="toggle-cluster">
             <label className="toggle-field"><input type="checkbox" checked={section.chairRail} onChange={(event) => updateSection({ chairRail: event.target.checked, chairRailCount: event.target.checked ? Math.max(1, section.chairRailCount || 1) : 0 })} /><div><span>Chair rail</span></div></label>
             <label className="toggle-field"><input type="checkbox" checked={section.pickets} onChange={(event) => updateSection({ pickets: event.target.checked, chairRail: event.target.checked ? true : section.chairRail, chairRailCount: event.target.checked ? Math.max(1, section.chairRailCount || 1) : section.chairRailCount })} /><div><span>Pickets with chair rail</span></div></label>
@@ -105,14 +103,8 @@ export function SectionEditor({ renaissance = false, values, onValuesChange }: S
             {Math.max(0, section.uprights) > 0 && <div className="room-settings-fields">{Array.from({ length: section.uprights }, (_, index) => (<label key={`upright-${index}`} className="form-field"><span>{`Upright ${index + 1} from left (ft)`}</span><input type="number" min="0" max={section.width} step="0.1" value={Array.isArray(section.uprightOffsets) && section.uprightOffsets[index] !== undefined ? section.uprightOffsets[index] : Number((((index + 1) * section.width) / (section.uprights + 1)).toFixed(2))} onChange={(event) => { const next = Array.isArray(section.uprightOffsets) ? section.uprightOffsets.slice() : []; next[index] = Math.max(0, Math.min(section.width, Number(event.target.value) || 0)); updateSection({ uprightOffsets: next }); }} /></label>))}</div>}
           </RoomSettingsGroup>}
         </div>
-        <div className="room-config-actions">
-          <div className="tag-row">
-            <button type="button" className="ghost-btn" onClick={() => addSection(section)}>Duplicate</button>
-            <button type="button" className="ghost-btn" disabled={sections.length < 2} onClick={applyStyle}>Apply style to all</button>
-            <button type="button" className="ghost-btn" disabled={sections.length < 2} onClick={removeSection}>Remove section</button>
-          </div>
-          <small>Changes save on this device as you edit.</small>
-        </div>
+        <RoomActions onDuplicate={()=>addSection(section)} onApply={sections.length>=2?applyStyle:undefined}/>
+        {sections.length>=2&&<button type="button" className="ghost-btn room-remove-action" onClick={removeSection}>Remove section</button>}
       </section>
 
       <section className="content-card">

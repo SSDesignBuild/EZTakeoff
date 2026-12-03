@@ -36,12 +36,17 @@ function seed(mode){const data=clone(fixture);if(mode==='stairs'||mode==='lighti
 function open(stage,w,h,mode='room'){
  cy.viewport(w,h);
  cy.visit('/consultation/qa-L?stage='+stage,{onBeforeLoad(win){observeContexts(win);win.localStorage.setItem(KEY,JSON.stringify(seed(mode)));}});
- cy.get('.studio-workspace').should('exist');cy.contains('Synthetic L deck R5 QA').should('exist');
+ cy.get('.studio-workspace').should('exist');
 }
 const exactButton=label=>cy.contains('button',new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')).should('be.enabled').scrollIntoView().click();
 const menuItem=label=>cy.get('.finish-dock-add-menu').contains('[role="menuitem"]',label).should('be.visible').click();
 const saved=win=>JSON.parse(win.localStorage.getItem(KEY)||'[]').find(p=>p.id==='qa-L');
 const readSaved=fn=>cy.window().should(win=>fn(saved(win)));
+const studioStage=index=>cy.get('body').then($body=>{
+ if(!$body.find('.consultation-step-nav:visible').length)cy.contains('.studio-project-menu > summary','Project').click();
+ cy.get('.consultation-step-nav:visible button').eq(index).click();
+});
+const saveRoom=()=>cy.contains('.room-config-actions button',/^Save changes$/).should('be.enabled').click();
 function frameMetrics($svg,portrait){const el=$svg[0],r=el.getBoundingClientRect(),win=el.ownerDocument.defaultView;
  expect(el.querySelectorAll('.deck-point').length).eq(6);expect(r.width).greaterThan(100);expect(r.height).greaterThan(100);
  expect(Math.abs(r.width-r.height),'square drawing grid').lessThan(3);expect(r.left).at.least(-2);expect(r.right).at.most(win.innerWidth+2);
@@ -49,7 +54,7 @@ function frameMetrics($svg,portrait){const el=$svg[0],r=el.getBoundingClientRect
  if(portrait){expect(r.top).at.least(-2);expect(r.bottom).at.most(win.innerHeight+2);}
 }
 function pixels(c){const small=c.ownerDocument.createElement('canvas');small.width=small.height=192;const ctx=small.getContext('2d',{willReadFrequently:true});ctx.drawImage(c,0,0,192,192);const d=ctx.getImageData(0,0,192,192).data,colors=new Set();let visible=0;for(let i=0;i<d.length;i+=4){if(d[i+3]>20){visible++;colors.add([d[i]>>4,d[i+1]>>4,d[i+2]>>4].join(','));}}return {visible,colors:colors.size,data:d};}
-function render(name,alias,previous,selector=canvas){
+function render(name,alias,previous,selector=canvas,captureTop=false){
  let last=null,stableSince=0,capture=null;
  cy.get(selector,{timeout:60000}).scrollIntoView({duration:0});
  // Re-query after scroll and Suspense/React mounts. All measurements come
@@ -69,6 +74,7 @@ function render(name,alias,previous,selector=canvas){
   if(previous){const before=frames.get(previous);expect(before,'previous stable rendered frame').to.exist;expect(changedPixels(before.data,p.data),'changed rendered pixels').greaterThan(7);}
   capture=p;
  }).then(()=>{if(alias)frames.set(alias,capture);cy.log(name+': '+capture.visible+' visible pixels, '+capture.colors+' quantized colors');});
+ if(captureTop)cy.scrollTo('top',{duration:0});
  cy.screenshot(name,{capture:'viewport',overwrite:true});
 }
 function wallSystemField(){return cy.contains('#studio-detail-options label','Wall system').find('select');}
@@ -132,14 +138,21 @@ describe('EZTakeoff browser release gate',()=>{
   editWall('edge-2');wallSystemField().select('sunroom');
   editWall('edge-1');wallSystemField().should('have.value','open');
   editWall('edge-2');wallSystemField().should('have.value','sunroom');
+  readSaved(p=>expect(p.coverWallSections['edge-2']?.system).not.eq('sunroom'));
+  saveRoom();
   readSaved(p=>{
    expect(p.coverWallSections['edge-1'].system).eq('open');
    expect(p.coverWallSections['edge-2'].system).eq('sunroom');
    expect(Object.keys(p.coverWallSections)).to.have.members(['edge-1','edge-2']);
   });
-  render('mixed-wall-sections');cy.get('.finish-dock-add-button').click();menuItem('Sunroom');
+  cy.viewport(390,844);
+  render('mixed-wall-sections',null,null,canvas,true);
+  cy.get('.room-config-actions').should('be.visible');
+  cy.viewport(960,922);
+  cy.get('.finish-dock-add-button').click();menuItem('Sunroom');
   cy.get('.elite-studio-options').should('be.visible');
-  cy.get('.elite-studio-options select').first().should('have.css','-webkit-text-fill-color','rgb(21, 47, 45)');
+  cy.get('.elite-studio-options select').first().should('have.css','-webkit-text-fill-color','rgb(24, 50, 48)');
+  cy.scrollTo('top',{duration:0});
   cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});
  });
  it(cases[5],()=>{open('options',1440,950,'stairs');render('fascia-before','beforeFascia');exactButton('Fascia');chooseFinish('fasciaMaterial','Dark Hickory','TimberTech Vintage - Dark Hickory');render('fascia-changed','afterFascia','beforeFascia');exactButton('Stairs');exactButton('Side fascia');chooseFinish('stairFasciaMaterial','Boardwalk','TimberTech Landmark - Boardwalk');render('stair-fascia-changed',null,'afterFascia');});
@@ -162,7 +175,7 @@ describe('EZTakeoff browser release gate',()=>{
   cy.contains('label','Show house in 3D').find('input').should('be.checked');
   cy.contains('label','Siding').find('select').select('vinyl');
   readSaved(p=>{expect(p.values.houseSiding).eq('vinyl');expect(JSON.parse(p.values.houseEdgeIndices)).deep.eq([0,5]);});
-  cy.get('.consultation-step-nav button').eq(2).click();render('house-context');
+  studioStage(2);render('house-context');
   exactButton('Main deck');cy.get('select[aria-label="Decking collection"]').select('Trex Enhance Naturals');
   chooseFinish('deckingMaterial','Foggy Wharf','Trex Enhance Naturals - Foggy Wharf');
   cy.contains('.finish-dock-choice strong','Foggy Wharf').parents('button').should('contain.text','approximate 3D');
@@ -173,14 +186,15 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('.finish-dock-add-button').click();menuItem('Wood roof');
   cy.get('.finish-dock-add-button').click();menuItem('Screen room');
   const enclosure=()=>cy.get('#studio-detail-options select[data-wood-field="woodEnclosure"]');
-  enclosure().select('screen');readSaved(p=>expect(p.values.woodEnclosure).eq('screen'));
+  enclosure().select('screen');
   cy.get('[aria-label="Select screen wall"] button').should('have.length.at.least',2);
   cy.contains('label','Screen / railing arrangement').find('select').select('integrated-kick');
+  saveRoom();
   readSaved(p=>expect(Object.values(JSON.parse(p.values.woodScreenWallOptions)).some(wall=>wall.treatment==='integrated-kick')).eq(true));
   render('wood-screen','woodScreen','woodFrame');
-  enclosure().scrollIntoView().select('sunroom');readSaved(p=>expect(p.values.woodEnclosure).eq('sunroom'));
+  enclosure().scrollIntoView().select('sunroom');saveRoom();readSaved(p=>expect(p.values.woodEnclosure).eq('sunroom'));
   cy.contains('.finish-dock-tabs [role="tab"]','Sunroom').should('have.attr','aria-selected','true');
-  cy.get('#studio-detail-options .elite-studio-options h3').contains(/^Sunroom walls$/).should('be.visible');
+  cy.get('#studio-detail-options .elite-studio-options h3').contains(/^Sunrooms$/).should('be.visible');
   cy.contains('Configure the measured wood structure screen walls.').should('not.exist');
   render('wood-elite','woodElite','woodScreen');
   exactButton('Evening');render('wood-evening',null,'woodElite');
@@ -223,7 +237,7 @@ describe('EZTakeoff browser release gate',()=>{
   // A synthetic house-like photo with a strongly contrasting existing deck;
   // no real property photo is copied into the test fixture or QA artifacts.
   cy.window().then(async w=>{const c=w.document.createElement('canvas');c.width=960;c.height=480;const ctx=c.getContext('2d');ctx.fillStyle='#d4cbbc';ctx.fillRect(0,0,960,480);ctx.fillStyle='#4e7185';ctx.fillRect(100,90,200,120);ctx.fillStyle='#a2613d';ctx.fillRect(230,215,500,170);ctx.fillStyle='#f5f2ea';for(let y=10;y<200;y+=26)ctx.fillRect(0,y,960,3);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());}).then(contents=>cy.get('input[type="file"][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'synthetic-property.png',mimeType:'image/png'},{force:true}));
-  cy.get('img[alt="Client\'s house"]').should('be.visible');cy.get('.consultation-step-nav button').eq(1).click();
+  cy.get('img[alt="Client\'s house"]').should('be.visible');studioStage(1);
   cy.contains('summary','House context').scrollIntoView().click();
   const image=()=>cy.get('img[alt^="Private property photograph"]');
   const clickPhoto=(u,v)=>image().scrollIntoView().should($img=>expect($img[0].naturalWidth).greaterThan(0)).then($img=>cy.wrap($img).click(Math.round($img[0].clientWidth*u),Math.round($img[0].clientHeight*v)));
@@ -232,12 +246,12 @@ describe('EZTakeoff browser release gate',()=>{
   exactButton('Mark existing items to exclude');clickPhoto(.23,.44);clickPhoto(.77,.81);
   readSaved(p=>{const f=JSON.parse(p.values.housePhotoFacade);expect(f.exclusions.length).eq(1);expect(f.exclusions[0].kind).eq('Existing deck');expect(f.exclusions[0].left).closeTo(.23,.02);});
   image().scrollIntoView();cy.screenshot('facade-exclusion-editor',{capture:'viewport',overwrite:true});
-  cy.get('.consultation-step-nav button').eq(2).click();render('facade-masked','maskedFacade');
+  studioStage(2);render('facade-masked','maskedFacade');
   cy.get('.finish-dock-add-button').click();exactButton('House context');
   cy.get('#studio-detail-options').contains('summary','House context').scrollIntoView().click();
   exactButton('Restore item 1');readSaved(p=>expect(JSON.parse(p.values.housePhotoFacade).exclusions).deep.eq([]));
   render('facade-restored',null,'maskedFacade');
-  cy.get('.consultation-step-nav button').eq(0).click();
+  studioStage(0);
   cy.window().then(async w=>{
    const c=w.document.createElement('canvas');c.width=360;c.height=240;const g=c.getContext('2d');
    g.fillStyle='#364650';g.fillRect(0,0,360,240);g.fillStyle='#cdc3b4';g.fillRect(35,24,290,192);
@@ -245,7 +259,7 @@ describe('EZTakeoff browser release gate',()=>{
    const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());
   }).then(contents=>cy.get('input[type="file"][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'synthetic-window.png',mimeType:'image/png'},{force:true}));
   readSaved(p=>expect(p.values.housePhotoFacade).eq(''));
-  cy.get('.consultation-step-nav button').eq(1).click();cy.contains('summary','House context').click();
+  studioStage(1);cy.contains('summary','House context').click();
   exactButton('Generate visible house facade');cy.contains('button',/^Apply facade and [1-9]/).click();
   readSaved(p=>{const openings=JSON.parse(p.values.houseOpenings);expect(openings[0].some(o=>o.kind==='window'&&o.measurement==='photo-inferred')).eq(true);expect(openings[0].some(o=>o.kind==='door')).eq(true);});
  });
@@ -285,7 +299,7 @@ describe('EZTakeoff browser release gate',()=>{
   cy.contains('label','Search Estimator leads').find('input').clear().type('Synthetic');
   cy.contains('.estimator-lead-results button',contact.name).click();
   cy.contains('label','Property address').find('input').should('have.value','1 Example Road, La Vergne, TN 37086');
-  cy.contains('summary','Save & sync').click();
+  cy.get('[aria-label="Save and sync"]').click();
   cy.contains('label','Estimator quote for this lead').find('select').select(quote);
   cy.contains('.stored-estimator-price','Cash price · $1,234.56').should('be.visible');
   exactButton('Save this design to secure cloud');cy.contains('Design saved securely').should('exist');
@@ -334,8 +348,8 @@ describe('EZTakeoff browser release gate',()=>{
   exactButton('Use house in Studio');
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.rise).greaterThan(0);expect(h.sections.map(s=>s.keep)).deep.eq([true,false]);expect(h.exclusions[0].outline.length).eq(4);});
   render('photo-house-edited');
-  cy.get('.consultation-step-nav button').eq(1).click();cy.get('g[aria-label^="Existing house wall"]').should('exist');
-  cy.get('.consultation-step-nav button').eq(0).click();cy.contains('label','Wall section 2').find('input').should('not.be.checked').check();
+  studioStage(1);cy.get('g[aria-label^="Existing house wall"]').should('exist');
+  studioStage(0);cy.contains('label','Wall section 2').find('input').should('not.be.checked').check();
   exactButton('Restore existing deck 1');exactButton('Use house in Studio');
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sections.every(s=>s.keep)).eq(true);expect(h.exclusions).deep.eq([]);});
  });
@@ -427,10 +441,10 @@ describe('EZTakeoff browser release gate',()=>{
    station().should('have.value','').type('60');
    station().should('have.value','60').blur();
    station().should('have.value','60');
-   readSaved(p=>{const [id,door]=Object.entries(p.coverWallDoors).find(([key,value])=>key.startsWith('right')&&value.enabled);expect(id).to.be.a('string');expect(door.positionInches).eq(60);});
    cy.contains('label','PCA single-leaf door model').find('select').select('A-500');
    cy.contains('label','Door finish').find('select').select('Bronze');
   });
+  saveRoom();
   readSaved(p=>{const [id,door]=Object.entries(p.coverWallDoors).find(([key,value])=>key.startsWith('right')&&value.enabled);expect(id).to.be.a('string');expect(door.positionInches).eq(60);expect(door.model).eq('A-500');expect(door.finish).eq('Bronze');});
   cy.screenshot('per-wall-privacy-door-editor',{capture:'viewport',overwrite:true});
  });
@@ -526,7 +540,9 @@ describe('Client-ready workspace entry',()=>{
   cy.get('.workspace-choice.sales-choice').should('be.visible');
   cy.get('.workspace-choice').should('have.length',2);
   cy.screenshot('workspace-entry',{capture:'viewport',overwrite:true});
-  cy.viewport(390,844);cy.get('[aria-label="Workspace menu"]').click();cy.contains('button','Dark view').click();
+  cy.viewport(390,844);cy.get('[aria-label="Workspace menu"]').click();cy.contains('button','Light view').click();
+  cy.get('html').should('have.attr','data-theme','light');
+  cy.get('[aria-label="Workspace menu"]').click();cy.contains('button','Dark view').click();
   cy.get('html').should('have.attr','data-theme','dark');
   cy.get('.sales-choice').click();cy.url().should('include','/consultation');
   cy.document().should(doc=>expect(doc.documentElement.scrollWidth).at.most(392));

@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DraftNumberInput } from './DraftNumberInput';
+import { WorkspaceIcon } from './WorkspaceIcon';
 import type { ConsultationProject } from '../lib/consultationProject';
 import {
   deckVisualProducts, deckCollections, getDeckVisualProduct, selectableRailProducts,
@@ -147,11 +148,14 @@ export interface ConsultationFinishDockProps {
   details?:ReactNode;
   detailSection?:string|null;
   onShowFinishes?:()=>void;
+  projectMenu?:ReactNode;
+  onOpenDoor?:()=>void;
+  onEditLayout?:()=>void;
 }
 
 /** A compact catalog at the bottom of the live 3D workbench. Every selection
  * updates the same saved project values used by drawings and takeoff. */
-export function ConsultationFinishDock({project,onChange,onRequestDetails,details,detailSection,onShowFinishes}:ConsultationFinishDockProps){
+export function ConsultationFinishDock({project,onChange,onRequestDetails,details,detailSection,onShowFinishes,projectMenu,onOpenDoor,onEditLayout}:ConsultationFinishDockProps){
   const uid=useId().replace(/:/g,'');
   const [activeId,setActiveId]=useState('deck');
   const [revealed,setRevealed]=useState<FinishDockCategory|null>(null);
@@ -214,13 +218,17 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     return ()=>observer?.disconnect();
   },[active.id,detailSection]);
   const selectedTab=(item:FinishDockTab)=>details?item.category===detailSection:active.id===item.id;
+  const roomView=detailSection==='screen'||detailSection==='sunroom';
+  const displayTabs=roomView?tabs.filter(item=>item.category===detailSection):tabs;
   const tabKeys=(event:KeyboardEvent<HTMLDivElement>)=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-    const current=tabs.findIndex(tab=>tab.id===document.activeElement?.getAttribute('data-tab-id'));
-    const origin=current>=0?current:Math.max(0,tabs.findIndex(selectedTab));
-    const index=event.key==='Home'?0:event.key==='End'?tabs.length-1:
-      (origin+(event.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length;
-    event.preventDefault();activateTab(tabs[index]);
+    const current=displayTabs.findIndex(tab=>tab.id===document.activeElement?.getAttribute('data-tab-id'));
+    const origin=current>=0?current:Math.max(0,displayTabs.findIndex(selectedTab));
+    const index=event.key==='Home'?0:event.key==='End'?displayTabs.length-1:
+      (origin+(event.key==='ArrowLeft'?-1:1)+displayTabs.length)%displayTabs.length;
+    const next=displayTabs[index];
+    if(!next)return;
+    event.preventDefault();activateTab(next);
     event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus();
   };
   const requestDetails=(section:string)=>{
@@ -511,11 +519,16 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
   }
   const selectedChoice=choices.find(choice=>choice.id===selected);
   const featureItems=[
+    ...(onEditLayout?[{label:'Draw the design',action:()=>{setMenuOpen(false);onEditLayout();}}]:[]),
+    ...(projectMenu?[{label:'Project notes',action:()=>requestDetails('notes')}]:[]),
+    ...(roomView?[{label:'Materials & finishes',action:()=>openCategory('deck')}]:[]),
     {label:'Picture frame',action:()=>{
+      onShowFinishes?.();
       if(!installedTabs.some(tab=>tab.category==='picture-frame'))onChange({values:changeFinishCourseCount(values,'picture-frame',1)});
       setActiveId('picture-frame-1');setRevealed(null);setMenuOpen(false);
     }},
     {label:'Breaker boards',action:()=>{
+      onShowFinishes?.();
       if(!installedTabs.some(tab=>tab.category==='breaker'))onChange({values:changeFinishCourseCount(values,'breaker',1)});
       setActiveId('breaker-1');setRevealed(null);setMenuOpen(false);
     }},
@@ -534,16 +547,23 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     {label:'Lighting & add-ons',action:()=>openCategory('add-ons')},
   ];
   return <section className="consultation-finish-dock" aria-label="Live design finish catalog">
-    <div className="finish-dock-navigation">
+    <div className={'finish-dock-navigation workspace-tabs'+(roomView?' studio-room-navigation':'')}>
+      {projectMenu}
+      {roomView&&<button type="button" onClick={()=>requestDetails(project.coverFamily==='none'?'wood':'cover')}>Gables</button>}
       <div className="finish-dock-tabs" role="tablist" aria-label="Design finish categories" ref={tabsRef} onKeyDown={tabKeys}>
-        {tabs.map(item=><button type="button" role="tab" key={item.id} id={uid+'-tab-'+item.id}
-          aria-selected={selectedTab(item)} aria-controls={uid+'-panel'} data-tab-id={item.id} tabIndex={selectedTab(item)||(!tabs.some(selectedTab)&&active.id===item.id)?0:-1}
-          className={!details&&active.id===item.id?'is-active':''} onClick={()=>activateTab(item)}>{item.label}</button>)}
+        {displayTabs.map(item=><button type="button" role="tab" key={item.id} id={uid+'-tab-'+item.id}
+          aria-selected={selectedTab(item)} aria-controls={uid+'-panel'} data-tab-id={item.id} tabIndex={selectedTab(item)||(!displayTabs.some(selectedTab)&&active.id===item.id)?0:-1}
+          className={!details&&active.id===item.id?'is-active':''} onClick={()=>activateTab(item)}>
+            {roomView?(item.category==='screen'?'Screen rooms':'Sunrooms'):item.label}
+          </button>)}
       </div>
+      {roomView&&<><button type="button" onClick={onOpenDoor}>Openings</button>
+        <button type="button" onClick={()=>requestDetails('notes')}>Notes</button></>}
       <div className="finish-dock-add">
         <button type="button" className="finish-dock-add-button" ref={addButton}
-          aria-expanded={menuOpen} aria-controls={uid+'-add-menu'} aria-haspopup="menu"
-          onClick={()=>setMenuOpen(previous=>!previous)}><span aria-hidden="true">+</span> Add / edit <Chevron direction="down"/></button>
+          aria-label="Add or edit a feature" title="Add or edit a feature" aria-expanded={menuOpen}
+          aria-controls={uid+'-add-menu'} aria-haspopup="menu"
+          onClick={()=>setMenuOpen(previous=>!previous)}><WorkspaceIcon name="plus"/></button>
         {menuOpen&&<div className="finish-dock-add-menu" id={uid+'-add-menu'} role="menu" aria-label="Add or edit a feature"
           onKeyDown={event=>{
             if(event.key==='Escape'){setMenuOpen(false);addButton.current?.focus();return;}

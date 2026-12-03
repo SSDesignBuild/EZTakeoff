@@ -120,16 +120,7 @@
 .studio-workspace .studio-view-toolbar .studio-segmented button[aria-pressed=true] {color:#153532;background:#f5eee0;}
 .studio-workspace .studio-view-toolbar .studio-view-size {color:#d5e4db;}
 .studio-workspace .studio-view-toolbar .secondary-btn {color:#1f2922;background:#f0cd84;border-color:#f0cd84;}
-.studio-workspace .consultation-finish-dock {
-  --panel:#184442;
-  --panel-strong:#205350;
-  --ink:#f7f6ee;
-  --muted:#c8dcd1;
-  --border:#48706a;
-}
 .studio-workspace .finish-dock-details .studio-inspector-body {max-height:none;overflow:visible;scrollbar-gutter:auto;}
-.studio-workspace .finish-dock-details .studio-inspector {background:#123b39;}
-.studio-workspace .finish-dock-details .studio-inspector-heading {background:#0b3332;}
 .studio-workspace .studio-setting-tabs button {
   flex:1 0 6.4rem;min-height:44px;white-space:nowrap;
 }
@@ -141,14 +132,11 @@
   scroll-snap-align:start;min-width:0;overflow-wrap:anywhere;
 }
 .studio-workspace .wood-setting-groups:has(.studio-setting-tabs) .organized-config-grid > label {
-  background:#22514d;border:1px solid #527770;border-radius:8px;padding:.55rem;
+  background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:.55rem;
 }
 @media (max-width:1100px) and (min-height:570px){
   .studio-preview-stage {position:sticky;top:0;z-index:2;background:var(--bg);}
   .studio-workspace .finish-dock-details :is(input,select,textarea,button) {scroll-margin-top:46vh;}
-}
-.studio-workspace .finish-dock-details .studio-inspector-body :is(input,select,textarea):not([type=checkbox],[type=radio],[type=range]) {
-  background:#f8f5ec;color:#152f2d;-webkit-text-fill-color:#152f2d;border-color:#9cb0a8;color-scheme:light;
 }
 @media (max-width:1140px){
   .shell.shell-top-tabs .tabs-sticky-wrap {min-width:0;padding-inline:10px;}
@@ -172,8 +160,7 @@ button,input,select,textarea {font:inherit;}
 button,a,summary { -webkit-tap-highlight-color:transparent; }
 button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible {outline:2px solid var(--accent);outline-offset:3px;}
 button:disabled {cursor:not-allowed;}
-.primary-btn {color:#fff;background:#155b4e;border:1px solid #155b4e;}
-:root[data-theme='dark'] .primary-btn {color:#142e29;background:#b7dfcd;border-color:#b7dfcd;}
+.primary-btn {color:var(--accent-ink);background:var(--accent-action);border:1px solid var(--accent-action);}
 .secondary-btn {border:1px solid var(--border);}
 .primary-btn,.secondary-btn,.ghost-btn,.theme-toggle {border-radius:var(--ss-radius);}
 .brand-card,.content-card,.hero-card,.table-card,.visual-card,.metric-card,.material-group {border-radius:14px;}
@@ -263,7 +250,7 @@ button:disabled {cursor:not-allowed;}
 .workspace-choice.sales-choice {background:#143f36;color:#fbf5e8;border-top:3px solid #c6ac77;}
 .workspace-choice.sales-choice > span:not(.workspace-choice-icon):not(.workspace-choice-kicker) {color:#e2eae1;}
 .workspace-choice.sales-choice b {color:#f2dba9;border-color:#527367;}
-.consultation-upload {background:#155b4e;color:white;}
+.consultation-upload {background:var(--accent-action);color:var(--accent-ink);}
 .studio-workspace .consultation-step-nav small {opacity:1;color:var(--muted);}
 @media (max-width:700px) {
   .workspace-choice-grid {grid-template-columns:1fr;margin-top:1.3rem;}

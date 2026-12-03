@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { RoomSectionPicker, RoomSettingsGroup, roomWallSections } from './RoomConfiguration';
+import { RoomActions, RoomHeader, RoomSectionPicker, RoomSettingsGroup, RoomTargetPicker, roomWallSections, type RoomAddTargets, type RoomSaveState } from './RoomConfiguration';
 import type { ConsultationProject, ScreenWallDoorChoice } from '../lib/consultationProject';
 import type { RenaissanceWallMeasure, RenaissanceWallRun } from '../lib/renaissanceCoverWallLayout';
 import { effectivePcaKickPlateIn, type ScreenDoorWall } from '../lib/pcaScreenDoorGeometry';
@@ -17,7 +17,7 @@ const treatments = [
   { value: 'outside', label: 'Screen outside independent guard' },
 ] as const;
 
-export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, displayWall, onChange, wood = false, projectGroups }: {
+export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, displayWall, onChange, wood = false, projectGroups, roomSave, roomSwitch, addWalls }: {
   project: ConsultationProject;
   rawRuns: RenaissanceWallRun[];
   screenRuns: RenaissanceWallMeasure[];
@@ -26,14 +26,19 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
   onChange: (patch: Partial<ConsultationProject>) => void;
   wood?: boolean;
   projectGroups?: ReactNode;
+  roomSave?: RoomSaveState;
+  roomSwitch?: ReactNode;
+  addWalls?: RoomAddTargets<ScreenDoorWall>;
 }) {
   const [selectedWall, setSelectedWall] = useState<ScreenDoorWall | undefined>();
   const [selectedBay, setSelectedBay] = useState<ScreenDoorWall | undefined>();
+  const [targetAction, setTargetAction] = useState<'add'|'duplicate'|null>(null);
   const wallOptions = roomWallSections(rawRuns, displayWall);
   const wall = rawRuns.find(run => run.id === (selectedWall ?? wallOptions[0]?.id)) ?? rawRuns[0];
   if (!wall) return <p>No measured screen room walls are available.</p>;
   const bays = wood ? screenRuns.filter(run => run.id === wall.id) : screenRuns.filter(run => wallBaseId(run.id) === wall.id);
-  const bay = bays.find(item => item.id === selectedBay) ?? bays[0];
+  const bay = bays.find(item => item.id === selectedBay) ?? bays.reduce<RenaissanceWallMeasure|undefined>(
+    (largest,item)=>!largest||item.widthFt>largest.widthFt?item:largest,undefined);
   const run = bay ?? wall;
   const id = run.id;
   const screen = wood || wallSystem(project, wall.id) === 'screen';
@@ -45,51 +50,80 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
   const chairRail = wallChairRail(project, id) ?? !wallOpenView(project, id);
   const choice = screenDoorChoicesForEditing(project, screenRuns)[id];
   const finish = project.coverScreenColor ?? 'match';
+  const furnishings = bay?.receiverSurfaces;
+  const doorLabel = choice?.enabled ? choice.kind === 'french' ? 'French pair' : 'Single entry' : 'No door';
+  const dimensionLabel = `${Number(width.toFixed(2))} × ${Number(height.toFixed(2))} ft`;
   const setWall = (key: ScreenDoorWall, patch: WallSectionChoice) => onChange({
     coverWallSections: { ...project.coverWallSections, [key]: { ...project.coverWallSections?.[key], ...patch } },
   });
+  const screenStyle: WallSectionChoice = { treatment, uprights, chairRail };
+  const duplicateTargets = roomWallSections(screenRuns.filter(item=>item.id!==id), displayWall);
+  const availableWalls = addWalls?.targets ?? (wood ? [] : wallOptions.filter(item=>wallSystem(project,item.id)==='open'&&
+    !Number(project.coverPrivacyWallGaps?.[item.id]??0)));
   const copyStyle = () => {
-    const patch: WallSectionChoice = { treatment, uprights, chairRail };
     const next = { ...project.coverWallSections };
     const targets = [...screenRuns, ...rawRuns.filter(item => !wood && wallSystem(project, item.id) === 'screen')];
-    for (const target of targets) next[target.id] = { ...next[target.id], ...patch };
+    for (const target of targets) next[target.id] = { ...next[target.id], ...screenStyle };
     onChange({ coverWallSections: next });
   };
+  const pickTarget=(target:ScreenDoorWall)=>{
+    if (targetAction==='duplicate') {
+      setWall(target, screenStyle);
+      setSelectedWall(wood ? target : wallBaseId(target));
+      setSelectedBay(target);
+    } else {
+      if(addWalls)addWalls.onAdd(target);
+      else setWall(target, {system:'screen'});
+      setSelectedWall(target);
+      setSelectedBay(undefined);
+    }
+    setTargetAction(null);
+  };
   return (
-    <section className="room-config room-config--studio-screen">
-      <div className="room-config-toolbar">
-        <h3>Screen walls</h3>
-        <RoomSectionPicker label="Select screen wall" selected={wall.id} onSelect={setSelectedWall}
-          sections={wallOptions} />
-      </div>
-      {!!bay && <RoomSectionPicker label="Select screen bay" selected={bay.id} onSelect={setSelectedBay}
-        sections={bays.map((item, index) => ({ id: item.id, label: 'Bay ' + (index + 1) }))} />}
-      <div className="room-config-toolbar">
-        <p className="room-config-summary">{width.toFixed(2)} × {height.toFixed(2)} ft clear · {uprights} uprights</p>
-      </div>
-      <div className="room-settings-grid">
-        {projectGroups}
-        <RoomSettingsGroup title="Sections" summary={displayWall(id)}>
+    <section className="room-config room-config--reference room-config--studio-screen" data-room-editing={id}>
+      <RoomHeader title="Screen rooms" subtitle="Configure wall layouts and openings" icon="layers"
+        selector={<RoomSectionPicker label="Select screen wall" selected={wall.id} onSelect={key=>{setSelectedWall(key);setSelectedBay(undefined);}}
+          sections={wallOptions}/>}
+        summary={`${dimensionLabel} · ${uprights} ${uprights===1?'upright':'uprights'} · ${doorLabel.toLowerCase()}`}
+        addLabel="Add screen room" onAdd={availableWalls.length ? ()=>setTargetAction('add') : undefined} roomSwitch={roomSwitch}/>
+      {targetAction&&<RoomTargetPicker key={targetAction} title={targetAction==='duplicate'?'Duplicate wall style':'Add a screen wall'}
+        action={targetAction==='duplicate'?'Copy style':'Add wall'} targets={targetAction==='duplicate'?duplicateTargets:availableWalls}
+        onCancel={()=>setTargetAction(null)} onChoose={pickTarget}/>}
+      <div className="room-settings-grid room-settings-grid--screen">
+        <RoomSettingsGroup title="Basics" summary={`${dimensionLabel} · ${uprights} ${uprights===1?'upright':'uprights'}`}>
+          {!!bay&&bays.length>1&&<RoomSectionPicker label="Select screen bay" selected={bay.id} onSelect={setSelectedBay}
+            sections={bays.map((item,index)=>({id:item.id,label:'Bay '+(index+1)}))}/>}
+          <label>Width<output>{Number(width.toFixed(2))} ft</output></label>
+          <label>Height<output>{Number(height.toFixed(2))} ft</output></label>
+          {screen && <label>Uprights<input type="number" min={0} max={24} value={uprights}
+            onChange={e => setWall(id, { uprights: Math.max(0, Math.min(24, Math.round(Number(e.target.value) || 0))) })} /></label>}
           {!wood && <label>Wall system<select value={project.coverWallSections?.[wall.id]?.system ?? 'inherit'}
             onChange={e => setWall(wall.id, { system: e.target.value as WallSectionChoice['system'] })}>
-            <option value="inherit">Use room default</option>
+            <option value="inherit">Default</option>
             <option value="open">Leave open</option>
             <option value="screen">Screen room</option>
             {isSolidEnclosureRoof(project) && <option value="sunroom">Elite sunroom</option>}
           </select></label>}
-          {screen && <label>Intermediate uprights<input type="number" min={0} max={24} value={uprights}
-            onChange={e => setWall(id, { uprights: Math.max(0, Math.min(24, Math.round(Number(e.target.value) || 0))) })} /></label>}
           {screen && !bay && <p>No clear screen bay fits this wall.</p>}
           {!screen && wallSystem(project, wall.id) === 'sunroom' && <p>Open the Sunroom tab to configure windows and entry.</p>}
         </RoomSettingsGroup>
-        <RoomSettingsGroup title="Colors" summary={finish === 'match' ? 'Match cover frame' : finish}>
-          <label>Screen frame color<select value={finish}
-            onChange={e => onChange({ coverScreenColor: e.target.value as NonNullable<ConsultationProject['coverScreenColor']> })}>
-            {!wood && <option value="match">Match cover frame</option>}
-            {['White', 'Bronze', 'Black', 'Sandstone'].map(color => <option key={color} value={color}>{color}</option>)}
+        {!!bay && <RoomSettingsGroup title="Door" summary={doorLabel}>
+          <ScreenWallEntryControls project={project} runs={screenRuns} active={bay.id} bottom={bottom} onChange={onChange} />
+          {choice?.enabled&&<small>Keep required deck guards at screen doors. Add an approved guard gate where access crosses a guardrail.</small>}
+        </RoomSettingsGroup>}
+        {!!bay && <RoomSettingsGroup title="Mounting" summary={furnishings?Object.values(furnishings).join(' · '):'Measured wall supports'}>
+          {furnishings ? <>{(['bottomAttach','topAttach','leftAttach','rightAttach'] as const).map(key=>
+            <label key={key}>{({bottomAttach:'Floor',topAttach:'Top',leftAttach:'Wall',rightAttach:'Column'})[key]}
+              <output>{furnishings[key]}</output></label>)}</> : <small>Confirm the floor, head and jamb surfaces.</small>}
+        </RoomSettingsGroup>}
+        {screen&&<RoomSettingsGroup title="Kick panel" summary={treatment==='integrated-kick'?'24 in · integrated aluminum':'None'}>
+          <label>Kick panel<select value={treatment==='integrated-kick'?'integrated-kick':'other'} onChange={event=>
+            setWall(id,{treatment:event.target.value==='integrated-kick'?'integrated-kick':'screens-only'})}>
+            <option value="other">None</option><option value="integrated-kick">Aluminum</option>
           </select></label>
-        </RoomSettingsGroup>
-        {screen && <RoomSettingsGroup title="Style" summary={treatments.find(option => option.value === treatment)?.label}>
+          {treatment==='integrated-kick'&&<><label>Height<output>24 in</output></label><label>Color<output>{finish==='match'?'Match cover frame':finish}</output></label></>}
+        </RoomSettingsGroup>}
+        {screen && <RoomSettingsGroup title="Rail" summary={treatments.find(option => option.value === treatment)?.label} wide>
           <label>Screen / railing arrangement<select value={treatment}
             onChange={e => setWall(id, { treatment: e.target.value as WallSectionChoice['treatment'] })}>
             {treatments.filter(option => !wood || !['inside', 'outside'].includes(option.value))
@@ -99,34 +133,29 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
             onChange={e => setWall(id, { chairRail: e.target.checked })} /> Intermediate chair rail</label>
           {wood && <small>Retain required deck guards until the project’s connection and replacement are approved.</small>}
         </RoomSettingsGroup>}
-        {!wood && <RoomSettingsGroup title="Default screen style" summary="Unconfigured walls" advanced>
+        <RoomSettingsGroup title="Advanced" summary="Colors and wall defaults" advanced>
+          <label>Screen frame color<select value={finish}
+            onChange={e => onChange({ coverScreenColor: e.target.value as NonNullable<ConsultationProject['coverScreenColor']> })}>
+            {!wood && <option value="match">Match cover frame</option>}
+            {['White', 'Bronze', 'Black', 'Sandstone'].map(color => <option key={color} value={color}>{color}</option>)}
+          </select></label>
+          {!wood&&
           <label>Default screen / railing arrangement<select value={project.coverScreenRailTreatment ?? 'integrated-kick'}
             onChange={e => onChange({ coverScreenRailTreatment: e.target.value as NonNullable<ConsultationProject['coverScreenRailTreatment']> })}>
             {treatments.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}
-          </select></label>
-        </RoomSettingsGroup>}
-        {!!bay && <>
-          <RoomSettingsGroup title="Door" summary={choice?.enabled ? choice.kind === 'french' ? 'French pair' : 'Single entry' : 'No door'} wide>
-            <ScreenWallEntryControls project={project} runs={screenRuns} active={bay.id} bottom={bottom} displayWall={displayWall} onChange={onChange} />
-            <small>Keep required deck guards at screen doors. Add an approved guard gate where access crosses a guardrail.</small>
-          </RoomSettingsGroup>
-          {bay.receiverSurfaces && <RoomSettingsGroup title="Attachments" summary="Measured supports" wide>
-            {Object.entries(bay.receiverSurfaces).map(([key, surface]) =>
-              <div className="room-measured-surface" key={key}><strong>{{ bottomAttach: 'Floor', topAttach: 'Head', leftAttach: 'Left jamb', rightAttach: 'Right jamb' }[key]}</strong><span>{surface}</span></div>)}
-          </RoomSettingsGroup>}
-        </>}
+          </select></label>}
+          {projectGroups}
+        </RoomSettingsGroup>
       </div>
-      <div className="room-config-actions">
-        <button type="button" className="ghost-btn" disabled={!bay || screenRuns.length < 2} onClick={copyStyle}>Apply style to all walls</button>
-        <small>Changes save as you edit.</small>
-      </div>
+      <RoomActions onDuplicate={bay&&duplicateTargets.length?()=>setTargetAction('duplicate'):undefined}
+        onApply={bay&&screenRuns.length>1?copyStyle:undefined} save={roomSave}/>
     </section>
   );
 }
 
-function ScreenWallEntryControls({project,runs,active,bottom,displayWall,onChange}:{
+function ScreenWallEntryControls({project,runs,active,bottom,onChange}:{
   project:ConsultationProject;runs:RenaissanceWallMeasure[];active:ScreenDoorWall;bottom:number;
-  displayWall:(id:ScreenDoorWall)=>string;onChange:(changes:Partial<ConsultationProject>)=>void;
+  onChange:(changes:Partial<ConsultationProject>)=>void;
 }){
   const doorChoices=screenDoorChoicesForEditing(project,runs);
   const updateScreenDoor=(id:ScreenDoorWall,patch:Partial<ScreenWallDoorChoice>)=>{
@@ -164,7 +193,6 @@ function ScreenWallEntryControls({project,runs,active,bottom,displayWall,onChang
               const planned=screenRunPieces(run,bottom,false,0,selectedDoors);
               const nextStation=nextScreenEntryStation(planned.entries,length);
               return <div key={run.id} className="room-screen-entry" data-wall-id={run.id}>
-                <strong>{displayWall(run.id)} · {length.toFixed(2)} ft clear</strong>
                 <label className="consultation-checkbox"><input type="checkbox" checked={choice.enabled}
                   onChange={e=>updateScreenDoor(run.id,{enabled:e.target.checked})}/>
                   Include a screen door

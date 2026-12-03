@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { createSunroomSection, parseSunroomSections } from '../lib/sectioning';
 import type { SunroomSectionConfig } from '../lib/types';
 import { sunroomDoorWidthFeet } from '../lib/sunroomSectionGeometry';
-import { RoomSectionPicker, RoomSettingsGroup } from './RoomConfiguration';
+import { RoomActions, RoomHeader, RoomMeasuredSummary, RoomSectionPicker, RoomSettingsGroup } from './RoomConfiguration';
 import { SERVICES } from '../data/services';
 import { FieldRenderer } from './FieldRenderer';
 
@@ -14,8 +14,10 @@ interface Props {
   transomEndLabels?: readonly [string, string];
   transformSectionPatch?: (section: SunroomSectionConfig, patch: Partial<SunroomSectionConfig>) => SunroomSectionConfig;
   projectGroups?: ReactNode;
+  supplementalGroups?: ReactNode;
   actions?: ReactNode;
   fixedAttachments?: boolean;
+  onSectionSelect?: (index: number) => void;
 }
 
 const attachOptions: { label: string; value: SunroomSectionConfig['bottomAttach'] }[] = [
@@ -25,10 +27,11 @@ const attachOptions: { label: string; value: SunroomSectionConfig['bottomAttach'
 ];
 
 const sunroomFields = SERVICES.find(item => item.slug === 'sunrooms')?.fields ?? [];
-export function SunroomProjectSettings({ values, onChange, showStructure = false }: {
+export function SunroomProjectSettings({ values, onChange, showStructure = false, fixedStructure = false }: {
   values: Values;
   onChange: (key: string, value: string | number | boolean) => void;
   showStructure?: boolean;
+  fixedStructure?: boolean;
 }) {
   const fields = (keys: string[]) => sunroomFields.filter(field => keys.includes(field.key))
     .map(field => <FieldRenderer key={field.key} field={field} value={values[field.key]} onChange={onChange} />);
@@ -38,20 +41,22 @@ export function SunroomProjectSettings({ values, onChange, showStructure = false
     <RoomSettingsGroup title="System" summary={systemName}>
       {fields(['roomSystem'])}
     </RoomSettingsGroup>
-    <RoomSettingsGroup title="Colors" summary="Framing · panels · windows">
+    <RoomSettingsGroup title="Colors" summary={[values.framingColor,values.panelColor,values.windowColor]
+      .filter(Boolean).map(value=>String(value).replace(/^./,letter=>letter.toUpperCase())).join(' · ')}>
       {fields(['framingColor', 'panelColor', 'windowColor'])}
     </RoomSettingsGroup>
-    {showStructure && <RoomSettingsGroup title="Structure" summary={values.buildMode === 'new-structure' ? 'New structure' : 'Existing structure'}>
-      {fields(['buildMode'])}
+    {(showStructure||fixedStructure) && <RoomSettingsGroup title="Structure" summary={values.buildMode === 'new-structure' ? 'New structure' : 'Existing structure'}>
+      {fixedStructure ? <label>Structure type<output>Existing structure</output></label> : fields(['buildMode'])}
     </RoomSettingsGroup>}
   </>;
 }
 
 export function SunroomSectionEditor({
   values, onValuesChange, onePhysicalOpening = false, transomEndLabels = ['Left end', 'Right end'],
-  transformSectionPatch, projectGroups, actions, fixedAttachments,
+  transformSectionPatch, projectGroups, supplementalGroups, actions, fixedAttachments, onSectionSelect,
 }: Props) {
-  const [preferredIndex, setSelected] = useState(0);
+  const [preferredIndex, setPreferredIndex] = useState(0);
+  const setSelected = (index: number) => { setPreferredIndex(index); onSectionSelect?.(index); };
   const sections = parseSunroomSections(values.sunroomSections, onePhysicalOpening ? 1 : 3);
   const selected = Math.min(preferredIndex, sections.length - 1);
   const section = sections[selected];
@@ -80,33 +85,36 @@ export function SunroomSectionEditor({
     setSelected(Math.max(0, selected - 1));
   };
 
-  const summary = `${section.width} × ${section.height} ft · ${section.uprights} uprights · ${section.doorType === 'none' ? 'No door' : 'With entry'}`;
+  const summary = `${Number(section.width.toFixed(2))} × ${Number(section.height.toFixed(2))} ft · ${section.uprights} ${section.uprights===1?'upright':'uprights'} · ${section.uprightMode==='all'?'Main + kick + transom':section.uprightMode.replace(/-/g,' + ')}`;
+  const selector=<RoomSectionPicker label="Select sunroom section" selected={selected} onSelect={setSelected}
+    sections={sections.map((item, index) => ({ id: index, label: item.label }))} />;
+  const dimensions=<>
+    <label className="form-field"><span>{onePhysicalOpening?'Clear width between posts (ft)':'Width (ft)'}</span><input type="number" step="0.1" value={section.width} onChange={e=>updateSection({width:Number(e.target.value)})}/></label>
+    <label className="form-field"><span>{onePhysicalOpening?'Height at high roof end (ft)':'Height (ft)'}</span><input type="number" step="0.1" value={section.height} onChange={e=>updateSection({height:Number(e.target.value)})}/></label>
+  </>;
   return (
-    <section className={onePhysicalOpening ? 'room-config' : 'content-card room-config'}>
-      <div className="room-config-toolbar">
-        {!onePhysicalOpening && <h3>Sunroom wall sections</h3>}
-        <RoomSectionPicker label="Select sunroom section" selected={selected} onSelect={setSelected}
-          sections={sections.map((item, index) => ({ id: index, label: item.label }))} />
-        {!onePhysicalOpening && <button type="button" className="secondary-btn" onClick={() => addSection()}>Add section</button>}
-      </div>
-      <div className="room-config-toolbar"><p className="room-config-summary">{summary}</p></div>
-      <div className="room-settings-grid">
+    <section className={'room-config room-config--reference'+(onePhysicalOpening?'':' content-card')}>
+      {onePhysicalOpening ? sections.length>1&&<div className="room-config-toolbar">{selector}<RoomMeasuredSummary>{summary}</RoomMeasuredSummary></div>
+        : <RoomHeader title="Sunrooms" subtitle="Configure wall layouts and openings" icon="enclosure" selector={selector}
+          summary={summary} addLabel="Add section" onAdd={()=>addSection()}/>}
+      <div className="room-settings-grid room-settings-grid--sunroom">
         {projectGroups}
-        <RoomSettingsGroup title="Layout" summary={section.uprights + ' uprights · ' + section.mainSection.replace(/-/g, ' ')}>
-          <label className="form-field"><span>{onePhysicalOpening?'Clear width between posts (ft)':'Width (ft)'}</span><input type="number" step="0.1" value={section.width} onChange={(e)=>updateSection({width:Number(e.target.value)})} /></label>
-          <label className="form-field"><span>{onePhysicalOpening?'Height at high roof end (ft)':'Height (ft)'}</span><input type="number" step="0.1" value={section.height} onChange={(e)=>updateSection({height:Number(e.target.value)})} /></label>
+        <RoomSettingsGroup title="Layout" slot="layout" summary={section.uprights + (section.uprights===1?' upright · ':' uprights · ') + section.mainSection.replace(/-/g, ' ')}>
+          {!onePhysicalOpening&&dimensions}
           <label className="form-field"><span>Uprights</span><input type="number" step="1" min="0" value={section.uprights} onChange={(e)=>updateSection({uprights:Number(e.target.value)})} /></label>
           <label className="form-field"><span>Upright coverage</span><select value={section.uprightMode} onChange={(e)=>updateSection({uprightMode:e.target.value as SunroomSectionConfig['uprightMode']})}><option value="main-only">Main only</option><option value="main-kick">Main + kick</option><option value="main-transom">Main + transom</option><option value="all">Main + kick + transom</option></select></label>
           <label className="form-field"><span>Main section</span><select value={section.mainSection} onChange={(e)=>updateSection({mainSection:e.target.value as SunroomSectionConfig['mainSection']})}><option value="horizontal-sliders">Horizontal sliders (standard)</option><option value="double-horizontal-sliders">Double horizontal sliders · 4 panels</option><option value="vertical-sliders">Vertical sliders</option><option value="casement">Casement windows</option><option value="picture-window">Picture window · fixed</option><option value="panel">Solid panel</option></select></label>
           <label className="form-field"><span>Transom</span><select value={section.transomType} onChange={(e)=>updateSection({transomType:e.target.value as SunroomSectionConfig['transomType']})}><option value="auto">Auto based on existing layout</option><option value="none">None</option><option value="panel">Panel</option><option value="picture-window">Picture window · fixed</option><option value="horizontal-sliders">Horizontal slider</option><option value="double-horizontal-sliders">Double horizontal slider</option><option value="vertical-sliders">Vertical slider</option><option value="casement">Casement</option></select></label>
-          <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[0]+' transom rise (ft)':'Left transom height (ft)'}</span><input type="number" step="0.01" min="0" value={section.leftTransomHeight} onChange={(e)=>updateSection({leftTransomHeight:Number(e.target.value)})} /></label>
-          <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[1]+' transom rise (ft)':'Right transom height (ft)'}</span><input type="number" step="0.01" min="0" value={section.rightTransomHeight} onChange={(e)=>updateSection({rightTransomHeight:Number(e.target.value)})} /></label>
+          <div className="room-transom-pair">
+            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[0].replace(' end','')+' rise (ft)':'Left transom height (ft)'}</span><input type="number" aria-label={onePhysicalOpening?transomEndLabels[0]+' transom rise (ft)':undefined} step="0.01" min="0" value={section.leftTransomHeight} onChange={(e)=>updateSection({leftTransomHeight:Number(e.target.value)})} /></label>
+            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[1].replace(' end','')+' rise (ft)':'Right transom height (ft)'}</span><input type="number" aria-label={onePhysicalOpening?transomEndLabels[1]+' transom rise (ft)':undefined} step="0.01" min="0" value={section.rightTransomHeight} onChange={(e)=>updateSection({rightTransomHeight:Number(e.target.value)})} /></label>
+          </div>
         </RoomSettingsGroup>
-        <RoomSettingsGroup title="Kick panel" summary={section.kickSection === 'none' ? 'None' : section.kickHeight + ' ft · ' + section.kickSection.replace(/-/g, ' ')}>
+        <RoomSettingsGroup title="Kick panel" slot="kick" summary={section.kickSection === 'none' ? 'None' : section.kickHeight + ' ft · ' + section.kickSection.replace(/-/g, ' ')}>
           <label className="form-field"><span>Kick section</span><select value={section.kickSection} onChange={(e)=>updateSection({kickSection:e.target.value as SunroomSectionConfig['kickSection']})}><option value="none">None</option><option value="insulated">Insulated panel</option><option value="panel">Panel</option><option value="window">Picture window (legacy)</option><option value="picture-window">Picture window · fixed</option><option value="horizontal-sliders">Horizontal slider</option><option value="double-horizontal-sliders">Double horizontal slider</option><option value="vertical-sliders">Vertical slider</option><option value="casement">Casement</option></select></label>
           <label className="form-field"><span>Kick panel height (ft)</span><input type="number" step="0.1" min="0" value={section.kickHeight} onChange={(e)=>updateSection({kickHeight:Number(e.target.value)})} /></label>
         </RoomSettingsGroup>
-        <RoomSettingsGroup title="Door" summary={section.doorType === 'none' ? 'None' : section.doorType === 'single' ? 'Prime full-view entry' : 'Sliding glass'}>
+        <RoomSettingsGroup title="Door" slot="door" summary={section.doorType === 'none' ? 'None' : section.doorType === 'single' ? 'Prime full-view entry' : 'Sliding glass'}>
           <label className="form-field"><span>Door</span><select value={section.doorType} onChange={(e)=>updateSection({doorType:e.target.value as SunroomSectionConfig['doorType']})}><option value="none">None</option><option value="single">Elite Prime Full View entry · outswing</option><option value="slider">Legacy sliding glass door 6' x 6'8" · verify unit</option></select></label>
     {section.doorType === 'single' && <>
           <label className="form-field"><span>Elite Prime Full View width</span>
@@ -129,19 +137,17 @@ export function SunroomSectionEditor({
           <label className="form-field"><span>Right side attaches to</span><select disabled={fixedAttachments} value={section.rightAttach} onChange={(e)=>updateSection({rightAttach:e.target.value as SunroomSectionConfig['rightAttach']})}>{section.rightAttach === 'unverified' && <option value="unverified">Unverified surface</option>}{attachOptions.map((option)=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
         </RoomSettingsGroup>
         <RoomSettingsGroup title="Advanced" summary={section.electricChase ? 'Electric chase on' : 'Electric chase off'} advanced>
+          {onePhysicalOpening&&<details className="room-measured-dimensions"><summary>Measured dimensions</summary>
+            <div className="room-dimension-fields">{dimensions}</div>
+          </details>}
           <label className="form-field"><span>Electric chase</span><select value={section.electricChase ? 'yes' : 'no'} onChange={(e)=>updateSection({electricChase:e.target.value === 'yes'})}><option value="no">No</option><option value="yes">Yes</option></select></label>
+          {supplementalGroups}
         </RoomSettingsGroup>
       </div>
-      <div className="room-config-actions">
-        {onePhysicalOpening ? actions : <>
-          <div className="tag-row">
-            <button type="button" className="ghost-btn" onClick={() => addSection(section)}>Duplicate</button>
-            <button type="button" className="ghost-btn" disabled={sections.length < 2} onClick={applyStyle}>Apply style to all</button>
-            <button type="button" className="ghost-btn" disabled={sections.length < 2} onClick={removeSection}>Remove section</button>
-          </div>
-          <small>Changes save on this device as you edit.</small>
-        </>}
-      </div>
+      {onePhysicalOpening ? actions : <>
+        <RoomActions onDuplicate={()=>addSection(section)} onApply={sections.length>=2?applyStyle:undefined}/>
+        {sections.length>=2&&<button type="button" className="ghost-btn room-remove-action" onClick={removeSection}>Remove section</button>}
+      </>}
     </section>
   );
 }

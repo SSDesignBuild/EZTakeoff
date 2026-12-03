@@ -189,14 +189,13 @@
 .staff-library button { justify-self:start; }
 @media(max-width:720px){.studio-view-size input{width:5rem}.studio-view-toolbar{gap:.35rem}.finish-dock-details .studio-inspector-body{padding:.5rem;max-height:38dvh}}
 
-.finish-dock-details { --panel:#213e39; --panel-strong:#2a4a43; --ink:#f3f6ed; --muted:#c0d2c8; --border:#4d6960; --accent:#bde2c9; --accent-soft:#31574c; color-scheme:dark; }
 .finish-dock-details .studio-inspector-body :is(.content-card,.consultation-option-card,.renaissance-screen-options,.form-field,.consultation-skirting-finish) { background-color:var(--panel); color:var(--ink); }
 .finish-dock-details .studio-inspector-body :is(h3,h4,strong,summary,label) { color:var(--ink); }
 .finish-dock-details .studio-inspector-body :is(small,.muted,.consultation-visual-note) { color:var(--muted); }
 .studio-setting-tabs,.elite-studio-side-tabs { display:flex; flex-wrap:nowrap; gap:.35rem; overflow-x:auto; padding:.25rem .1rem; }
 .studio-setting-tabs button,.elite-studio-side-tabs button { flex:none; padding:.45rem .7rem; border:1px solid var(--border); border-radius:.4rem; }
-.finish-dock-details :is(.studio-setting-tabs,.elite-studio-side-tabs) button:not([aria-pressed="true"]) { color:#edf4ee; background:#29483f; }
-.studio-setting-tabs button[aria-pressed="true"],.elite-studio-side-tabs button[aria-pressed="true"] { color:#13362b; background:#c9e7d5; }
+.finish-dock-details :is(.studio-setting-tabs,.elite-studio-side-tabs) button:not([aria-pressed="true"]) {color:var(--ink);background:var(--panel);}
+.studio-setting-tabs button[aria-pressed="true"],.elite-studio-side-tabs button[aria-pressed="true"] {color:var(--field-ink);background:var(--field-surface);}
 .wood-setting-groups .organized-config-grid { display:grid; grid-template-rows:repeat(2,auto); grid-auto-flow:column; grid-auto-columns:minmax(10rem,13rem); grid-template-columns:none; overflow-x:auto; gap:.6rem; }
 .wood-setting-groups:not(:has(.studio-setting-tabs)) .organized-config-grid { grid-auto-flow:row; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); grid-template-rows:auto; }
 .photo-house-builder { display:grid; gap:.85rem; padding:1rem 0; margin-top:1rem; border-top:1px solid var(--border,#86948b); }

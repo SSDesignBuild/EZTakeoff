@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { exportSvgAsPdf, exportSvgSectionsAsPdf } from '../lib/export';
 import { surfaceStrips, type SurfaceStrip } from '../lib/visualGeometry';
 import { planMiteredPictureFrames,splitMiteredPictureFrames,planVisiblePictureFrameMiterSeams,openPictureFrameMiterGaps } from '../lib/deckMiterGeometry';
@@ -19,6 +19,7 @@ import { DeckEdgeSegment, DeckPoint, DeckRailCoverage, SectionConfig } from '../
 
 interface LayoutPreviewProps {
   project?: ConsultationProject;
+  previewSectionIndex?: number;
   serviceSlug: string;
   values: Record<string, string | number | boolean>;
   onValuesChange?: React.Dispatch<React.SetStateAction<Record<string, string | number | boolean>>>;
@@ -1631,7 +1632,9 @@ function gableFrameCuts(width: number, height: number, style: string, uprights =
   return cuts;
 }
 
-function ScreenPreview({ values, renaissance }: { values: Record<string, string | number | boolean>; renaissance: boolean }) {
+function ScreenPreview({ values, renaissance, previewSectionIndex }: {
+  values: Record<string, string | number | boolean>; renaissance: boolean; previewSectionIndex?: number;
+}) {
   const sections = parseSections(values.sections, 3);
   const gableSections = parseGableSections(values.gableSections, 0);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1688,8 +1691,18 @@ function ScreenPreview({ values, renaissance }: { values: Record<string, string 
   const gableStartX = x0 + (totalW - gableWidths) / 2;
   let runningGX = gableStartX;
   const legendBoxWidth = legendContentWidth + legendPaddingX * 2;
+  const index = Math.min(previewSectionIndex ?? 0, sections.length - 1);
+  const selected = previewSectionIndex !== undefined ? sections[index] : undefined;
+  const selectedTop = 154 + gableHeight + sections.slice(0, index).reduce((y, section) => y + section.height * scale + gutter, 0);
+  const selectedWidth = selected ? selected.width * scale : 0;
+  const focusedWidth = selectedWidth + 108;
+  const focusedHeight = (selected?.height ?? 0) * scale + 10;
+  const viewBox = selected
+    ? `${x0 + (totalW - selectedWidth) / 2 - 28} ${selectedTop - 5} ${focusedWidth} ${focusedHeight}`
+    : `0 0 ${viewW} ${viewH}`;
   return (
-    <div className="visual-card">
+    <div className={'visual-card' + (selected ? ' takeoff-wall-preview' : '')}
+      style={selected ? { '--room-preview-ratio': focusedWidth / focusedHeight } as CSSProperties : undefined}>
       <div className="visual-header">
         <div>
           <h3>Layout preview</h3>
@@ -1699,7 +1712,7 @@ function ScreenPreview({ values, renaissance }: { values: Record<string, string 
           <button type="button" className="ghost-btn small-btn" onClick={() => setZoom((z) => Math.max(0.8, z - 0.2))}>−</button><button type="button" className="ghost-btn small-btn" onClick={() => setZoom((z) => Math.min(2.2, z + 0.2))}>+</button><button type="button" className="ghost-btn small-btn" onClick={() => { void exportSvgSectionsAsPdf(svgRef.current, projectExportTitle(renaissance ? 'Renaissance screen room plan' : 'Screen room plan', values), renaissance ? 'sns-renaissance-plan.pdf' : 'sns-screen-room-plan.pdf'); }}>Export PDF</button>
         </div>
       </div>
-      <div style={{ overflow: 'auto' }}><svg ref={svgRef} viewBox={`0 0 ${viewW} ${viewH}`} className="layout-svg" style={{ width: `${Math.max(100, zoom * 100)}%`, height: 'auto' }}>
+      <div style={{ overflow: 'auto' }}><svg ref={svgRef} viewBox={viewBox} className="layout-svg" style={{ width: selected ? '100%' : `${Math.max(100, zoom * 100)}%`, height: 'auto' }}>
         {Array.from({ length: Math.ceil(totalW / scale) + 4 }, (_, index) => <line key={`sx-${index}`} x1={x0 - 20 + index * scale} y1={28} x2={x0 - 20 + index * scale} y2={viewH - 20} className="svg-grid" />)}
         {Array.from({ length: Math.ceil(totalH / scale) + 4 }, (_, index) => <line key={`sy-${index}`} x1={20} y1={28 + index * scale} x2={viewW - 20} y2={28 + index * scale} className="svg-grid" />)}
 
@@ -1985,7 +1998,7 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
 }
 
 
-function SunroomPreview({ values }: { values: Record<string, string | number | boolean> }) {
+function SunroomPreview({ values, previewSectionIndex }: { values: Record<string, string | number | boolean>; previewSectionIndex?: number }) {
   const sections = parseSunroomSections(values.sunroomSections, 3);
   const framingColor = String(values.framingColor ?? 'white');
   const panelColor = String(values.panelColor ?? framingColor);
@@ -2004,8 +2017,17 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
   const windowFill = 'rgba(77,131,209,0.18)';
   const panelFill = 'rgba(255,255,255,0.72)';
   const isWindowZone = isSunroomWindowKind;
+  const index = Math.min(previewSectionIndex ?? 0, sections.length - 1);
+  const selected = previewSectionIndex !== undefined ? sections[index] : undefined;
+  const selectedLeft = x0 + sections.slice(0, index).reduce((x, section) => x + section.width * scale + gutter, 0);
+  const focusedWidth = (selected?.width ?? 0) * scale + 28;
+  const focusedHeight = (selected?.height ?? 0) * scale + 53;
+  const viewBox = selected
+    ? `${selectedLeft - 12} ${y0 + totalH - selected.height * scale - 26} ${focusedWidth} ${focusedHeight}`
+    : `0 0 ${viewW} ${viewH}`;
   return (
-    <div className="visual-card">
+    <div className={'visual-card' + (selected ? ' takeoff-wall-preview' : '')}
+      style={selected ? { '--room-preview-ratio': focusedWidth / focusedHeight } as CSSProperties : undefined}>
       <div className="visual-header">
         <div>
           <h3>Layout preview</h3>
@@ -2013,7 +2035,7 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
         </div>
         <div className="preview-toolbar"><button type="button" className="ghost-btn small-btn" onClick={() => { void exportSvgSectionsAsPdf(svgRef.current, projectExportTitle('Sunroom section plan', values), 'sns-sunroom-plan.pdf'); }}>Export PDF</button></div>
       </div>
-      <svg ref={svgRef} viewBox={`0 0 ${viewW} ${viewH}`} className="layout-svg patio-sheet-svg">
+      <svg ref={svgRef} viewBox={viewBox} className="layout-svg patio-sheet-svg">
         {Array.from({ length: Math.ceil(totalW / scale) + 4 }, (_, index) => <line key={`sun-gx-${index}`} x1={x0 - 20 + index * scale} y1={24} x2={x0 - 20 + index * scale} y2={viewH - 50} className="svg-grid" />)}
         {Array.from({ length: Math.ceil(totalH / scale) + 4 }, (_, index) => <line key={`sun-gy-${index}`} x1={24} y1={24 + index * scale} x2={viewW - 24} y2={24 + index * scale} className="svg-grid" />)}
         {sections.map((section) => {
@@ -2534,4 +2556,13 @@ function FlatPanPreview({ values }: { values: Record<string, string | number | b
   );
 }
 
-export function LayoutPreview({ serviceSlug, values, onValuesChange, project }: LayoutPreviewProps) { if (serviceSlug === 'decks') return <DeckPreview values={values} onValuesChange={onValuesChange} project={project} />; if (serviceSlug === 'flat-pans') return <FlatPanPreview values={values} />; if (serviceSlug === 'patio-covers') return <PatioPreview values={values} onValuesChange={onValuesChange} />; if (serviceSlug === 'screen-rooms') return <ScreenPreview values={values} renaissance={false} />; if (serviceSlug === 'renaissance-screen-rooms') return <ScreenPreview values={values} renaissance />; if (serviceSlug === 'wooden-structures') return <WoodenStructurePreview values={values} />; return <SunroomPreview values={values} />; }
+export function LayoutPreview({ serviceSlug, values, onValuesChange, project, previewSectionIndex }: LayoutPreviewProps) {
+  if (serviceSlug === 'decks') return <DeckPreview values={values} onValuesChange={onValuesChange} project={project}/>;
+  if (serviceSlug === 'flat-pans') return <FlatPanPreview values={values}/>;
+  if (serviceSlug === 'patio-covers') return <PatioPreview values={values} onValuesChange={onValuesChange}/>;
+  if (serviceSlug === 'screen-rooms' || serviceSlug === 'renaissance-screen-rooms') {
+    return <ScreenPreview values={values} renaissance={serviceSlug === 'renaissance-screen-rooms'} previewSectionIndex={previewSectionIndex}/>;
+  }
+  if (serviceSlug === 'wooden-structures') return <WoodenStructurePreview values={values}/>;
+  return <SunroomPreview values={values} previewSectionIndex={previewSectionIndex}/>;
+}
