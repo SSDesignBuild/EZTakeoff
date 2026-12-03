@@ -197,6 +197,8 @@ body {background:var(--bg);color:var(--ink);}
 }
 .workspace-app .finish-dock-add-menu {background:var(--panel);color:var(--ink);border-color:var(--border);}
 .studio-project-menu {position:relative;flex:none;}
+.studio-project-menu[open] {z-index:9;}
+details:not([open]) > .workspace-popover {display:none;}
 .studio-project-menu > summary::-webkit-details-marker {display:none;}
 .studio-project-menu .workspace-popover {inset:calc(100% + 6px) auto auto 0;min-width:12rem;width:max-content;max-width:min(19rem,90vw);}
 .studio-project-menu .workspace-popover > strong {padding:8px 10px;font-size:.86rem;overflow-wrap:anywhere;}

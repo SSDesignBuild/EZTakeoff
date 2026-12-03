@@ -43,7 +43,8 @@ const menuItem=label=>cy.get('.finish-dock-add-menu').contains('[role="menuitem"
 const saved=win=>JSON.parse(win.localStorage.getItem(KEY)||'[]').find(p=>p.id==='qa-L');
 const readSaved=fn=>cy.window().should(win=>fn(saved(win)));
 const studioStage=index=>cy.get('body').then($body=>{
- if(!$body.find('.consultation-step-nav:visible').length)cy.contains('.studio-project-menu > summary','Project').click();
+ const projectMenu=$body.find('.studio-project-menu');
+ if(projectMenu.length&&!projectMenu.is('[open]'))cy.contains('.studio-project-menu > summary','Project').click();
  cy.get('.consultation-step-nav:visible button').eq(index).click();
 });
 const saveRoom=()=>cy.contains('.room-config-actions button',/^Save changes$/).should('be.enabled').click();
@@ -138,7 +139,7 @@ describe('EZTakeoff browser release gate',()=>{
   editWall('edge-2');wallSystemField().select('sunroom');
   editWall('edge-1');wallSystemField().should('have.value','open');
   editWall('edge-2');wallSystemField().should('have.value','sunroom');
-  readSaved(p=>expect(p.coverWallSections['edge-2']?.system).not.eq('sunroom'));
+  readSaved(p=>expect(p.coverWallSections?.['edge-2']?.system).not.eq('sunroom'));
   saveRoom();
   readSaved(p=>{
    expect(p.coverWallSections['edge-1'].system).eq('open');
