@@ -16,7 +16,7 @@ const sections:{id:ConsultationDetailSection;label:string}[]=[
   {id:'deck',label:'Deck & trim'},{id:'railing',label:'Railing'},
   {id:'stairs',label:'Stairs'},{id:'skirting',label:'Skirting'},
   {id:'cover',label:'Cover & screens'},{id:'sunroom',label:'Sunroom'},
-  {id:'gates',label:'Gates'},{id:'house',label:'House'},{id:'wood',label:'Wood roof'},{id:'privacy',label:'Privacy walls'},{id:'screen',label:'Screen walls'},
+  {id:'gates',label:'Gates'},{id:'house',label:'House'},{id:'wood',label:'Wood roof'},{id:'privacy',label:'Privacy walls'},{id:'screen',label:'Screen room'},
 ];
 const number=(value:unknown,fall:number)=>Number.isFinite(Number(value))?Number(value):fall;
 export function ConsultationDetailsPanel({project,onChange,section,onClose,onEditLayout,photoUrl=null}:{

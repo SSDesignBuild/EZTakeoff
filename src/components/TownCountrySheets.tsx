@@ -23,7 +23,7 @@ export function TownCountrySheets({values,geometry}:{values:Record<string,string
    <button type="button" className="ghost-btn small-btn" onClick={()=>download('pdf')}>Download PDF</button>
    <button type="button" className="ghost-btn small-btn" onClick={()=>download('dxf')}>Download DXF</button></div>
    <div className="cad-sheet-preview" tabIndex={0} aria-label={set.sheets[index].title}>
-     <div style={{width:actualSize?set.sheets[index].width:'100%'}} dangerouslySetInnerHTML={{__html:constructionSheetSvg(set.sheets[index],[]).replace('<svg ','<svg style="display:block;width:100%;height:auto" ')}}/>
+     <div className={actualSize?undefined:'cad-fit-page'} style={actualSize?{width:set.sheets[index].width}:undefined} dangerouslySetInnerHTML={{__html:constructionSheetSvg(set.sheets[index],[]).replace('<svg ','<svg style="display:block;width:100%;height:auto" ')}}/>
    </div></>}
  </details>;
 }

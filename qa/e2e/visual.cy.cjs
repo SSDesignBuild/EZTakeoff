@@ -86,6 +86,16 @@ function targetPoint(root,x,y){
  return p.matrixTransform(root.getScreenCTM());
 }
 function dispatchTouch(el,type,p,id=7){const w=el.ownerDocument.defaultView;el.dispatchEvent(new w.PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,isPrimary:true,button:type==='pointermove'?-1:0,buttons:type==='pointerup'||type==='pointercancel'?0:1,clientX:p.x,clientY:p.y}));}
+function frameCadSheet(){
+ const sheet=()=>cy.get('.cad-sheet-preview:visible svg[data-construction-cad]').last();
+ sheet().then($svg=>$svg[0].scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+ sheet().should($svg=>{
+  const svg=$svg[0],box=svg.getBoundingClientRect(),doc=svg.ownerDocument;
+  expect(box.top,'sheet title clears the sticky controls').to.be.at.least(89);
+  expect(box.bottom,'sheet footer is in view').to.be.at.most(doc.defaultView.innerHeight);
+  expect(svg.contains(doc.elementFromPoint(box.left+box.width/2,box.top+12)),'sheet title is unobscured').to.equal(true);
+ });
+}
 describe('EZTakeoff browser release gate',()=>{
  it(cases[0],()=>{open('layout',390,844);cy.get(svg).scrollIntoView().should($el=>frameMetrics($el,true));cy.screenshot('portrait',{capture:'viewport',overwrite:true});});
  it(cases[1],()=>{open('layout',844,390);cy.get(svg).scrollIntoView().should($el=>frameMetrics($el,false));cy.screenshot('landscape',{capture:'viewport',overwrite:true});});
@@ -148,6 +158,8 @@ describe('EZTakeoff browser release gate',()=>{
   enclosure().select('screen');readSaved(p=>expect(p.values.woodEnclosure).eq('screen'));
   render('wood-screen','woodScreen','woodFrame');
   enclosure().scrollIntoView().select('sunroom');readSaved(p=>expect(p.values.woodEnclosure).eq('sunroom'));
+  cy.contains('.finish-dock-tabs [role="tab"]','Sunroom').should('have.attr','aria-selected','true');
+  cy.get('#studio-detail-options').find('h3,h4').contains(/^Sunroom$/).should('be.visible');
   render('wood-elite','woodElite','woodScreen');
   exactButton('Evening');render('wood-evening',null,'woodElite');
  });
@@ -302,7 +314,7 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('.construction-cad-panel').should('be.visible');
   cy.get('[data-sheet-id="C101"]').should('exist').click();
   cy.get('[data-testid="construction-cad-sheet"]').scrollIntoView().should('contain.text','PROPOSED SUPPORT BEAM');
-  cy.screenshot('crew-overview-support',{capture:'viewport',overwrite:true});
+  frameCadSheet();cy.screenshot('crew-overview-support',{capture:'viewport',overwrite:true});
   for(const [sheetId,screenshotName] of [['E101','crew-e101'],['E102','crew-e102'],['E103','crew-e103']]){
    cy.get(`[data-sheet-id="${sheetId}"]`).should('exist').click().should('have.attr','aria-current','page');
    cy.get('[data-testid="construction-cad-sheet"] svg').scrollIntoView().should($svg=>{
@@ -316,7 +328,7 @@ describe('EZTakeoff browser release gate',()=>{
      expect($svg[0].querySelectorAll('line[data-part-id^="E-FAN-BEAM-"]').length).to.equal(2);
     }
    });
-   cy.screenshot(screenshotName,{capture:'viewport',overwrite:true});
+   frameCadSheet();cy.screenshot(screenshotName,{capture:'viewport',overwrite:true});
   }
  });
  it('patio fan-beam panel layout',()=>{
@@ -439,19 +451,19 @@ describe('Property drawing and client presentation',()=>{
   cy.get(panels+'[data-panel-kind="fan-beam"]').should('have.attr','aria-label','4 ft fan beam, male side');
   cy.contains('summary','Town & Country installation drawings').click();
   sheets().find('.cad-sheet-preview').scrollIntoView().should('contain.text','MALE EDGE').and('contain.text','Front gutter');
-  cy.screenshot('patio-18x12-moved-e101',{capture:'viewport',overwrite:true});
+  frameCadSheet();cy.screenshot('patio-18x12-moved-e101',{capture:'viewport',overwrite:true});
   sheets().find('select').select('1');
   sheets().find('.cad-sheet-preview').scrollIntoView().should('contain.text','Atlas beam');
-  cy.screenshot('patio-18x12-posts-e102',{capture:'viewport',overwrite:true});
+  frameCadSheet();cy.screenshot('patio-18x12-posts-e102',{capture:'viewport',overwrite:true});
   sheets().find('select').select('2');
   sheets().find('.cad-sheet-preview').scrollIntoView().should('contain.text',`1'-0" FRONT OVERHANG`);
-  cy.screenshot('patio-18x12-setout-e103',{capture:'viewport',overwrite:true});
+  frameCadSheet();cy.screenshot('patio-18x12-setout-e103',{capture:'viewport',overwrite:true});
   setNumber('Fan beam count',2);
   cy.get(panels+'[data-panel-kind="fan-beam"]').should('have.length',2);
   sheets().find('select').select('0');
   sheets().find('.cad-sheet-preview svg text').should($t=>expect([...$t].filter(t=>t.textContent.includes('Fan beam /'))).to.have.length(2));
   sheets().find('.cad-sheet-preview').scrollIntoView();
-  cy.screenshot('patio-18x12-paired-e101',{capture:'viewport',overwrite:true});
+  frameCadSheet();cy.screenshot('patio-18x12-paired-e101',{capture:'viewport',overwrite:true});
  });
 });
 

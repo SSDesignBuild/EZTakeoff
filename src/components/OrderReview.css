@@ -26,6 +26,8 @@
 .cad-sheet-controls select, .cad-detail-options select { max-width: min(100%, 36rem); min-height: 36px; padding: .4rem .6rem; border: 1px solid var(--border, #94a3b8); border-radius: 6px; color: var(--ink, #172434); background: var(--panel-strong, #fff); }
 .cad-sheet-preview { overflow: auto; max-height: 76vh; border: 1px solid #94a3b8; background: #fff; scroll-padding: 1rem; }
 .cad-sheet-preview > div { max-width: none; min-width: 0; }
+/* The complete 17 x 11 sheet fits inside the 76vh preview, including its title block. */
+.cad-sheet-preview > .cad-fit-page { width: min(100%, 114.36vh); margin-inline: auto; }
 .cad-detail-options { margin-top: .65rem; border-top: 1px solid var(--border, #cbd5e1); padding-top: .7rem; font-size: .83rem; }
 .cad-detail-options > summary { cursor: pointer; font-weight: 650; }
 .cad-detail-options-body { display: flex; align-items: end; gap: .65rem; flex-wrap: wrap; padding: .8rem 0 .2rem; }

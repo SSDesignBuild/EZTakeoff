@@ -113,14 +113,10 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
         }
         const insetIn = Math.min(selected.centerIn - piece.positionIn, piece.positionIn + piece.widthIn - selected.centerIn);
         const referenceFt = placement === 'male-offset' ? endFt : startFt;
-        const referenceCross=plan.gable?roof.left+plan.roofWidthFt*.17:roof.rear+plan.roofProjectionFt*.26;
-        const dimensionA = plan.gable
-          ? at(referenceCross, roof.rear + referenceFt)
-          : at(roof.left + referenceFt, referenceCross);
-        const dimensionB = plan.gable
-          ? at(referenceCross, roof.rear + beamStationFt)
-          : at(roof.left + beamStationFt, referenceCross);
-        dimension(overview, dimensionA, dimensionB, plan.gable ? 11 : -11, ft(insetIn / 12) + ' BEAM INSET');
+        const low=Math.min(referenceFt,beamStationFt),high=Math.max(referenceFt,beamStationFt);
+        const a=plan.gable?at(roof.right,roof.rear+low):at(roof.left+low,roof.rear);
+        const b=plan.gable?at(roof.right,roof.rear+high):at(roof.left+high,roof.rear);
+        dimension(overview,a,b,-25,ft(insetIn/12)+' BEAM INSET');
         labelStation = placement === 'female-offset' ? startFt + piece.widthIn / 12 * .72
           : placement === 'male-offset' ? startFt + piece.widthIn / 12 * .28
             : startFt + piece.widthIn / 12 * .25;
@@ -132,7 +128,8 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
       partIds.push(panelId);
     });
   }
-  dimension(overview, at(roof.left, roof.rear), at(roof.right, roof.rear), -34, ft(plan.roofWidthFt) + ' ROOF');
+  const widthOffset=!plan.gable&&panelLayout?.selectedFanOptions.length?-54:-34;
+  dimension(overview, at(roof.left, roof.rear), at(roof.right, roof.rear), widthOffset, ft(plan.roofWidthFt) + ' ROOF');
   dimension(overview, at(roof.left, roof.rear), at(roof.left, roof.front), 38, ft(plan.roofProjectionFt) + ' ROOF');
   const columns = [...cover.frontPosts, ...cover.rearPosts], half = cover.profile.postOutsideIn / 24;
   columns.forEach(([x, y], i) => {

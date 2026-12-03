@@ -86,7 +86,11 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const [lightingPreview,setLightingPreview]=useState(false);
   const [viewFraction,setViewFraction]=useState(.50);
   const [fitRequest,setFitRequest]=useState(0);
-  const [inspectorSection,setInspectorSection]=useState<ConsultationDetailSection|null>(null);
+  const [requestedSection,setInspectorSection]=useState<ConsultationDetailSection|null>(null);
+  const woodRoomOpen=(requestedSection==='screen'||requestedSection==='sunroom')&&project.coverFamily==='none'&&
+    (project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true');
+  const room=project.values.woodEnclosure;
+  const inspectorSection=woodRoomOpen?(room==='screen'||room==='sunroom'?room:'wood'):requestedSection;
   const [detailsFocusRequest,setDetailsFocusRequest]=useState(0);
   useEffect(()=>{
     if(!inspectorSection||!detailsFocusRequest)return;

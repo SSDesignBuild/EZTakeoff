@@ -53,6 +53,12 @@ const expectedPanels = buildPatioPanelLayout(panelCover.plan.roofWidthFt, 4, 2);
 assert.equal(panelOverview.entities.filter(e => e.type === 'text' && String(e.sourcePartId).startsWith('E-PANEL-')).length, expectedPanels.pieces.length, 'Every shared 2/4-ft module and cut has a stable P-tag');
 assert.equal(panelOverview.entities.filter(e => e.type === 'line' && String(e.sourcePartId).startsWith('E-FAN-BEAM-')).length, 2, 'Two selected fan-beam axes are drawn from the shared slot layout');
 assert.equal(panelOverview.entities.filter(e => e.type === 'dimension' && e.label.includes('BEAM INSET')).length, 2, 'Both selected fan-beam slot insets are dimensioned');
+const {dimensionGeometry}=load('src/lib/constructionCadScene');
+const circles=panelOverview.entities.filter(e=>e.type==='circle'&&e.sourcePartId?.startsWith('E-L'));
+for(const inset of panelOverview.entities.filter(e=>e.type==='dimension'&&e.label.includes('BEAM INSET'))){
+ const tag=dimensionGeometry(inset).find(p=>p.type==='text');
+ assert.ok(circles.every(c=>tag.at.y+tag.height<c.center.y-c.radius),'Fan-beam dimensions clear the ceiling fixture outlines');
+}
 assert.ok(panelOverview.entities.some(e => e.type === 'text' && e.text.includes('PANEL MODULE SCHEDULE')), 'E101 includes a readable panel module schedule');
 assert.equal(panelOverview.entities.filter(e => e.type === 'line' && String(e.sourcePartId).startsWith('E-GUTTER-')).length, 3, 'Renaissance plan identifies the front and two side gutters');
 for(const scenario of [
