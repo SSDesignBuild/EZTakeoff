@@ -148,7 +148,7 @@
   .studio-workspace .finish-dock-details :is(input,select,textarea,button) {scroll-margin-top:46vh;}
 }
 .studio-workspace .finish-dock-details .studio-inspector-body :is(input,select,textarea):not([type=checkbox],[type=radio],[type=range]) {
-  background:#f8f5ec;color:#152f2d;border-color:#9cb0a8;color-scheme:light;
+  background:#f8f5ec;color:#152f2d;-webkit-text-fill-color:#152f2d;border-color:#9cb0a8;color-scheme:light;
 }
 @media (max-width:1140px){
   .shell.shell-top-tabs .tabs-sticky-wrap {min-width:0;padding-inline:10px;}

@@ -139,6 +139,7 @@ describe('EZTakeoff browser release gate',()=>{
   });
   render('mixed-wall-sections');cy.get('.finish-dock-add-button').click();menuItem('Sunroom');
   cy.get('.elite-studio-options').should('be.visible');
+  cy.get('.elite-studio-options select').first().should('have.css','-webkit-text-fill-color','rgb(21, 47, 45)');
   cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});
  });
  it(cases[5],()=>{open('options',1440,950,'stairs');render('fascia-before','beforeFascia');exactButton('Fascia');chooseFinish('fasciaMaterial','Dark Hickory','TimberTech Vintage - Dark Hickory');render('fascia-changed','afterFascia','beforeFascia');exactButton('Stairs');exactButton('Side fascia');chooseFinish('stairFasciaMaterial','Boardwalk','TimberTech Landmark - Boardwalk');render('stair-fascia-changed',null,'afterFascia');});
