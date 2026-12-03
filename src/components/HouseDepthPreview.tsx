@@ -42,7 +42,8 @@ class PreviewBoundary extends Component<{children:ReactNode},{failed:boolean}>{
  render(){return this.state.failed?<p role="status">The 3D preview could not be displayed. Reopen it in a browser with WebGL support.</p>:this.props.children;}
 }
 
-function LocalPreview({projectId,photoUrl}:{projectId:string;photoUrl:string}){
+type PreviewProps={projectId:string;photoUrl:string;onDepthReady?:(field:HouseDepth)=>void};
+function LocalPreview({projectId,photoUrl,onDepthReady}:PreviewProps){
  const [field,setField]=useState<HouseDepth|null>(null);
  const [phase,setPhase]=useState<'restoring'|'idle'|'generating'|'ready'>('restoring');
  const [status,setStatus]=useState('Checking for a saved preview…');
@@ -51,7 +52,7 @@ function LocalPreview({projectId,photoUrl}:{projectId:string;photoUrl:string}){
  useEffect(()=>{
   let active=true;
   readHouseDepth(projectId,photoUrl).then(saved=>{
-   if(active){setField(saved);setPhase(saved?'ready':'idle');setStatus(saved?'Saved preview restored.':'');}
+   if(active){setField(saved);if(saved)onDepthReady?.(saved);setPhase(saved?'ready':'idle');setStatus(saved?'Saved preview restored.':'');}
   }).catch(()=>{
    if(active){setPhase('idle');setStatus('Could not read the saved preview on this device.');}
   });
@@ -66,7 +67,7 @@ function LocalPreview({projectId,photoUrl}:{projectId:string;photoUrl:string}){
     if(!controller.signal.aborted)setStatus(message);
    });
    if(controller.signal.aborted)return;
-   setField(result);setPhase('ready');setStatus('Preview saved on this device.');
+   setField(result);onDepthReady?.(result);setPhase('ready');setStatus('Preview saved on this device.');
   }catch(error){
    if(controller.signal.aborted)return;
    setPhase('idle');setStatus(error instanceof Error?error.message:'Could not generate the preview.');
@@ -83,6 +84,7 @@ function LocalPreview({projectId,photoUrl}:{projectId:string;photoUrl:string}){
    <button type="button" className="primary-btn" onClick={generate}>Generate 3D photo preview</button></>}
   {phase==='generating'&&<div className="photo-house-actions"><button className="ghost-btn" type="button" onClick={cancel}>Cancel generation</button></div>}
   {status&&<p role="status">{status}</p>}
+  {field&&<p>Choose “Use house in Studio” in the house editor to see this relief on the calibrated walls in your design and presentation.</p>}
   {field&&<PreviewBoundary>
    <div className="photo-house-preview" aria-label="Interactive photo depth surface">
     <Canvas frameloop="demand" dpr={[1,1.5]} gl={{preserveDrawingBuffer:true}} camera={{position:[0,0,PHOTO_CAMERA_DISTANCE],fov:PHOTO_CAMERA_FOV}}
@@ -99,7 +101,7 @@ function LocalPreview({projectId,photoUrl}:{projectId:string;photoUrl:string}){
  </section>;
 }
 
-export default function HouseDepthPreview(props:{projectId:string;photoUrl:string}){
+export default function HouseDepthPreview(props:PreviewProps){
  if(!props.photoUrl.startsWith('blob:'))return null;
  return <LocalPreview key={JSON.stringify([props.projectId,props.photoUrl])} {...props}/>;
 }

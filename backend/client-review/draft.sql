@@ -49,13 +49,77 @@ alter table sns_client_review_private.proposals enable row level security;
 revoke all on sns_client_review_private.proposals from public, anon, authenticated;
 -- Private functions bypass table RLS only after exact owner / capability checks.
 -- All names fully qualified, search_path pinned, no dynamic SQL.
+-- Only recognized material and configuration values may leave the staff design.
+create function sns_client_review_private.deck_choices() returns jsonb
+language sql immutable set search_path=pg_catalog as $$
+ with catalog as (select '[
+  "TimberTech Vintage - Weathered Teak","TimberTech Vintage - Cypress","TimberTech Vintage - Coastline",
+  "TimberTech Vintage - Mahogany","TimberTech Vintage - English Walnut","TimberTech Vintage - Dark Hickory",
+  "TimberTech Landmark - French White Oak","TimberTech Landmark - American Walnut","TimberTech Landmark - Castle Gate",
+  "TimberTech Landmark - Boardwalk","TimberTech Harvest+ - Toasted Wheat","TimberTech Harvest+ - Timber Gray",
+  "TimberTech Harvest - Slate Gray","TimberTech Harvest - Kona","TimberTech Harvest - Brownstone",
+  "TimberTech Legacy - Whitewash Cedar","TimberTech Legacy - Ashwood","TimberTech Legacy - Pecan",
+  "TimberTech Legacy - Tigerwood","TimberTech Legacy - Mocha","TimberTech Legacy - Espresso",
+  "TimberTech Reserve - Antique Leather","TimberTech Reserve - Dark Roast","TimberTech Reserve - Driftwood",
+  "TimberTech Reserve - Reclaimed Chestnut","TimberTech Terrain+ - Dark Oak","TimberTech Terrain+ - Natural White Oak",
+  "TimberTech Terrain+ - Weathered Oak","TimberTech Terrain - Silver Maple","TimberTech Terrain - Brown Oak",
+  "TimberTech Premier+ - Natural Oak","TimberTech Prime+ - Sea Salt Gray","TimberTech Prime+ - Coconut Husk",
+  "TimberTech Prime+ - Dark Cocoa","TimberTech Premier - Maritime Gray","TimberTech Premier - Dark Teak",
+  "Trex Enhance Naturals - Foggy Wharf","Trex Enhance Naturals - Rocky Harbor","Trex Enhance Naturals - Toasted Sand",
+  "Trex Enhance Naturals - Honey Grove","Trex Enhance Naturals - Cinnamon Cove","Trex Enhance Naturals - Golden Hour",
+  "Trex Enhance Basics - Saddle","Trex Enhance Basics - Clam Shell","Trex Enhance Basics - Tide Pool",
+  "Trex Enhance Basics - Pebble Beach","Trex Enhance Naturals - Coastal Bluff","Trex Enhance Naturals - Sunset Cove",
+  "Trex Enhance Basics - Beach Dune","Trex Enhance Basics - Golden Hour","Trex Enhance Naturals - Pebble Beach",
+  "Pressure treated 5/4x6","TimberTech Premier+ - Dark Oak","TimberTech Premier+ - Weathered Oak",
+  "TimberTech Terrain - Rustic Elm","TimberTech Terrain - Sandy Birch","TimberTech Terrain - Stone Ash",
+  "TimberTech Prime - Maritime Gray","TimberTech Prime - Dark Teak"
+ ]'::jsonb as boards), settings as (select '{
+  "attachment":["siding","brick","freestanding"],
+  "boardRun":["width","projection"],
+  "deckingType":["pressure-treated","composite"],
+  "deckingSurface":["deck-boards","subfloor"],
+  "finishSupportMethod":["direct","lowered-carriers"],
+  "joistSizeChoice":["auto","2x8","2x10","2x12"],
+  "beamSizeChoice":["auto","2x10","2x12","PSL"],
+  "postSizeChoice":["6x6","8x8"],
+  "railingType":["aluminum","wood","vinyl-composite"],
+  "railingSystem":["standard","timbertech-ire"],
+  "railingTopProfile":["classic","modern","drink"],
+  "railingPostSize":["3x3","4x4","2x2"],
+  "railingPostTermination":["at-top","flush-top","flush-drink","above-top","above-drink"],
+  "railingPostCap":["none","standard","decorative","lantern-led","perimeter-light","indirect-light"],
+  "spindleType":["wood","vinyl","black-round","wood-pickets"],
+  "railingVisualId":["tt-ire-classic","tt-ire-modern","tt-ire-drink","tt-statement","tt-pinnacle","tt-reliance","tt-premier","tt-radiance","tt-trademark","tt-composite-drink","tt-radiance-express","sns-wood-pickets","sns-wood-round"],
+  "railingColor":["white","black","dark-bronze","matte-white","khaki","matte-black","matte-espresso","kona","pressure-treated"],
+  "railingInfill":["aluminum","glass","midrail","horizontal-cable","vertical-cable","square-white","round-black","chippendale","square-web","square-black","wood-picket"],
+  "stairProposalBeamSize":["2x8","2x10","2x12"],
+  "stairProposalPostSize":["6x6","8x8"],
+  "stairFasciaStyle":["profiled","straight"],
+  "stairLandingSurface":["unknown","existing","bare-ground","site-plan"],
+  "lightingPostPattern":["all","alternating"],
+  "lightingStairPattern":["all","alternating"],
+  "lightingPostCapPattern":["all","alternating"],
+  "lightingTier":["all","main","lower"]
+ }'::jsonb as choices)
+ select choices || jsonb_build_object(
+  'deckingMaterial',boards,'breakerBoardMaterial',boards||'["match"]','breakerBoardMaterial2',boards||'["match"]',
+  'breakerBoardMaterial3',boards||'["match"]','pictureFrameMaterial',boards||'["match"]','pictureFrameMaterial2',boards||'["match"]',
+  'pictureFrameMaterial3',boards||'["match"]','fasciaMaterial',boards||'["match"]','stairTreadStyle',boards||'["match"]',
+  'stairFasciaMaterial',boards||'["match","match-fascia"]','stairRiserStyle',boards||'["match","auto","open","fascia"]') from catalog, settings
+$$;
 create function sns_client_review_private.allowed_options(p jsonb) returns boolean
 language sql immutable set search_path = pg_catalog as $$
  select coalesce(jsonb_typeof(p)='object' and octet_length(p::text)<=32768 and not exists(
   select 1 from jsonb_each(case when jsonb_typeof(p)='object' then p else '{}'::jsonb end) x
   where x.key not in ('deckingMaterial','railingColor','coverColor','coverRoofColor','coverCeilingFinish','coverScreenColor')
     or jsonb_typeof(x.value)<>'array' or jsonb_array_length(case when jsonb_typeof(x.value)='array' then x.value else '[]'::jsonb end)>120
-    or exists(select 1 from jsonb_array_elements(case when jsonb_typeof(x.value)='array' then x.value else '[]'::jsonb end) a where jsonb_typeof(a)<>'string' or length(a#>>'{}')>180)
+    or exists(select 1 from jsonb_array_elements(case when jsonb_typeof(x.value)='array' then x.value else '[]'::jsonb end) a where jsonb_typeof(a)<>'string' or not ((case x.key
+      when 'deckingMaterial' then sns_client_review_private.deck_choices()->'deckingMaterial'
+      when 'railingColor' then sns_client_review_private.deck_choices()->'railingColor'
+      when 'coverRoofColor' then '["White","Silver","Sandstone"]'::jsonb
+      when 'coverScreenColor' then '["match","White","Bronze","Black","Sandstone"]'::jsonb
+      when 'coverCeilingFinish' then '["White","Bronze","Black","Sandstone","Silver","Mahogany Wood Grain","Hickory Wood Grain"]'::jsonb
+      else '["White","Bronze","Black","Sandstone"]'::jsonb end) ? (a#>>'{}')))
  ),false)
 $$;
 -- These Studio fields are serialized arrays. Project their numeric geometry instead
@@ -102,21 +166,21 @@ begin
  return clean;
 exception when invalid_text_representation then raise exception 'Unsupported review design scope';
 end $$;
-create function sns_client_review_private.safe_snapshot(p jsonb) returns jsonb
+create function sns_client_review_private.safe_deck_snapshot(p jsonb) returns jsonb
 language plpgsql immutable set search_path = pg_catalog as $$
-declare v jsonb; out_v jsonb; field text; shape jsonb;
+declare v jsonb; out_v jsonb:='{}'; field text; shape jsonb; options jsonb;
 begin
  if p->>'schemaVersion' is distinct from '1' or coalesce(p->>'coverFamily','none')<>'none' or coalesce(p->>'kind','deck')<>'deck' then raise exception 'Unsupported review design scope'; end if;
  v:=p->'values';
  if jsonb_typeof(v) is distinct from 'object' then raise exception 'Unsupported review design scope'; end if;
  if coalesce(p->>'photoPresent','false')='true' or coalesce(v->>'housePhotoModel','') ~ '^\s*\{'
  or coalesce(v->>'propertySitePlan','') ~ '^\s*\{' or coalesce(v->>'existingSiteItems','[]') not in ('','[]') then raise exception 'Unsupported review design scope'; end if;
- if coalesce(v->>'woodRoofEnabled','false')='true' or coalesce(v->>'multiTierEnabled','false')='true' or coalesce(v->>'houseContextEnabled','false')='true'
+ if coalesce(v->>'woodRoofEnabled','false')='true' or coalesce(v->>'houseContextEnabled','false')='true'
  or coalesce(v->>'skirtingEnabled','false')='true' or coalesce(v->>'drinkRail','false')='true'
  or coalesce(v->>'stairCount','0') not in ('0','1') or coalesce(v->>'stairEdgeIndex','-1') !~ '^(-1|[0-9]{1,3})$'
  or coalesce(v->>'siteConcreteAreas','[]') not in ('','[]') or coalesce(v->>'additionalStairs','[]') not in ('','[]')
  or coalesce(v->>'deckGateEntries','[]') not in ('','[]')
- or coalesce(v->>'lockedPosts','[]') not in ('','[]') or coalesce(v->>'beamEdits','[]') not in ('','[]')
+ or coalesce(v->>'postLayouts','[]') not in ('','[]') or coalesce(v->>'lockedPosts','[]') not in ('','[]') or coalesce(v->>'beamEdits','[]') not in ('','[]')
  or coalesce(v->>'customBeamYs','[]') not in ('','[]') then raise exception 'Unsupported review design scope'; end if;
  if coalesce(v->>'lightingPostFixture','none') not in ('none','tt-small-accent','tt-reversible-accent','tt-accent')
  or coalesce(v->>'lightingPostCapFixture','none') not in ('none','tt-ire-post-cap','tt-lantern')
@@ -124,41 +188,25 @@ begin
  or coalesce(v->>'lightingDeckFixture','none') not in ('none','tt-in-deck')
  or coalesce(v->>'patioFanCount','0')<>'0' or coalesce(v->>'patioCanLightCount','0')<>'0'
  then raise exception 'Unsupported review design scope'; end if;
- if coalesce(v->>'stairProposalBeamSize','2x10') not in ('2x8','2x10','2x12') or coalesce(v->>'stairProposalPostSize','6x6') not in ('6x6','8x8')
- or coalesce(v->>'stairFasciaStyle','profiled') not in ('profiled','straight') or coalesce(v->>'stairLandingSurface','unknown') not in ('unknown','existing','bare-ground','site-plan') then raise exception 'Unsupported review design scope'; end if;
- -- The browser offers public catalog labels for individual tread, fascia and riser selections.
- foreach field in array array['stairTreadStyle','stairFasciaMaterial','stairRiserStyle'] loop
-  if v?field and (v->>field is null or v->>field not in (
-    'match','auto','fascia','open',
-    'match-fascia','TimberTech Vintage - Weathered Teak','TimberTech Vintage - Cypress',
-    'TimberTech Vintage - Coastline','TimberTech Vintage - Mahogany','TimberTech Vintage - English Walnut','TimberTech Vintage - Dark Hickory',
-    'TimberTech Landmark - French White Oak','TimberTech Landmark - American Walnut','TimberTech Landmark - Castle Gate','TimberTech Landmark - Boardwalk',
-    'TimberTech Harvest+ - Toasted Wheat','TimberTech Harvest+ - Timber Gray','TimberTech Harvest - Slate Gray','TimberTech Harvest - Kona',
-    'TimberTech Harvest - Brownstone','TimberTech Legacy - Whitewash Cedar','TimberTech Legacy - Ashwood','TimberTech Legacy - Pecan',
-    'TimberTech Legacy - Tigerwood','TimberTech Legacy - Mocha','TimberTech Legacy - Espresso','TimberTech Reserve - Antique Leather',
-    'TimberTech Reserve - Dark Roast','TimberTech Reserve - Driftwood','TimberTech Reserve - Reclaimed Chestnut','TimberTech Terrain+ - Dark Oak',
-    'TimberTech Terrain+ - Natural White Oak','TimberTech Terrain+ - Weathered Oak','TimberTech Terrain - Silver Maple','TimberTech Terrain - Brown Oak',
-    'TimberTech Premier+ - Natural Oak','TimberTech Prime+ - Sea Salt Gray','TimberTech Prime+ - Coconut Husk','TimberTech Prime+ - Dark Cocoa',
-    'TimberTech Premier - Maritime Gray','TimberTech Premier - Dark Teak','Trex Enhance Naturals - Foggy Wharf','Trex Enhance Naturals - Rocky Harbor',
-    'Trex Enhance Naturals - Toasted Sand','Trex Enhance Naturals - Honey Grove','Trex Enhance Naturals - Cinnamon Cove','Trex Enhance Naturals - Golden Hour',
-    'Trex Enhance Basics - Saddle','Trex Enhance Basics - Clam Shell','Trex Enhance Basics - Tide Pool','Trex Enhance Basics - Pebble Beach',
-    'Trex Enhance Naturals - Coastal Bluff','Trex Enhance Naturals - Sunset Cove','Trex Enhance Basics - Beach Dune','Trex Enhance Basics - Golden Hour',
-    'Trex Enhance Naturals - Pebble Beach'
-  )) then raise exception 'Unsupported review design scope'; end if;
+ for field,options in select * from jsonb_each(sns_client_review_private.deck_choices()) loop
+  if v?field then
+   if jsonb_typeof(v->field) is distinct from 'string' or not (options ? (v->>field)) then raise exception 'Unsupported review design scope'; end if;
+   out_v:=out_v||jsonb_build_object(field,v->field);
+  end if;
+ end loop;
+ foreach field in array array['deckShape','manualRailingEdges','houseEdgeIndices','railCoverage'] loop
+  if v?field and jsonb_typeof(v->field) is distinct from 'string' then raise exception 'Unsupported review design scope'; end if;
  end loop;
  shape:=sns_client_review_private.deck_array('deckShape',v->>'deckShape');
  if (coalesce(v->>'stairCount','0')='0' and coalesce(v->>'stairEdgeIndex','-1')<>'-1')
  or coalesce(v->>'stairCount','0')='1' and ((v->>'stairEdgeIndex') is null or (v->>'stairEdgeIndex')::integer not between 0 and
  (case when jsonb_array_length(shape)=0 then 4 else jsonb_array_length(shape) end)-1) then raise exception 'Unsupported review design scope'; end if;
- select coalesce(jsonb_object_agg(key,value),'{}'::jsonb) into out_v from jsonb_each(v)
- where key in ('quickWidth','quickProjection','deckHeight','attachment','boardRun','deckingType','deckingSurface','deckingMaterial','breakerBoardCount','breakerBoardMaterial','breakerBoardMaterial2','breakerBoardMaterial3','pictureFrameCount','pictureFrameMaterial','pictureFrameMaterial2','pictureFrameMaterial3','pictureFrameHouseSide','borderSameBoard','fasciaMaterial','fasciaHouseSide','finishSupportMethod','joistSizeChoice','beamSizeChoice','postSizeChoice','beamCantilever','footingDiameterIn','footingDepthIn','railingType','railingSystem','railingVisualId','railingTopProfile','railingColor','railingInfill','railingHeightIn','railingPostSize','railingPostTermination','railingPostCap','spindleType','perimeterRailingFt','manualRailingEdges','houseEdgeIndices','railCoverage')
- and jsonb_typeof(value) in ('number','boolean','string') and length(value::text)<=16384;
  foreach field in array array['manualRailingEdges','houseEdgeIndices','railCoverage'] loop
   if v?field then out_v:=jsonb_set(out_v,array[field],to_jsonb(sns_client_review_private.deck_array(field,v->>field)::text)); end if;
  end loop;
  if jsonb_array_length(shape)>0 then out_v:=out_v||jsonb_build_object('deckShape',shape::text);end if;
  -- Preserve measured values and catalog selections consumed by the visible stair, guard and light plans.
- for field in select unnest(array['deckBoardFaceIn','deckBoardThicknessIn','fasciaFaceIn','fasciaThicknessIn','railingMaxPanelFt',
+ for field in select unnest(array['quickWidth','quickProjection','deckHeight','beamCantilever','footingDiameterIn','footingDepthIn','railingHeightIn','perimeterRailingFt','pictureFrameCount','breakerBoardCount','deckBoardFaceIn','deckBoardThicknessIn','fasciaFaceIn','fasciaThicknessIn','railingMaxPanelFt',
   'stairCount','stairEdgeIndex','stairOffset','stairWidth','stairRise','stairTreadFaceIn','stairTreadThicknessIn','stairRiserFaceIn','stairRiserThicknessIn',
   'stairLandingWidthFt','stairLandingDepthFt','stairLandingThicknessIn','stairLandingAllowancePercent','stairProposalGradeFt','stairProposalFootingDiaIn','stairProposalFootingDepthIn','lightingDeckSpacingFt','lightingStairPerRiser']) loop
   if v?field then
@@ -166,18 +214,111 @@ begin
    out_v:=out_v||jsonb_build_object(field,v->field);
   end if;
  end loop;
- foreach field in array array['stairRailingLeft','stairRailingRight','stairProposalVisible'] loop
+ foreach field in array array['pictureFrameHouseSide','borderSameBoard','fasciaHouseSide','coverGuardReuse','stairRailingLeft','stairRailingRight','stairProposalVisible'] loop
   if v?field then
    if coalesce(v->>field,'') not in ('true','false') then raise exception 'Unsupported review design scope'; end if;
    out_v:=out_v||jsonb_build_object(field,v->field);
   end if;
  end loop;
  select out_v||coalesce(jsonb_object_agg(key,value),'{}') into out_v from jsonb_each(v)
- where (key in ('lightingPostFixture','lightingPostCapFixture','lightingStairFixture','lightingDeckFixture')
-  or (key in ('lightingPostPattern','lightingPostCapPattern','lightingStairPattern') and value#>>'{}' in ('all','alternating'))
-  or (key='lightingTier' and value#>>'{}' in ('all','main','lower'))
-  or (key in ('stairProposalBeamSize','stairProposalPostSize','stairTreadStyle','stairRiserStyle','stairFasciaStyle','stairFasciaMaterial','stairLandingSurface') and jsonb_typeof(value)='string' and length(value#>>'{}')<=180));
+ where key in ('lightingPostFixture','lightingPostCapFixture','lightingStairFixture','lightingDeckFixture');
+ if v->>'multiTierEnabled'='true' then
+  if coalesce(v->>'lowerAdditionalStairs','[]') not in ('','[]') or coalesce(v->>'lowerLockedPosts','[]') not in ('','[]')
+   or coalesce(v->>'lowerCustomBeamYs','[]') not in ('','[]') or coalesce(v->>'lowerPostLayouts','[]') not in ('','[]')
+   or coalesce(v->>'lowerBeamEdits','[]') not in ('','[]') or v->>'lowerSkirtingEnabled'='true'
+   then raise exception 'Unsupported review design scope'; end if;
+  foreach field in array array['lowerDeckShape','lowerRailCoverage','lowerManualRailingEdges','lowerHouseEdgeIndices'] loop
+   if v?field and jsonb_typeof(v->field) is distinct from 'string' then raise exception 'Unsupported review design scope'; end if;
+  end loop;
+  shape:=sns_client_review_private.deck_array('deckShape',v->>'lowerDeckShape');
+  if jsonb_array_length(shape)<3 or coalesce(v->>'lowerStairEdgeIndex','-1') !~ '^(-1|[0-9]{1,3})$'
+   or coalesce((v->>'lowerStairEdgeIndex')::integer,-1)>=jsonb_array_length(shape) then raise exception 'Unsupported review design scope'; end if;
+  out_v:=out_v||jsonb_build_object('multiTierEnabled',true,'lowerDeckShape',shape::text);
+  foreach field in array array['lowerManualRailingEdges','lowerHouseEdgeIndices','lowerRailCoverage'] loop
+   if v?field then out_v:=out_v||jsonb_build_object(field,sns_client_review_private.deck_array(
+    case when field='lowerRailCoverage' then 'railCoverage' else 'indices' end,v->>field)::text); end if;
+  end loop;
+  foreach field in array array['lowerUseCustomSettings','lowerPictureFrameHouseSide','lowerStairRailingLeft','lowerStairRailingRight'] loop
+   if v?field then
+    if coalesce(v->>field,'') not in ('true','false') then raise exception 'Unsupported review design scope'; end if;
+    out_v:=out_v||jsonb_build_object(field,v->field);
+   end if;
+  end loop;
+  foreach field in array array['lowerDeckHeight','lowerPictureFrameCount','lowerStairEdgeIndex','lowerStairOffset'] loop
+   if v?field then
+    if coalesce(v->>field,'') !~ '^-?[0-9]{1,3}([.][0-9]{1,10})?$' then raise exception 'Unsupported review design scope'; end if;
+    out_v:=out_v||jsonb_build_object(field,v->field);
+   end if;
+  end loop;
+  if v?'lowerDeckingType' then
+   if coalesce(v->>'lowerDeckingType','') not in ('composite','pressure-treated') then raise exception 'Unsupported review design scope'; end if;
+   out_v:=out_v||jsonb_build_object('lowerDeckingType',v->'lowerDeckingType');
+  end if;
+  if v?'lowerRailingType' then
+   if coalesce(v->>'lowerRailingType','') not in ('aluminum','wood','vinyl-composite') then raise exception 'Unsupported review design scope'; end if;
+   out_v:=out_v||jsonb_build_object('lowerRailingType',v->'lowerRailingType');
+  end if;
+ end if;
  return jsonb_build_object('schemaVersion',1,'id','shared-design','revision',1,'createdAt','2026-01-01T00:00:00Z','updatedAt','2026-01-01T00:00:00Z','title','Shared outdoor living design','kind','deck','client',jsonb_build_object('name','','address','','email','','phone',''),'values',out_v,'coverFamily','none','coverColor','White','photoPresent',false,'calibration',jsonb_build_object('scale',1,'offsetX',0,'offsetY',0,'rotationDeg',0),'estimatingResponse',null);
+end $$;
+-- Reuse the verified deck projection under an open Renaissance cover. Wall systems
+-- and field-specific receiver/engineering references require independent projection.
+create function sns_client_review_private.safe_snapshot(p jsonb) returns jsonb
+language plpgsql immutable set search_path=pg_catalog as $$
+declare
+ v jsonb:=p->'values'; cover jsonb:='{}'; fixtures jsonb:='{}'; base jsonb;
+ name text; options jsonb; val jsonb;
+ styles constant jsonb:='{
+  "coverFamily":["Moderno","Contempo","Classico","Fresco","Aria","Solé"],
+  "kind":["deck","covered-deck"],"coverFraming":["standard","hd","wide","wide-insert"],
+  "coverColor":["White","Bronze","Black","Sandstone"],"coverScreenColor":["match","White","Bronze","Black","Sandstone"],
+  "coverRoofColor":["White","Silver","Sandstone"],"coverCeilingFinish":["White","Bronze","Black","Sandstone","Silver","Mahogany Wood Grain","Hickory Wood Grain"],
+  "coverRoofStyle":["studio","gable"],"coverMount":["wall-attached","freestanding"],
+  "coverTrussMount":["flush","raised"],"coverAccentEnd":["curved","straight"]}';
+ settings constant jsonb:='{"patioFanDiameterIn":["auto","48","52"],"patioFanFinish":["white","black"],"patioFanLayout":["centered","front","rear"],
+  "patioFanMount":["auto","low-profile","standard"],"patioFanAttachment":["panel","truss"],"patioCanLightFinish":["white","black"],
+  "patioCanLightLayout":["grid","perimeter"],"gableSpareFanPlane":["left","right","unassigned"]}';
+begin
+ if coalesce(p->>'coverFamily','none')='none' then return sns_client_review_private.safe_deck_snapshot(p); end if;
+ if coalesce(p->>'coverScreenStyle','none')<>'none' or coalesce(p->'coverWallSections','{}') not in ('{}','null') or
+  coalesce(p->'coverPrivacyGuardProposal','{}') not in ('{}','null') or coalesce(p->'coverSpanLimits','null')<>'null' or coalesce(v->>'coverReceiverMode','design') not in ('','design') or
+  coalesce(v->>'fanBeamSelections','[]') not in ('','[]') or coalesce(v->>'patioFanBeamSelections','[]') not in ('','[]')
+  then raise exception 'Unsupported review design scope'; end if;
+ if p?'coverPrivacyWallGaps' and (jsonb_typeof(p->'coverPrivacyWallGaps')<>'object' or exists(
+  select from jsonb_each(p->'coverPrivacyWallGaps') g where g.value is distinct from '0'::jsonb))
+  then raise exception 'Unsupported review design scope'; end if;
+ for name,options in select * from jsonb_each(styles) loop
+  if p?name then
+   if not (options @> jsonb_build_array(p->name)) then raise exception 'Unsupported review design scope'; end if;
+   cover:=cover||jsonb_build_object(name,p->name);
+  end if;
+ end loop;
+ foreach name in array array['coverPostCount','coverWidthFt','coverProjectionFt','coverHeightFt','coverSideOverhangFt','coverFrontOverhangFt','coverLouverAngle','coverShadePercent'] loop
+  if p?name then
+   val:=p->name;
+   if jsonb_typeof(val) is distinct from 'number' or abs((val::text)::numeric)>1000 then raise exception 'Unsupported review design scope'; end if;
+   cover:=cover||jsonb_build_object(name,val);
+  end if;
+ end loop;
+ if p?'coverDownspoutPosts' then cover:=cover||jsonb_build_object('coverDownspoutPosts',sns_client_review_private.deck_array('indices',p->>'coverDownspoutPosts')); end if;
+ for name,options in select * from jsonb_each(settings) loop
+  if v?name then
+   if not (options ? (v->>name)) then raise exception 'Unsupported review design scope'; end if;
+   fixtures:=fixtures||jsonb_build_object(name,v->name);
+  end if;
+ end loop;
+ for name,val in select key,value from jsonb_each(v) loop
+  if name in ('patioFanCount','patioCanLightCount','panelWidth','patioPanelWidthFt','fanBeamCount') or name~'^patio(Fan|CanLight)(Across|Along)[0-9]{1,2}$' then
+   if coalesce(val#>>'{}','') !~ '^[0-9]{1,3}([.][0-9]{1,8})?$' then raise exception 'Unsupported review design scope'; end if;
+   fixtures:=fixtures||jsonb_build_object(name,val);
+  elsif name='patioFanLight' or name~'^patio(Fan|CanLight)Custom[0-9]{1,2}$' then
+   if coalesce(val#>>'{}','') not in ('true','false') then raise exception 'Unsupported review design scope'; end if;
+   fixtures:=fixtures||jsonb_build_object(name,val);
+  end if;
+ end loop;
+ base:=sns_client_review_private.safe_deck_snapshot(p||jsonb_build_object('kind','deck','coverFamily','none',
+   'values',v-'patioFanCount'-'patioCanLightCount'));
+ return base||cover||jsonb_build_object('coverScreenStyle','none','values',(base->'values')||fixtures);
 end $$;
 create function sns_client_review_private.preview_snapshot(p_design uuid,p_revision integer) returns jsonb
 language plpgsql stable security definer set search_path=pg_catalog as $$

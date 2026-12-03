@@ -95,3 +95,44 @@ for(const viewAspect of [.65,1,2.5]){
 }
 assert.throws(()=>houseDepthSurface({...depthField,depth:new Uint8Array(3)},1));
 console.log('PASS projected photo-depth surface preserves source framing, aspect, orientation and UVs in three viewport shapes and removes triangles across occlusion edges.');
+
+const {facadeRelief}=load('src/lib/houseFacadeRelief');
+const calibratedHouse=photoHouse.setMeasuredSide({...model,photoDigest:depthField.digest,roof:'flat',
+ openings:[{kind:'window',keep:true,box:{left:.15,right:.25,top:.25,bottom:.5}}],
+ exclusions:[{kind:'Vegetation',left:.51,right:.57,top:.44,bottom:.52}]},
+ {end:'right',farEave:{x:.95,y:.3},farBase:{x:.94,y:.74}},18);
+const width=96,height=80,field={width,height,aspect:1.2,digest:depthField.digest,
+ depth:Uint8Array.from({length:width*height},(_,i)=>{
+  const x=(i%width)/(width-1),y=Math.floor(i/width)/(height-1),mound=(cx,cy)=>Math.exp(-((x-cx)**2+(y-cy)**2)/.003);
+  return Math.round(65+27*x+15*y+53*mound(.41,.56)+52*mound(.85,.53));
+ })};
+const onlySlope={...field,depth:Uint8Array.from({length:width*height},(_,i)=>Math.round(50+70*(i%width)/(width-1)+30*Math.floor(i/width)/(height-1)))};
+assert.ok(Math.abs(facadeRelief(calibratedHouse,onlySlope,'front')(.32,.63))<.025,'oblique planar inverse-depth trend stays flat');
+for(const sign of [-1,1]){
+ const relief=houseMeshes(calibratedHouse,sign,field),plain=houseMeshes(calibratedHouse,sign);
+ const stale=houseMeshes(calibratedHouse,sign,{...field,digest:'b'.repeat(64)});
+ const pos=relief.front.getAttribute('position'),sidePos=relief.side.getAttribute('position'),suv=relief.side.getAttribute('uv'),uv=relief.front.getAttribute('uv');
+ assert.deepEqual(stale.front.attributes.position.array,plain.front.attributes.position.array);
+ assert.deepEqual(relief.roof.attributes.position.array,plain.roof.attributes.position.array);
+ assert.deepEqual(relief.walls.attributes.position.array,plain.walls.attributes.position.array);
+ assert.ok(pos.count>10000&&sidePos.count>10000);
+ let maxFront=0,maxSide=0,masked=0,edges=0;
+ const project=photoHomography(calibratedHouse.quad),b=calibratedHouse.openings[0].box;
+ for(let i=0;i<pos.count;i++){
+  const u=uv.getX(i),v=1-uv.getY(i),z=pos.getZ(i);
+  assert.ok(Number.isFinite(z)&&Math.abs(z)<=1.251);
+  if(Math.min(u,1-u,v,1-v,Math.abs(u-.5))<1e-7){assert.ok(Math.abs(z)<1e-5);edges++;}
+  if(isExcludedPhotoPoint(project(u,v),calibratedHouse.exclusions)){assert.ok(Math.abs(z)<1e-5);masked++;}
+  assert.ok(!(u>b.left+1e-6&&u<b.right-1e-6&&v>b.top+1e-6&&v<b.bottom-1e-6),'no wall faces in window aperture');
+  maxFront=Math.max(maxFront,-sign*z);
+ }
+ for(let i=0;i<sidePos.count;i++){
+  const u=suv.getX(i),v=1-suv.getY(i),x=sidePos.getX(i)-calibratedHouse.width;
+  assert.ok(Math.abs(sidePos.getZ(i)-u*18*sign)<2e-6,'right traced side keeps photo orientation');
+  if(Math.min(u,1-u,v,1-v)<1e-7)assert.ok(Math.abs(x)<1e-5);
+  maxSide=Math.max(maxSide,x);
+ }
+ assert.ok(maxFront>.35&&maxSide>.35&&masked>0&&edges>0);
+ for(const geometries of [relief,plain,stale])Object.values(geometries).forEach(g=>g.dispose());
+}
+console.log('PASS calibrated private depth deplanes perspective and displaces measured front and side facades. Digest mismatch stays flat; section ends, opening jambs, masks, roof, back walls, and drawing coordinates stay fixed.');

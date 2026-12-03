@@ -42,7 +42,7 @@ create table {SCHEMA}.quote_lines(id uuid,quote_id uuid,category text,service_na
 create function {SCHEMA}.sns_my_quote_ids_v404() returns uuid[] language sql security definer set search_path='' as $$ select array(select q.id from {SCHEMA}.quotes q where q.owner_id=auth.uid()) $$;
 create table {SCHEMA}.quote_designs(id uuid primary key,owner_id uuid not null,current_revision integer not null,design_json jsonb not null,quote_id uuid default 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',accepted_revision integer);
 revoke all on {SCHEMA}.quote_designs from public,anon,authenticated;
-insert into {SCHEMA}.quote_designs values ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',2,'{{"schemaVersion":1,"id":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa","revision":7,"ghlContactId":"fixture-lead","kind":"deck","coverFamily":"none","client":{{"name":"PRIVATE_MARKER","address":"PRIVATE_MARKER"}},"title":"PRIVATE_MARKER","values":{{"quickWidth":16,"quickProjection":12,"deckHeight":4,"deckingMaterial":"Original","propertySitePlan":"PRIVATE_MARKER","housePhotoFacade":"PRIVATE_MARKER"}},"estimatingResponse":{{"private":"PRIVATE_MARKER"}}}}'::jsonb);
+insert into {SCHEMA}.quote_designs values ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',2,'{{"schemaVersion":1,"id":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa","revision":7,"ghlContactId":"fixture-lead","kind":"deck","coverFamily":"none","client":{{"name":"PRIVATE_MARKER","address":"PRIVATE_MARKER"}},"title":"PRIVATE_MARKER","values":{{"quickWidth":16,"quickProjection":12,"deckHeight":4,"deckingMaterial":"TimberTech Vintage - Coastline","propertySitePlan":"PRIVATE_MARKER","housePhotoFacade":"PRIVATE_MARKER"}},"estimatingResponse":{{"private":"PRIVATE_MARKER"}}}}'::jsonb);
 '''
     # Store only synthetic data. Test the actual wrapper permissions and capability checks.
     tests=f'''
@@ -57,8 +57,8 @@ select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_preview_snapshot_v1
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',1,repeat('0',64),14,true,'{{}}')$q$,'stale revision');
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,repeat('0',64),31,true,'{{}}')$q$,'overlong expiry');
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,repeat('0',64),14,true,'{{"deckHeight":["40"]}}')$q$,'unapproved edit field');
-select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,encode(sha256(convert_to(repeat('a',64),'UTF8')),'hex'),14,true,'{{"deckingMaterial":["Option A","Option B"]}}');
-select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),14,false,'{{"deckingMaterial":["Option A"]}}');
+select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,encode(sha256(convert_to(repeat('a',64),'UTF8')),'hex'),14,true,'{{"deckingMaterial":["TimberTech Vintage - Weathered Teak","TimberTech Vintage - English Walnut"]}}');
+select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),14,false,'{{"deckingMaterial":["TimberTech Vintage - Weathered Teak"]}}');
 select {SCHEMA}.check_true(jsonb_array_length({SCHEMA}.sns_review_list('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'))=2,'owner list');
 select {SCHEMA}.check_true({SCHEMA}.sns_quote_design_activity_v1(array['bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb'::uuid])->0->>'view_count'='0','issued with zero views');
 select {SCHEMA}.check_true(not ({SCHEMA}.sns_review_list('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa')::text like '%token_hash%'),'owner hash secrecy');
@@ -90,33 +90,33 @@ select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_quote_design_activity_v1(a
 select {SCHEMA}.check_true(not ({SCHEMA}.sns_review_open(repeat('a',64)) ?| array['issued_estimate','issued_cash_price','issued_lines','quote_id']),'staff pricing stays private');
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckHeight":"40"}}',0)$q$,'structural proposal denied');
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"Unknown"}}',0)$q$,'unknown option denied');
-select {SCHEMA}.check_true({SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"Option A"}}',0)->>'proposal_version'='1','accepted proposal');
-select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"Option B"}}',0)$q$,'stale proposal conflict');
-select {SCHEMA}.check_true({SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"Option A"}}',1)->>'proposal_version'='1','idempotent proposal');
+select {SCHEMA}.check_true({SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"TimberTech Vintage - Weathered Teak"}}',0)->>'proposal_version'='1','accepted proposal');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"TimberTech Vintage - English Walnut"}}',0)$q$,'stale proposal conflict');
+select {SCHEMA}.check_true({SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"TimberTech Vintage - Weathered Teak"}}',1)->>'proposal_version'='1','idempotent proposal');
 select {SCHEMA}.sns_review_open(repeat('b',64));
-select {SCHEMA}.check_true({SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"Option B"}}',1)->>'proposal_version'='2','second distinct edit');
-select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('b',64),'{{"deckingMaterial":"Option A"}}',0)$q$,'read-only proposal denied');
+select {SCHEMA}.check_true({SCHEMA}.sns_review_submit(repeat('a',64),'{{"deckingMaterial":"TimberTech Vintage - English Walnut"}}',1)->>'proposal_version'='2','second distinct edit');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_submit(repeat('b',64),'{{"deckingMaterial":"TimberTech Vintage - Weathered Teak"}}',0)$q$,'read-only proposal denied');
 reset role;
 select {SCHEMA}.check_true((select count(*) from {PRIVATE}.proposals)=2,'proposal history');
 update {SCHEMA}.quotes set cash_price=9999;
-select {SCHEMA}.check_true((select design_json->'values'->>'deckingMaterial' from {SCHEMA}.quote_designs)='Original','original unchanged');
+select {SCHEMA}.check_true((select design_json->'values'->>'deckingMaterial' from {SCHEMA}.quote_designs)='TimberTech Vintage - Coastline','original unchanged');
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 set local role authenticated;
 -- The same geometry can be reissued at a new price before an earlier proposal is reviewed.
 select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,encode(sha256(convert_to(repeat('c',64),'UTF8')),'hex'),14,false,'{{}}');
 select {SCHEMA}.check_true((r->>'view_count')::int=2 and jsonb_array_length(r->'view_times')=2 and (r->>'edit_count')::int=2
- and jsonb_array_length(r->'edit_times')=2 and r->>'issued_cash_price'='2400' and r->'proposal'->>'deckingMaterial'='Option B','timestamped activity and immutable issued price')
+ and jsonb_array_length(r->'edit_times')=2 and r->>'issued_cash_price'='2400' and r->'proposal'->>'deckingMaterial'='TimberTech Vintage - English Walnut','timestamped activity and immutable issued price')
  from (select {SCHEMA}.sns_quote_design_activity_v1(array['bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb'::uuid])->0 r) results;
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_accept(current_setting('sns.qa.link')::uuid,1)$q$,'stale approval');
-select set_config('sns.qa.handoff','{{"schemaVersion":1,"messageType":"sns.eztakeoff.estimate-request","projectId":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa","revision":8,"customer":{{"ghlContactId":"fixture-lead"}},"geometry":{{"areaSqFt":192}},"selections":{{"deckingMaterial":"Option B"}},"materials":[{{"name":"Deck board","quantity":12,"unit":"each"}}],"blockers":[],"assumptions":[]}}',true);
+select set_config('sns.qa.handoff','{{"schemaVersion":1,"messageType":"sns.eztakeoff.estimate-request","projectId":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa","revision":8,"customer":{{"ghlContactId":"fixture-lead"}},"geometry":{{"areaSqFt":192}},"selections":{{"deckingMaterial":"TimberTech Vintage - English Walnut"}},"materials":[{{"name":"Deck board","quantity":12,"unit":"each"}}],"blockers":[],"assumptions":[]}}',true);
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_accept_priced_v1(current_setting('sns.qa.link')::uuid,2,jsonb_set(current_setting('sns.qa.handoff')::jsonb,'{{customer,ghlContactId}}','"other-lead"'))$q$,'refuse another lead for approval');
-select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_accept_priced_v1(current_setting('sns.qa.link')::uuid,2,jsonb_set(current_setting('sns.qa.handoff')::jsonb,'{{selections,deckingMaterial}}','"Option A"'))$q$,'refuse takeoff from an earlier finish');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_accept_priced_v1(current_setting('sns.qa.link')::uuid,2,jsonb_set(current_setting('sns.qa.handoff')::jsonb,'{{selections,deckingMaterial}}','"TimberTech Vintage - Weathered Teak"'))$q$,'refuse takeoff from an earlier finish');
 select {SCHEMA}.check_true({SCHEMA}.sns_review_accept_priced_v1(current_setting('sns.qa.link')::uuid,2,current_setting('sns.qa.handoff')::jsonb)=3,'staff accepts exact proposal and takeoff in one revision');
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_accept(current_setting('sns.qa.link')::uuid,2)$q$,'duplicate approval');
 select {SCHEMA}.check_true({SCHEMA}.sns_review_revoke(current_setting('sns.qa.link')::uuid)->>'revoked'='true','owner revoke');
 reset role;
 select {SCHEMA}.check_true((select current_revision=3 and design_json#>>'{{estimateHandoff,revision}}'='8'
- and design_json#>>'{{estimateHandoff,selections,deckingMaterial}}'='Option B'
+ and design_json#>>'{{estimateHandoff,selections,deckingMaterial}}'='TimberTech Vintage - English Walnut'
  and design_json#>>'{{estimateHandoff,exportedAt}}'=design_json->>'updatedAt' and design_json->'estimatingResponse'='null'::jsonb
  from {SCHEMA}.quote_designs where id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'),'atomic accepted takeoff and stale price removal');
 update {PRIVATE}.links set created_at=now()-interval '2 days',expires_at=now()-interval '1 day' where not editable;

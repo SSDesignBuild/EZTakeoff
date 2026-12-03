@@ -7,6 +7,8 @@ import {AddressParcelLookup} from './AddressParcelLookup';
 import {ClientPresentation} from './ClientPresentation';
 import {PropertySitePlan} from './PropertySitePlan';
 import {HouseContextControls} from './HouseContextControls';
+import {PrivateDepthContext} from '../lib/houseFacadeRelief';
+import type {HouseDepth} from '../lib/houseDepth';
 import {PhotoHouseBuilder} from './PhotoHouseBuilder';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
 import { EstimatorLeadPicker } from './EstimatorLeadPicker';
@@ -85,6 +87,16 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     return STEPS.some(item=>item.id===stage)?stage as Step:'photo';
   });
   const [photoUrl,setPhotoUrl]=useState<string|null>(null);
+  const [privateDepth,setPrivateDepth]=useState<{url:string;field:HouseDepth}|null>(null);
+  useEffect(()=>{
+    setPrivateDepth(null);
+    if(!photoUrl?.startsWith('blob:'))return;
+    let active=true;
+    import('../lib/houseDepth').then(({readHouseDepth})=>readHouseDepth(project.id,photoUrl)).then(field=>{
+      if(active&&field)setPrivateDepth({url:photoUrl,field});
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[project.id,photoUrl]);
   const [photoVersion,setPhotoVersion]=useState(0);
   const [photoError,setPhotoError]=useState('');
   const [notice,setNotice]=useState('');
@@ -235,7 +247,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       <button type="button" onClick={()=>{saveRoom();navigate('/consultation');}}>All consultations</button>
     </div>
   </details>;
-  return <div className="consultation-studio">
+  return <PrivateDepthContext.Provider value={privateDepth?.url===photoUrl?privateDepth:null}><div className="consultation-studio">
     {!designing&&<><div className="consultation-titlebar">
       <div>
         <h2>{project.client.name?project.client.name+"'s outdoor living design":project.title}</h2>
@@ -287,7 +299,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
          setNotice('House added to the design and drawing.');
        }}/>}
 
-      {photoUrl&&<Suspense fallback={null}><HouseDepthPreview projectId={project.id} photoUrl={photoUrl}/></Suspense>}
+      {photoUrl&&<Suspense fallback={null}><HouseDepthPreview projectId={project.id} photoUrl={photoUrl} onDepthReady={field=>setPrivateDepth({url:photoUrl,field})}/></Suspense>}
       {!!project.values.housePhotoModel&&<button type="button" className="ghost-btn small-btn" onClick={()=>{
        if(window.confirm('Remove the photo-built house from this design? Your property photo will be kept.')){
         setValue('housePhotoModel','');setPhotoVersion(n=>n+1);
@@ -448,7 +460,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       <span>{STEPS.findIndex(s=>s.id===step)+1} / 4 · {totalDeckArea.toFixed(1)} sq ft</span>
       {step!=='render'&&<button type="button" className="secondary-btn" onClick={()=>changeStep(STEPS[Math.min(3,STEPS.findIndex(s=>s.id===step)+1)].id)}>Continue →</button>}
     </footer>}
-  </div>;
+  </div></PrivateDepthContext.Provider>;
 }
 export function ConsultationStudio(){
   const {projectId,estimatorDesignId}=useParams<{projectId:string;estimatorDesignId:string}>();

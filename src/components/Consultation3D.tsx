@@ -1,7 +1,9 @@
 import {StudioWoodRoof3D} from './visual3d/StudioWoodRoof3D';
 import {studioWoodEnabled} from '../lib/studioWoodRoof';
 import {HouseContext3D} from './visual3d/HouseContext3D';
-import { Suspense,useEffect,useMemo,useRef } from 'react';
+import {PrivateDepthContext} from '../lib/houseFacadeRelief';
+import type {HouseDepth} from '../lib/houseDepth';
+import { Suspense,useContext,useEffect,useMemo,useRef } from 'react';
 import { Canvas,useFrame,useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -35,7 +37,7 @@ function PresentationSky({evening}:{evening:boolean}){
  },[evening,gl,scene,invalidate]);
  return null;
 }
-function Scene({project,photoMode,lightingPreview,presentation,focusHeight,fitRequest,onFirstFrame,photoUrl}:{project:ConsultationProject;photoMode:boolean;lightingPreview:boolean;presentation:boolean;focusHeight:number;fitRequest:number;onFirstFrame?:()=>void;photoUrl:string|null}){
+function Scene({project,photoMode,lightingPreview,presentation,focusHeight,fitRequest,onFirstFrame,photoUrl,depth}:{depth:HouseDepth|null;project:ConsultationProject;photoMode:boolean;lightingPreview:boolean;presentation:boolean;focusHeight:number;fitRequest:number;onFirstFrame?:()=>void;photoUrl:string|null}){
  const reported=useRef(false);useFrame(()=>{if(onFirstFrame&&!reported.current&&document.visibilityState==='visible'){reported.current=true;onFirstFrame();}});
   const content=useRef<THREE.Group>(null);
   const initialTarget=useRef<[number,number,number]>([0,focusHeight,0]);
@@ -71,7 +73,7 @@ function Scene({project,photoMode,lightingPreview,presentation,focusHeight,fitRe
       covered={false} lowerTier/>}
     <SiteConcrete3D areas={concrete.areas} center={center}/>
     {studioWoodEnabled(project.values)&&<StudioWoodRoof3D project={project} center={center} lightingPreview={lightingPreview}/>}
-    {!photoMode&&<HouseContext3D model={model} values={project.values} center={center} photoUrl={photoUrl}/>}
+    {!photoMode&&<HouseContext3D model={model} values={project.values} center={center} photoUrl={photoUrl} depth={depth}/>}
     <LightingAddons3D project={project} center={center} lightingPreview={lightingPreview}/>
     </group>
     </EveningSurfaceContext.Provider>
@@ -97,6 +99,8 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
   onFirstFrame?:()=>void;
 }){
   const bounds=useMemo(()=>siteConcreteSceneBounds(project.values),[project.values]);
+  const privateDepth=useContext(PrivateDepthContext);
+  const depth=photoUrl&&privateDepth?.url===photoUrl?privateDepth.field:null;
   const dimension=Math.max(bounds.width,bounds.depth,12);
   const height=Math.max(1,Number(project.values.deckHeight??5));
   const board=getDeckVisualProduct(project.values.deckingMaterial);
@@ -123,7 +127,7 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
           camera={camera}
           gl={{antialias:true,alpha:true,preserveDrawingBuffer:true,
             toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:1.25}}>
-          <Scene project={project} photoMode={photoMode} lightingPreview={lightingPreview} presentation={presentation} focusHeight={focusHeight} fitRequest={fitRequest} onFirstFrame={onFirstFrame} photoUrl={photoUrl}/>
+          <Scene project={project} depth={depth} photoMode={photoMode} lightingPreview={lightingPreview} presentation={presentation} focusHeight={focusHeight} fitRequest={fitRequest} onFirstFrame={onFirstFrame} photoUrl={photoUrl}/>
         </Canvas>
       </Suspense>
     </div>

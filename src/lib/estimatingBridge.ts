@@ -21,6 +21,34 @@ import { planSiteConcrete, type SiteConcreteAreaPlan } from './siteConcrete';
 import { siteConcreteFinishMaterials } from './siteConcreteFinishMaterials';
 import { planLightingAddons,lightingEstimateValues,type LightingAddonPlan } from './lightingAddons';
 
+export interface InstalledDeckTier {
+  tier:'main'|'lower'; areaSqFt:number; deckingType:string; board:string|null; surface:string;
+  guard:{style:string;infill:string;family:'wood'|'aluminum'|'vinyl'|'cable'|null;levelFt:number;stairFt:number};
+  drinkRailFt:number;
+}
+
+function installedDeckTier(tier:InstalledDeckTier['tier'],areaSqFt:number,values:ConsultationProject['values'],rail:ReturnType<typeof planConstructionRailing>):InstalledDeckTier {
+  const custom=tier==='lower'&&String(values.lowerUseCustomSettings)==='true';
+  const deckingType=String((custom&&values.lowerDeckingType)||values.deckingType||'');
+  const board=deckingType===values.deckingType&&typeof values.deckingMaterial==='string'?values.deckingMaterial:null;
+  const railType=String((custom&&values.lowerRailingType)||values.railingType||'');
+  const {style,infill}=rail;
+  // Some historical/custom settings resolve to a preview fallback. Only identify an installed family when the saved choices agree.
+  const matchingStyle=(!values.railingVisualId||values.railingVisualId===style.id)&&(!values.railingInfill||values.railingInfill===infill);
+  let family:InstalledDeckTier['guard']['family']=null;
+  if(matchingStyle){
+    if(railType==='wood'&&style.id==='sns-wood-pickets')family='wood';
+    if(railType==='aluminum'&&style.family==='metal'){
+      if(infill==='aluminum')family='aluminum';
+      if(infill==='horizontal-cable'||infill==='vertical-cable')family='cable';
+    }
+    if(railType==='vinyl-composite'&&style.family==='vinyl')family='vinyl';
+  }
+  return {tier,areaSqFt,deckingType,board,surface:String(values.deckingSurface||'deck-boards'),
+    guard:{style:style.label,infill,family,levelFt:rail.levels.reduce((n,r)=>n+r.lengthFt,0),stairFt:rail.stairs.reduce((n,r)=>n+r.slopedLengthFt,0)},
+    drinkRailFt:rail.drinkPieces.reduce((n,r)=>n+r.lengthFt,0)};
+}
+
 export interface EstimateHandoffV1 {
   schemaVersion:1;
   messageType:'sns.eztakeoff.estimate-request';
@@ -33,6 +61,7 @@ export interface EstimateHandoffV1 {
     siteConcreteAreas:SiteConcreteAreaPlan[];siteConcreteQuantitiesValid:boolean};
   selections:Record<string,string|number|boolean>;
   addOns:Pick<LightingAddonPlan,'settings'|'fixtures'|'requestedCounts'|'placedCounts'>;
+  installedScope?:{tiers:InstalledDeckTier[];review:string[]};
   materials:MaterialItem[];
   blockers:string[];
   assumptions:string[];
@@ -169,6 +198,35 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   }
   if(typeof project.values.railingVisualId==='string' && !String(project.values.railingVisualId).startsWith('tt-ire-'))
     blockers.push('Selected railing style needs manufacturer-specific panel/kit takeoff verification; the standard railing BOM is not a verified match.');
+  const tiers=[installedDeckTier('main',deck.area,project.values,railPlan)];
+  if(lowerDeck){
+    const lowerValues={...project.values,railingType:String(project.values.lowerUseCustomSettings)==='true'
+      ? project.values.lowerRailingType||project.values.railingType : project.values.railingType};
+    const lowerPlan=planConstructionRailing(lowerDeck,lowerValues,Number(project.values.lowerDeckHeight??deckY),{project,lowerTier:true});
+    tiers.push(installedDeckTier('lower',lowerDeck.area,project.values,lowerPlan));
+  }
+  const review=['Deck framing, footings, hardware and fascia — confirm coverage in the installed deck price.'];
+  const enabled=(key:string)=>String(project.values[key])==='true';
+  if(enabled('multiTierEnabled')&&!lowerDeck)review.push('Lower deck is enabled without a measurable saved footprint.');
+  if(Number(project.values.pictureFrameCount)>0||Number(project.values.breakerBoardCount)>0||(lowerDeck&&enabled('lowerUseCustomSettings')&&Number(project.values.lowerPictureFrameCount)>0))
+    review.push('Picture-frame or breaker boards — confirm pattern and finishing allowances.');
+  if(enabled('drinkRail')&&!tiers.some(t=>t.drinkRailFt>0))review.push('Drink rail selected without a measured installed cap — verify its extent and material.');
+  if(stairCount)review.push(`${stairCount} stair flight(s) — confirm stair material, billable steps and landings.`);
+  if(activeGates.length)review.push(`${activeGates.length} deck guard gate(s) — verify gate and hardware pricing.`);
+  if(enabled('skirtingEnabled')||(lowerDeck&&enabled('lowerSkirtingEnabled')))review.push('Deck skirting, access openings and stair skirting — verify installed face area and finish.');
+  if(hasCover)review.push(`${project.coverFamily} patio cover — price the selected dimensions, roof, posts and installation in Estimator.`);
+  if(cover?.screenRuns.length)review.push(`Screen enclosure — ${cover.screenRuns.length} wall run(s), framing and screen.`);
+  if(activeScreenDoors.length)review.push(`Screen entry doors — ${activeScreenDoors.length} wall opening(s); verify door models and hardware.`);
+  if(privacyWalls.length||woodPrivacyMaterials.length)review.push('Privacy wall assemblies — confirm finish, supports and installation.');
+  if(eliteWalls.length)review.push(`Elite sunroom — ${eliteWalls.length} selected wall run(s), windows and panels.`);
+  if(wood?.model||enabled('woodRoofEnabled'))review.push('Wood roof, framing and enclosure — review the separate takeoff and installed scope.');
+  for(const area of siteConcrete.areas)review.push(`Site concrete — ${area.name}, ${area.areaSqFt.toFixed(2)} sq ft; verify slab specification and site pricing.`);
+  for(const item of demolition)review.push(`Demolition — ${item.kind}, ${item.quantity===null?'quantity to verify':item.quantity+' '+item.unit}.`);
+  const fixtureNames={'post-cap':'post-cap lights',stair:'stair lights',deck:'deck lights',fan:'patio fans','can-light':'recessed lights'} as const;
+  for(const [key,label] of Object.entries(fixtureNames)){
+    const quantity=lighting.requestedCounts[key as keyof typeof fixtureNames];
+    if(quantity>0)review.push(`${quantity} ${label} — verify fixture supply and installation.`);
+  }
   return {
     schemaVersion:1,messageType:'sns.eztakeoff.estimate-request',
     projectId:project.id,revision:project.revision,exportedAt:new Date().toISOString(),
@@ -180,6 +238,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverFraming:project.coverFraming??'standard',coverMount:project.coverMount??'wall-attached',
       coverTrussMount:project.coverTrussMount??'flush',
       coverScreenStyle:screenStyle,photoAttachedToThisPayload:false},
+    installedScope:{tiers,review},
     geometry:{footprint:deck.points,areaSqFt:deck.area,deckHeightFt:Number(project.values.deckHeight??0),stairCount,
       siteConcreteAreas:siteConcrete.areas,siteConcreteQuantitiesValid:siteConcrete.canQuantify},
     selections:{...exportValues,existingSiteItems:JSON.stringify(existingItems),demolitionScope:JSON.stringify(demolition),coverRoofStyle:project.coverRoofStyle??'studio',

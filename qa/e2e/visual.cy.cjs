@@ -392,7 +392,23 @@ describe('EZTakeoff browser release gate',()=>{
  });
  it(cases[13],()=>{
   open('photo',1280,900);
+  const scenes=[];
+  function checkMountedFacade(selector,expectedRelief){
+   cy.get(selector).should(el=>{
+    const mesh=scenes.map(s=>s.getObjectByName('calibrated-front-wall'))
+     .find(m=>m?.__r3f.root.getState().gl.domElement===el[0]);
+    expect(mesh?.material.map,'photographed front in the mounted design').to.exist;
+    const pos=mesh.geometry.getAttribute('position');
+    let min=Infinity,max=-Infinity;
+    for(let i=0;i<pos.count;i++){min=Math.min(min,pos.getZ(i));max=Math.max(max,pos.getZ(i));}
+    if(expectedRelief){expect(pos.count).greaterThan(1000);expect(max-min).greaterThan(.02);}
+    else expect(max-min).eq(0);
+   });
+  }
   cy.window().then(async w=>{
+   // Three.js' observation hook supplies actual mounted meshes without changing the shipped renderer.
+   w.__THREE_DEVTOOLS__=new w.EventTarget();
+   w.__THREE_DEVTOOLS__.addEventListener('observe',e=>{if(e.detail.isScene)scenes.push(e.detail);});
    const c=w.document.createElement('canvas');c.width=360;c.height=240;const g=c.getContext('2d');
    g.fillStyle='#6c98b0';g.fillRect(0,0,360,240);g.fillStyle='#525550';
    g.beginPath();g.moveTo(30,63);g.lineTo(180,9);g.lineTo(330,63);g.fill();
@@ -439,6 +455,7 @@ describe('EZTakeoff browser release gate',()=>{
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sidePhoto.end).eq('right');expect(h.sections.at(-1).depthFt).eq(16);});
   studioStage(0);exactButton('Remove side-wall photo');exactButton('Use house in Studio');
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sidePhoto).eq(undefined);expect(h.sections.at(-1).depthFt).eq(16);});
+  checkMountedFacade(canvas,false);
   // Restore a small, known depth field for the synthetic fixture. Model inference is a separate check.
   cy.window().then(async win=>{
    const request=operation=>new Promise((resolve,reject)=>{operation.onsuccess=()=>resolve(operation.result);operation.onerror=()=>reject(operation.error);});
@@ -447,7 +464,10 @@ describe('EZTakeoff browser release gate',()=>{
     const blob=await request(db.transaction('home-photos').objectStore('home-photos').get('qa-L'));
     const hash=await win.crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
     const digest=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
-    const width=42,height=28,depth=Uint8Array.from({length:width*height},(_,i)=>80+Math.round(90*(i%width)/(width-1)));
+    const width=42,height=28,depth=Uint8Array.from({length:width*height},(_,i)=>{
+     const x=(i%width)/(width-1),y=Math.floor(i/width)/(height-1);
+     return Math.round(70+65*x+50*Math.exp(-((x-.52)**2+(y-.6)**2)/.012));
+    });
     const tx=db.transaction('home-photos','readwrite');
     tx.objectStore('home-photos').put({width,height,depth,aspect:1.5,digest},['qa-L','depth']);
     await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
@@ -457,6 +477,10 @@ describe('EZTakeoff browser release gate',()=>{
   const surface='[aria-label="Interactive photo depth surface"] canvas';
   render('photo-depth-front','photoDepthFront',null,surface);
   exactButton('View from right');render('photo-depth-orbit',null,'photoDepthFront',surface);
+  exactButton('Use house in Studio');checkMountedFacade(canvas,true);
+  render('photo-depth-studio');
+  studioStage(3);exactButton('Present design');
+  checkMountedFacade('dialog '+canvas,true);exactButton('Close presentation');studioStage(0);
   cy.window().then(async win=>{
    const replacement=win.document.createElement('canvas');replacement.width=80;replacement.height=60;
    const ctx=replacement.getContext('2d');ctx.fillStyle='#42494a';ctx.fillRect(0,0,80,60);
