@@ -2,7 +2,7 @@
 
 ## Final home contrast follow-up
 
-The latest candidate is `815961faaa9e2c12001879538c77637b3cef5172` on `codex/dec03-home-contrast`, [PR 46](https://github.com/SSDesignBuild/EZTakeoff/pull/46). Post-publish home review found one real remaining light-mode contrast defect: a legacy Sales description override survived the shared light card surface. One CSS deletion restores the shared text token. Local production build and all 16 measured home-card text checks pass; Sales description contrast is 6.78:1 light and 8.37:1 dark. Git preview `6b11bf65e507733e49e1c1a4` is building. Await its exact-head Netlify gate, inspect both hosted modes, merge under the existing owner authorization and verify the final production assets/contrast. Other released code is unchanged.
+[PR 46](https://github.com/SSDesignBuild/EZTakeoff/pull/46) merged at main `1717e988493f815f6ac6191935a3593c0f505bba` after exact preview `6b11bf65e507733e49e1c1a4` / source `815961faaa9e2c12001879538c77637b3cef5172` passed the full Netlify gate, 21 real browser cases and 45 verified screenshot hashes. Both hosted themes passed independent visual review and all 16 home text contrast measurements. Sales and Admin descriptions are 6.78:1 light and 8.37:1 dark. The change removes one legacy CSS text-color override; no layout, logic or dependency changed. Final production deploy `6b11c1215ef4c58e033549e2` is building from `1717e98`. Wait for Ready, compare all live files to this exact preview and check the corrected live home descriptions before final handoff.
 
 ## Verified R7 production release
 
@@ -29,7 +29,7 @@ Independent Edge checks cover 390×844, 768×1024, 960×922, 1440×900 and 960×
 
 ## Next steps and separately deferred scope
 
-1. Finish PR 46's exact-source preview, hosted light/dark contrast check, authorized merge and production verification. Continue from its final main commit afterward. The broader R7 release is verified at `cb7c840`; do not return to an older checkout.
+1. PR 46 preview, both-mode review and merge passed. Finish production verification of `6b11c1215ef4c58e033549e2` at main `1717e98`, then continue new work from that main commit.
 2. Physical iPhone/iPad installation and native-device rendering remain untested. The software/browser release checks are complete; verify device-specific behavior on actual hardware when available.
 3. The owner explicitly authorized using the existing GitHub sign-in to Supabase and changing Auth Site URL to `https://eztakeoff.netlify.app/staff/invite`. The earlier approval-review block is resolved. The browser reached GitHub login, but has no active GitHub session; user sign-in is required. The login tab is preserved. Finish unaffected UI work, then invoke browser takeover before asking the owner to sign in. After control returns, change and verify the URL. Do not resend the invitation. Dedicated database `izepxyqeizhiwmulvrwa` has the confirmed master admin and shared-defaults migration `20261203013900_shared_construction_defaults`.
 4. Automatic complex-house reconstruction, external client editing/activity and native Estimator integration remain the next phase explicitly deferred in the recording. Native Estimator changes require the matching Mac mini source, Xcode and App Store review; preserve the separate pricing authority and versioned contract. No outdated checkout integration.
