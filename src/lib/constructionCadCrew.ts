@@ -1,4 +1,4 @@
-import { screenDoorPercentForRun,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
+import { screenEntriesForRun,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
 import { wallTreatment,wallUprights,wallOpenView } from './enclosurePerimeter';
 import { postPrismProjection } from './postBearing';
 /** Compact field drawings. Every installed outline and contact anchor is a
@@ -13,6 +13,8 @@ import { ELITE_CATALOG_PROFILES } from './eliteAddARoomExtrusions';
 import { getCoverVisualProduct } from '../data/visualCatalog';
 import { planLightingAddons } from './lightingAddons';
 import { tagConstructionParts, clipConstructionPolygon } from './constructionCadInstaller';
+import { planConstructionStair } from './constructionStairs';
+import { planIntermediateStairProposal } from './stairIntermediateProposal';
 import { cadFeet, line, poly, text, wrapped, dimension, dimensionGeometry,
   type CadPoint, type CadLayer, type CadText, type CadView, type ConstructionDrawingSet, type ConstructionSheet, type ConstructionSheetPurpose } from './constructionCadScene';
 
@@ -222,9 +224,9 @@ function projectContext(assembly: ConstructionAssembly, source?: ConsultationPro
   for(const run of cover.screenRuns){
     const [ox,oy]=screenWallClearanceOffset(run,[cover.xMid,(cover.back+cover.frameFront)/2],wallTreatment(project,run.id));
     const pt=(p:[number,number])=>({x:p[0]+ox,y:p[1]+oy});
-    const layout=screenRunPieces(run,tier.heightFt,wallOpenView(project,run.id),wallUprights(project,run.id),screenDoorPercentForRun(project,run,cover.screenRuns));
+    const layout=screenRunPieces(run,tier.heightFt,wallOpenView(project,run.id),wallUprights(project,run.id),screenEntriesForRun(project,run,cover.screenRuns));
     layout.pieces.forEach((piece,i)=>shapes.push({id:`E-SCREEN-${run.id}-${i+1}`,points:[pt(piece.from),pt(piece.to)],layer:'RIMS',width:1.6}));
-    if(layout.opening&&layout.jambs.length===2)shapes.push({id:`E-ENTRY-${run.id}`,points:layout.jambs.map(j=>pt(j.point)),layer:'STAIRS',width:2,label:'ENTRY'});
+    for(const opening of layout.entries)shapes.push({id:`E-ENTRY-${run.id}-${opening.index+1}`,points:opening.jambs.map(j=>pt(j.point)),layer:'STAIRS',width:2,label:opening.widthFt===6?'FRENCH PAIR':'ENTRY'});
     if(layout.doorBlocked)issues.push(run.id+': screen door does not fit.');
   }
   for(const corner of cover.corners)shapes.push({id:corner.id,points:corner.footprint.map(([x,y])=>({x,y})),layer:'POSTS',closed:true});
@@ -325,9 +327,69 @@ function finishSheet(ctx: CrewContext, assembly: ConstructionAssembly, materials
   noteFooter(sheet, 'BOARD CUTS / SEAMS ARE ACTUAL MODEL FOOTPRINTS. The supplier installation guide governs fastening, edge distances and thermal gaps.');
 }
 
-function framingSheet(ctx: CrewContext, assembly: ConstructionAssembly, materials: MaterialItem[]) {
+type CrewSupport = { tierId: string; flightId: string; id: string; role:'beam-ply'|'saddle'; vertices: Point3[] };
+
+function visibleStairSupports(assembly: ConstructionAssembly): CrewSupport[] {
+  return assembly.tiers.flatMap(tier => {
+    if (tier.values.stairProposalVisible === false) return [];
+    return tier.deck.stairPlacements.flatMap((placement, index) => {
+      const stair = planConstructionStair(tier.deck, placement, tier.heightFt, tier.values);
+      if (!stair) return [];
+      const proposal = planIntermediateStairProposal(tier.deck, placement, stair, tier.heightFt, tier.values, tier.id === 'L');
+      const flightId = `${tier.id}-ST${(placement.sourceIndex ?? index) + 1}`;
+      // The stringer profile collapses equal saddle outlines at each station into one representative section.
+      const saddleStations=new Set<number>();
+      return proposal.parts.flatMap(p => {
+        if(p.role==='saddle'){
+          if(saddleStations.has(p.stationFt))return [];
+          saddleStations.add(p.stationFt);
+        }else if(p.role!=='beam-ply')return [];
+        return [{
+        tierId: tier.id, flightId, role:p.role,id: `${flightId}-${p.id}`,
+        vertices: p.vertices.map(([cross, z, station]) => ({ ...stair.at(cross, station), z })),
+        }];
+      });
+    });
+  });
+}
+
+// The same proposal that is visible in Studio is drawing context. Its geometry
+// has its own review layer and never enters the installed assembly or order.
+function drawStairSupportViews(sheets: ConstructionSheet[], supports: CrewSupport[]) {
+  for (const sheet of sheets) {
+    if (!['overview', 'framing', 'elevation', 'stairs'].includes(sheet.purpose ?? '')) continue;
+    let visible = false;
+    for (const view of sheet.views ?? []) {
+      if (view.clip) continue;
+      for (const p of supports) {
+        if(p.role==='saddle'&&(sheet.purpose!=='stairs'||view.projection!=='profile'))continue;
+        const viewId = sheet.purpose === 'stairs'
+          ? `${sheet.id}-${p.flightId}-${view.projection === 'plan' ? 'PLAN' : 'PROFILE'}`
+          : `${sheet.id}-${p.tierId}`;
+        if (view.id !== viewId) continue;
+        const projected = p.vertices.map(point => {
+          const axis = view.stationAxis;
+          const station = axis ? (point.x - axis.origin.x) * axis.direction.x + (point.y - axis.origin.y) * axis.direction.y
+            : view.axis === 'y' ? point.y : point.x;
+          const y = view.projection === 'plan' ? point.y - view.modelOrigin.y : view.modelOrigin.y - point.z;
+          return { x: view.originPaper.x + (station - view.modelOrigin.x) * view.pointsPerFt, y: view.originPaper.y + y * view.pointsPerFt };
+        });
+        sheet.entities.push({type: 'polyline', points: hull(projected), closed: true, layer: 'PROPOSED', sourcePartId: p.id, graphicRole: 'part-outline'});
+        view.partIds.push(p.id);
+        visible = true;
+      }
+    }
+    if (visible) text(sheet, 64, 657, sheet.purpose==='stairs'
+      ?'PROPOSED SUPPORT BEAM + STRINGER BEARING SADDLE (DASHED) / SEE INTERMEDIATE SUPPORT DETAIL FOR ENGINEERING REVIEW'
+      :'DASHED HEAVY LINE UNDER STAIRS = PROPOSED SUPPORT BEAM  /  ENGINEERING REVIEW REQUIRED', 8, 'NOTES', true);
+  }
+}
+
+function framingSheet(ctx: CrewContext, assembly: ConstructionAssembly, materials: MaterialItem[], supports: CrewSupport[]) {
   const boxes = assembly.tiers.length === 1 ? [{ x: 91, y: 151, width: 688, height: 438 }] : panels(assembly.tiers.length, 151, 438);
-  const parts = assembly.parts.filter(isFraming), extents = assembly.tiers.map(t => tierBounds(t, parts.filter(p => p.tierId === t.id)));
+  const parts = assembly.parts.filter(p => isFraming(p) || p.kind === 'stair-header');
+  const extents = assembly.tiers.map(t => bounds([...t.deck.points, ...parts.filter(p => p.tierId === t.id).flatMap(p => p.footprint),
+    ...supports.filter(p => p.tierId === t.id).flatMap(p => p.vertices)]));
   const sheet = ctx.newSheet('Framing layout', fittedScale(extents, boxes), 'C103'); sheet.purpose = 'framing';
   const connections = assembly.connections.filter(c => connectionPurpose(c) === 'framing');
   const nailers = parts.filter(p => p.kind === 'flat-nailer');
@@ -629,7 +691,7 @@ function railingSheet(ctx: CrewContext, assembly: ConstructionAssembly, material
   const contacts = assembly.connections.filter(c => connectionPurpose(c) === 'railing');
   hardwareRows(sheet, contacts, 'R', noteList(sheet, [
     'Plan shows the configured guard runs, actual post centers, gates and stair rails. Enclosed wall edges suppress replaced level guard runs.',
-    `${parts.filter(p => p.kind === 'rail-post').length} actual rail posts; ${parts.filter(p => p.kind === 'rail').length} rail members. Post-center chains reference the saved plan datum.`,
+    `${parts.filter(p => p.kind === 'rail-post'&&!p.existingCoverSupport).length} new rail posts; ${parts.filter(p => p.existingCoverSupport).length} existing cover supports; ${parts.filter(p => p.kind === 'rail').length} rail members. Post-center chains reference the saved plan datum.`,
     'Elevation examples retain selected kit envelope and pitch. Kit caps, sleeves and brackets are representative; use supplier shop details for cuts/holes.',
     'Guard height is a configured model value. Verify guard, attachment and stair handrail specifications.',
   ]), materials);
@@ -661,9 +723,11 @@ export function addCrewAssemblySheets(ctx: CrewContext, assembly: ConstructionAs
   ctx.set.assemblyPartIds = assembly.parts.map(p => p.id); ctx.set.assemblyConnectionIds = assembly.connections.map(c => c.id);
   overview(ctx, assembly, materials, project);
   finishSheet(ctx, assembly, materials);
-  framingSheet(ctx, assembly, materials);
+  const supports = visibleStairSupports(assembly);
+  framingSheet(ctx, assembly, materials, supports);
   sideElevation(ctx, assembly, materials);
   footingSheet(ctx, assembly, materials);
   stairSheet(ctx, assembly, materials);
   railingSheet(ctx, assembly, materials);
+  drawStairSupportViews(ctx.set.sheets, supports);
 }

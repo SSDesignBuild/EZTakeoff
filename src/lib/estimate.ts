@@ -1,29 +1,34 @@
+import { deckFastenerSchedule } from './deckFastenerSchedule';
 import { VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planConstructionFasciaPurchase} from './constructionFasciaPurchase';
+import {planBeamPlies,planJoistCuts,planRimPlies} from './constructionFraming';
+import {DECK_FRAMING_STOCK_FT} from './constructionPreferences';
 import { planConstructionStair } from './constructionStairs';
 import { planDeckStairSupport } from './deckStairSupport';
 import { planPhysicalDeckBoards } from './deckPhysicalFinish';
 import { isWoodDeckFinish } from './deckFinishFasteners';
 import { FINISH_SUPPORT_SCREW_NAME } from './deckFinishSupportCarriers';
-import { planConstructionRailing,constructionRailPostCount,structuralScrewAllowancePerRailPost } from './constructionRailing';
+import { planConstructionRailing,constructionStairRailBay,constructionRailPostCount,structuralScrewAllowancePerRailPost } from './constructionRailing';
 import { resolvePictureFrameMaterials, resolveBreakerBoardMaterials } from './deckTrimSelection';
-import { stockBoardSegments } from './finishStockGeometry';
 import { parseGableSections, parseSections, parseSunroomSections } from './sectioning';
 import { isSunroomWindowKind,sunroomDoorWidthFeet,sunroomDoorLeftFeet,
-  sunroomSpansExcludingDoor,sunroomUprightOffsetsExcludingDoor,
+  sunroomSpansExcludingDoor,sunroomUprightMembers,
   sunroomHasTransom,sunroomKickHeightFt,sunroomWindowOpenings,
   sunroomMainTopFt,sunroomRoofTopFtAt,sunroomRoofCapLengthFt,
-  sunroomUprightVerticalExtent,sunroomTransomPanelAreaFt2,
+  SUNROOM_WINDOW_MAX_FT,sunroomTransomPanelAreaFt2,
   type EliteGlazingOpening } from './sunroomSectionGeometry';
-import { buildDeckModel, buildLowerTierDeckModel } from './deckModel';
+import { buildDeckModel, buildLowerTierDeckModel,type DeckModel } from './deckModel';
 import { EstimateResult, MaterialItem, SectionConfig } from './types';
-import { buildPatioPanelLayout } from './patioLayout';
-import { deriveDeckingLabelPlan } from './deckingLabels';
+
+import {townCountryCover} from './townCountryCover';
+import { deriveDeckingLabelPlan,deckingLabelForLength } from './deckingLabels';
 import { buildDeckSkirting, packSkirtCuts, type SkirtCut } from './deckSkirting';
 import { buildDeckStairSkirting } from './deckStairSkirting';
 import { planDeckGateHardware } from './deckGates';
 import { buildTimberTechIRE } from './deckRailing';
 import { withMaterialCutPlan, mergeMaterialCutPlans } from './materialCutPlan';
+import { materialOrderRowKey } from './materialOrderReview';
+import {railPointKey,railingStockLimit,type RailPoint} from './railingLayout';
 
 export type EstimateInputs = Record<string, string | number | boolean>;
 
@@ -53,16 +58,6 @@ const feetAndInches = (feet: number) => {
   const ft = Math.floor(totalInches / 12);
   const inches = totalInches % 12;
   return inches ? `${ft}' ${inches}"` : `${ft}'`;
-};
-
-const addBoardGroups = (materials: MaterialItem[], category: string, materialName: string, groups: { length: number; count: number }[], notes: string, includeWasteBuffer = false, color?: string, layoutLabel?: string) => {
-  groups.forEach((group) => {
-    if (group.count > 0) {
-      const quantity = includeWasteBuffer ? Math.ceil(group.count * 1.05) : group.count;
-      const bufferNote = includeWasteBuffer ? `${notes} · Includes 5% waste/damage buffer.` : notes;
-      materials.push(toMaterial(materialName, category, quantity, 'boards', `${group.length} ft stock`, color, bufferNote, layoutLabel));
-    }
-  });
 };
 
 const splitDeckStyle = (style: string) => {
@@ -215,15 +210,6 @@ function sectionDoorWidth(section: SectionConfig) {
 
 
 
-function railNodeKey(point: { x: number; y: number }) {
-  const snap = (value: number) => Math.round(value * 4) / 4;
-  return `${snap(point.x).toFixed(2)}-${snap(point.y).toFixed(2)}`;
-}
-
-function isOppositeDirection(a: { x: number; y: number }, b: { x: number; y: number }) {
-  return Math.abs(a.x + b.x) < 0.2 && Math.abs(a.y + b.y) < 0.2;
-}
-
 function deriveTopRailRuns(deck: ReturnType<typeof buildDeckModel>) {
   const topRuns: { start: { x: number; y: number }; end: { x: number; y: number }; length: number }[] = [];
   const stairPlacements = (deck.stairPlacements?.length ? deck.stairPlacements : [deck.stairPlacement])
@@ -256,83 +242,38 @@ function deriveTopRailRuns(deck: ReturnType<typeof buildDeckModel>) {
   return topRuns;
 }
 
-function interiorPostCount(length: number, maxSpan = 8) {
-  const totalPosts = Math.max(2, Math.ceil(length / maxSpan) + 1);
-  return Math.max(0, totalPosts - 2);
-}
-
-function classifyRailing(deck: ReturnType<typeof buildDeckModel>) {
-  const topRuns = deriveTopRailRuns(deck);
-  const stairPlacements = (deck.stairPlacements?.length ? deck.stairPlacements : [deck.stairPlacement])
-    .filter((item) => item.edgeIndex !== null && item.start && item.end);
-  const stairRuns = deck.stairRailSideCount > 0
-    ? stairPlacements.flatMap(() => Array.from({ length: deck.stairRailSideCount }, () => ({ length: deck.stairRunFt, kind: 'stair' as const })))
-    : [];
-  const levelMix = topRuns.reduce((sum, run) => { const opt = optimizeRail(run.length); return { six: sum.six + opt.six, eight: sum.eight + opt.eight }; }, { six: 0, eight: 0 });
-  const stairMix = stairRuns.reduce((sum, run) => { const opt = optimizeRail(run.length); return { six: sum.six + opt.six, eight: sum.eight + opt.eight }; }, { six: 0, eight: 0 });
-  const stairKeys = new Set<string>();
-  if (deck.stairPlacement.edgeIndex !== null && stairRuns.length) {
-    const edge = deck.edgeSegments[deck.stairPlacement.edgeIndex];
-    if (edge) {
-      const sRatio = deck.stairPlacement.offset / edge.length;
-      const eRatio = (deck.stairPlacement.offset + deck.stairPlacement.width) / edge.length;
-      const a = { x: edge.start.x + (edge.end.x - edge.start.x) * sRatio, y: edge.start.y + (edge.end.y - edge.start.y) * sRatio };
-      const b = { x: edge.start.x + (edge.end.x - edge.start.x) * eRatio, y: edge.start.y + (edge.end.y - edge.start.y) * eRatio };
-      stairKeys.add(railNodeKey(a));
-      stairKeys.add(railNodeKey(b));
+function classifyRailing(plan:ReturnType<typeof planConstructionRailing>,values:EstimateInputs){
+  const limit=railingStockLimit(values);
+  const stockMix=(lengths:number[])=>lengths.reduce((sum,length)=>{
+    if(length<=6+1e-7)sum.six++;
+    else if(limit===8&&length<=8+1e-7)sum.eight++;
+    else sum.issues.push('Measured railing cut '+length.toFixed(3)+' ft exceeds the selected '+limit+' ft stock.');
+    return sum;
+  },{six:0,eight:0,issues:[] as string[]});
+  const levelMix=stockMix(plan.levelBays.map(bay=>bay.clearLengthFt));
+  const stairMix=stockMix(plan.stairs.flatMap(run=>run.panels.map(panel=>constructionStairRailBay(run,panel,plan.postWidthFt).lengthFt)));
+  const stairKeys=new Set(plan.stairs.flatMap(run=>run.posts.map(railPointKey)));
+  const nodes=new Map<string,number[][]>();
+  for(const bay of plan.levelBays){
+    for(const [index,point] of bay.posts.entries()){
+      const key=railPointKey(point);
+      if(bay.supports[index]||stairKeys.has(key))continue;
+      const other=bay.posts[1-index];
+      const dir=[(other[0]-point[0])/bay.lengthFt,(other[2]-point[2])/bay.lengthFt];
+      const dirs=nodes.get(key)??[];
+      dirs.push(dir);
+      nodes.set(key,dirs);
     }
   }
-  const nodes = new Map<string, { point: { x: number; y: number }; dirs: { x: number; y: number }[] }>();
-  topRuns.forEach((run) => {
-    const len = Math.hypot(run.end.x - run.start.x, run.end.y - run.start.y) || 1;
-    const dir = { x: (run.end.x - run.start.x) / len, y: (run.end.y - run.start.y) / len };
-    const entries = [[railNodeKey(run.start), run.start, dir], [railNodeKey(run.end), run.end, { x: -dir.x, y: -dir.y }]] as const;
-    entries.forEach(([key, point, direction]) => {
-      const current = nodes.get(key);
-      if (!current) nodes.set(key, { point, dirs: [direction] });
-      else current.dirs.push(direction);
-    });
-  });
-  let endLevelPosts = 0;
-  let inlineLevelPosts = 0;
-  let cornerLevelPosts = 0;
-  nodes.forEach((entry, key) => {
-    if (stairKeys.has(key)) return;
-    const unique = entry.dirs.filter((dir, index, arr) => arr.findIndex((item) => Math.abs(item.x - dir.x) < 0.05 && Math.abs(item.y - dir.y) < 0.05) === index).slice(0, 3);
-    if (unique.length <= 1) endLevelPosts += 1;
-    else if (unique.some((dir, idx) => unique.some((other, jdx) => idx !== jdx && isOppositeDirection(dir, other)))) inlineLevelPosts += 1;
-    else cornerLevelPosts += 1;
-  });
-  inlineLevelPosts += topRuns.reduce((sum, run) => sum + interiorPostCount(run.length), 0);
-  // Count one top stair/transition post per stair rail side. If a level rail
-  // already ends at that stair opening, this is the shared level-to-angled post;
-  // otherwise it is the dedicated top stair post. Distance tolerance mirrors the
-  // layout so we do not double-count or miss a shared post because of snapped cuts.
-  const levelPostPoints = [...nodes.values()].map((entry) => entry.point);
-  topRuns.forEach((run) => {
-    Array.from({ length: interiorPostCount(run.length, 8) }, (_, index) => ((index + 1) * run.length) / (interiorPostCount(run.length, 8) + 1)).forEach((distance: number) => {
-      const ratio = distance / run.length;
-      levelPostPoints.push({ x: run.start.x + (run.end.x - run.start.x) * ratio, y: run.start.y + (run.end.y - run.start.y) * ratio });
-    });
-  });
-  const stairTopPoints = stairPlacements.flatMap((placement) => {
-    const points: { x: number; y: number }[] = [];
-    if (deck.stairRailingLeft && placement.start) points.push(placement.start);
-    if (deck.stairRailingRight && placement.end) points.push(placement.end);
-    return points;
-  });
-  const stairsLevelToAngledCornerPosts = stairTopPoints.length;
-  const stairsEndPosts = stairRuns.length;
-  const stairsInlinePosts = stairRuns.reduce((sum, run) => sum + interiorPostCount(run.length), 0);
-  return {
-    levelMix,
-    stairMix,
-    endLevelPosts,
-    inlineLevelPosts,
-    cornerLevelPosts,
-    stairsLevelToAngledCornerPosts,
-    stairsInlinePosts,
-    stairsEndPosts,
+  const levelPosts=[...nodes.values()];
+  const stairPostKeys=(which:(posts:RailPoint[])=>RailPoint[])=>new Set(plan.stairs.flatMap(run=>which(run.posts).map(railPointKey))).size;
+  return {levelMix,stairMix,
+    endLevelPosts:levelPosts.filter(dirs=>dirs.length===1).length,
+    inlineLevelPosts:levelPosts.filter(dirs=>dirs.length>1&&dirs.some(a=>dirs.some(b=>a[0]*b[0]+a[1]*b[1]<-.98))).length,
+    cornerLevelPosts:levelPosts.filter(dirs=>dirs.length>1&&!dirs.some(a=>dirs.some(b=>a[0]*b[0]+a[1]*b[1]<-.98))).length,
+    stairsLevelToAngledCornerPosts:stairPostKeys(posts=>posts.slice(0,1)),
+    stairsInlinePosts:stairPostKeys(posts=>posts.slice(1,-1)),
+    stairsEndPosts:stairPostKeys(posts=>posts.slice(-1)),
   };
 }
 
@@ -368,10 +309,10 @@ function optimizeStockLength(totalLf: number, stock = [8, 12, 16, 20]) {
   return best;
 }
 
-export function calculateEstimate(serviceSlug: string, inputs: EstimateInputs): EstimateResult {
+export function calculateEstimate(serviceSlug: string, inputs: EstimateInputs,derivedCoverColumns?:DeckModel['coverGuardColumns'],projectRailPlan?:ReturnType<typeof planConstructionRailing>): EstimateResult {
   switch (serviceSlug) {
     case 'decks':
-      return estimateDeck(inputs);
+      return estimateDeck(inputs,derivedCoverColumns,projectRailPlan);
     case 'screen-rooms':
       return estimateScreenRoom(inputs, false);
     case 'patio-covers':
@@ -457,8 +398,8 @@ function valuesLowerRailingType(inputs: EstimateInputs) {
     : (inputs.railingType ?? 'aluminum');
 }
 
-function estimateDeck(inputs: EstimateInputs): EstimateResult {
-  const deck = buildDeckModel(inputs);
+function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['coverGuardColumns'],projectRailPlan?:ReturnType<typeof planConstructionRailing>): EstimateResult {
+  const deck:DeckModel = {...buildDeckModel(inputs),coverGuardColumns:derivedCoverColumns};
   const lowerDeck = buildLowerTierDeckModel(inputs);
   const railingType = String(inputs.railingType ?? 'aluminum');
   const deckingType = String(inputs.deckingType ?? 'composite');
@@ -477,14 +418,30 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
   // Field courses, picture-frame miters and breaker boards may share an
   // actual 16/20ft board whenever the selected SKU/finish is identical.
   // Never add an invented 25ft supplier line for a finished 25ft run.
-  type FinishRequest={
-    style:string;name:string;category:string;lengthFt:number;count:number;
-    label:string;notes:string;field:boolean;
-  };
+  type FinishRequest=SkirtCut&{style:string;name:string;purpose:string;label:string;field:boolean;coverage:string};
   const finishRequests:FinishRequest[]=[];
   const finishStockIssues:string[]=[];
-  const queueFinish=(req:FinishRequest)=>{
-    if(req.count>0&&req.lengthFt>.001)finishRequests.push(req);
+  const framingStockIssues:string[]=[];
+  const savedOrderKeys=new Set<string>();
+  for(const key of ['deletedMaterialKeys','materialNameOverrides','materialQuantityOverrides','materialUnitOverrides',
+    'materialStockOverrides','materialColorOverrides','materialNoteOverrides']){
+    try{
+      const saved=JSON.parse(String(inputs[key]??'null'));
+      if(Array.isArray(saved))saved.filter(item=>typeof item==='string').forEach(item=>savedOrderKeys.add(item));
+      else if(saved&&typeof saved==='object')Object.keys(saved).forEach(item=>savedOrderKeys.add(item));
+    }catch{/* An invalid legacy override does not change calculated stock. */}
+  }
+  const preserveFinishOrderIdentity=(item:MaterialItem)=>{
+    const prefix=materialOrderRowKey({...item,layoutLabel:''});
+    const keys=[...savedOrderKeys].filter(key=>key.startsWith(prefix));
+    return keys.length===1?{...item,layoutLabel:keys[0].slice(prefix.length)}:item;
+  };
+  const assignmentLabel=(cuts:SkirtCut[])=>{
+    const locations=[...new Set(cuts.map(cut=>cut.location.split(' · ')[0]))];
+    const label=locations.join(' / ');
+    if(label.length<65)return label;
+    const shown=locations[0]+' / '+locations[1];
+    return (shown.length<57?shown:locations[0])+' + more';
   };
   const emitFinishStock=()=>{
     const byStyle=new Map<string,FinishRequest[]>();
@@ -494,38 +451,32 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
     });
     for(const [style,requests] of byStyle){
       const stockLengths=finishStockLengths(style);
-      const cuts:SkirtCut[]=[];
-      let serial=0,fieldFootage=0;
-      for(const req of requests){
-        const lengths=stockBoardSegments(req.lengthFt);
-        for(const lengthFt of lengths){
-          if(!Number.isFinite(lengthFt)||lengthFt<=0)continue;
-          if(req.field)fieldFootage+=lengthFt*req.count;
-          // Scheduled field cuts are NOT additional supplier stock. Only
-          // the stock records below are purchased. Label every miter seam.
-          materials.push(toMaterial(req.name,'Deck finish cut schedule (not order)',
-            req.count,'cuts',feetAndInches(lengthFt)+' planned finish cut',
-            splitDeckStyle(style).color,
-            req.notes+' Style: '+style+'. Piece '+feetAndInches(lengthFt)+
-              ' (joints require joist/blocking support; NOT another purchase).',req.label));
-          for(let n=0;n<req.count;n++){
-            serial++;
-            cuts.push({id:'DECK-FIN-'+serial,edgeIndex:-1,material:'finish',
-              lengthFt,location:req.name+' / '+req.label+' / '+feetAndInches(lengthFt)});
-          }
-        }
+      const cuts:SkirtCut[]=requests;
+      const schedule=new Map<string,{cut:FinishRequest;count:number}>();
+      let fieldFootage=0;
+      for(const request of requests){
+        if(request.field)fieldFootage+=request.lengthFt;
+        const key=JSON.stringify([request.purpose,request.label,request.lengthFt]);
+        const registered=schedule.get(key);
+        if(registered)registered.count++;
+        else schedule.set(key,{cut:request,count:1});
+      }
+      for(const {cut,count} of schedule.values()){
+        materials.push(toMaterial(cut.name,'Deck finish cut schedule (not order)',count,'cuts',
+          feetAndInches(cut.lengthFt)+' planned finish cut',splitDeckStyle(style).color,
+          cut.purpose+'. '+cut.coverage+style+'. See the stock board assignments for the individual locations.',cut.label));
       }
       const packed=packSkirtCuts(cuts,stockLengths,.125,.25);
       finishStockIssues.push(...packed.issues.map(issue=>'Deck finish '+style+': '+issue));
       for(const length of [...new Set(packed.stock.map(x=>x.stockLengthFt))]){
         const items=packed.stock.filter(x=>x.stockLengthFt===length);
-        const ids=items.flatMap(x=>x.cuts.map(c=>c.location));
+        const assignments=items.flatMap(x=>x.cuts);
         const leftovers=items.reduce((sum,x)=>sum+x.remainderIn,0)/12;
-        materials.push(withMaterialCutPlan(toMaterial(style+' deck finish stock','Decking',
+        materials.push(withMaterialCutPlan(preserveFinishOrderIdentity(toMaterial(style+' deck finish stock','Decking',
           items.length,'boards',length+' ft stock',splitDeckStyle(style).color,
-          ids.length+' finish cuts from '+items.length+' full boards. '+leftovers.toFixed(2)+
-          ' ft total reusable offcut, same product and color. Includes 1/4 in end trim and 1/8 in saw kerf. See cutting list for assignments.',
-          ids.slice(0,8).join(', ')), items, 'Decking / picture frame / breaker'));
+          assignments.length+' finish cuts from '+items.length+' full boards. '+leftovers.toFixed(2)+
+          ' ft total reusable offcut, same product and color. Includes 1/4 in end trim and 1/8 in saw kerf. See cutting list for assignments.')),
+          items,assignmentLabel(assignments)));
       }
       // Exactly one explicit field-damage allowance, after packing the
       // ACTUAL installation cuts, instead of 5% on each individual cut group.
@@ -538,8 +489,6 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
       }
     }
   };
-  const pictureFrameCount = Math.max(0, Math.round(Number(inputs.pictureFrameCount ?? 1)));
-  const breakerBoardCount = Math.max(0, Math.round(Number(inputs.breakerBoardCount ?? 0)));
   const resolveBoardStyle = (value: unknown) => String(value ?? 'match') === 'match' ? deckingMaterial : String(value);
   const pictureFrameMaterials=resolvePictureFrameMaterials(inputs);
   const breakerBoardMaterials=resolveBreakerBoardMaterials(inputs);
@@ -549,31 +498,28 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
   const drinkStyleInfo = splitDeckStyle(drinkRailMaterial);
   const woodDrinkRailIssues: string[] = [];
   const materials: MaterialItem[] = [];
-  const deckingPlan = deriveDeckingLabelPlan(deck);
-  const lowerDeckingPlanForTotals = lowerDeck ? deriveDeckingLabelPlan(lowerDeck) : null;
   const deckingStyleInfo = splitDeckStyle(deckingMaterial);
   const fasciaMaterial = resolveBoardStyle(inputs.fasciaMaterial);
-  const fasciaStyleInfo = splitDeckStyle(fasciaMaterial);
   const stairTreadMaterial = resolveBoardStyle(inputs.stairTreadStyle);
   const stairRiserChoice = String(inputs.stairRiserStyle ?? 'auto');
   const stairRiserUsesFascia = stairRiserChoice === 'fascia' || (stairRiserChoice === 'auto' && !isPressureTreatedDecking);
   const stairRiserMaterial = stairRiserUsesFascia ? fasciaMaterial
     : (stairRiserChoice === 'auto' || stairRiserChoice === 'match' ? deckingMaterial : stairRiserChoice);
   const gatePlan = planDeckGateHardware(inputs.deckGateEntries,inputs,deck);
-  const sumGroupLf = (groups: { length?: number; cutLength?: number; count: number }[]) => groups.reduce((sum, group) => sum + Math.max(0, Number(group.length ?? group.cutLength ?? 0)) * Math.max(0, Number(group.count || 0)), 0);
   const useSubfloorDecking = String(inputs.deckingSurface ?? 'deck-boards') === 'subfloor';
   const subfloorSheetCount = (area: number) => Math.max(0, Math.ceil((area / 32) * 1.05));
-  const pictureFrameBoardLf = useSubfloorDecking ? 0 : sumGroupLf(deckingPlan.groups.filter((group) => group.kind === 'picture-frame')) + (lowerDeckingPlanForTotals ? sumGroupLf(lowerDeckingPlanForTotals.groups.filter((group) => group.kind === 'picture-frame')) : 0);
-  const stairBoardRunLf=(tier:typeof deck)=>tier.stairPlacements.reduce((total,placement)=>total+placement.width,0);
-  const stairDeckBoardLf = stairBoardRunLf(deck)*(deck.stairTreadsPerRun*2+(!stairRiserUsesFascia?deck.stairRisers*2:0))
-    +(lowerDeck?stairBoardRunLf(lowerDeck)*(lowerDeck.stairTreadsPerRun*2+(!stairRiserUsesFascia?lowerDeck.stairRisers*2:0)):0);
   const lowerFinishCustom=inputs.lowerUseCustomSettings===true||String(inputs.lowerUseCustomSettings)==='true';
   const fastenerTiers=[{id:'M',model:deck,height:Number(inputs.deckHeight??0),values:inputs},...(lowerDeck?[{id:'L',model:lowerDeck,height:Number(inputs.lowerDeckHeight??inputs.deckHeight??0),values:{...inputs,deckingType:lowerFinishCustom?(inputs.lowerDeckingType??inputs.deckingType):inputs.deckingType,railingType:valuesLowerRailingType(inputs)}}]:[])];
   const stairSupportPlans=fastenerTiers.flatMap(t=>t.model.stairPlacements.flatMap((placement,i)=>{const stair=planConstructionStair(t.model,placement,t.height,t.values);return stair?[{id:`${t.id}-ST${(placement.sourceIndex??i)+1}`,plan:planDeckStairSupport(t.model,placement,stair,t.height)}]:[];}));
   const stairHeaderStock=packSkirtCuts(stairSupportPlans.flatMap(({id,plan})=>plan.header.map(h=>({id:id+'-'+h.id,edgeIndex:-1,material:'2x8',lengthFt:h.lengthFt,location:id+' drop header'}))),[8,12,16,20]);
   const fasciaPurchase=planConstructionFasciaPurchase(fastenerTiers);
-  const totalFasciaBoardLf=fasciaPurchase.totalLinearFt;
-  let syntheticFieldFasteners=0,ptSurfaceFasteners=0,syntheticTrimFasteners=0;
+  let syntheticFieldFasteners=0,ptSurfaceFasteners=0;
+  const trimByFinish=new Map<string,{contacts:number;fascia:number}>();
+  const addTrim=(material:string,count:number,use:'contacts'|'fascia')=>{
+    if(!count)return;
+    const finish=material||deckingMaterial,group=trimByFinish.get(finish)??{contacts:0,fascia:0};
+    group[use]+=count;trimByFinish.set(finish,group);
+  };
   for(const tier of fastenerTiers){
     const pt=/pressure/i.test(String(tier.values.deckingType));
     const fieldMaterial=String(tier.values.deckingMaterial??'');
@@ -586,7 +532,7 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
         const material=board.kind==='picture-frame'?frames[board.course]:board.kind==='breaker'?breakers[board.course]:fieldMaterial;
         if(woodMaterial(material))ptSurfaceFasteners+=contact.fasteners;
         else if(board.kind==='field-board')syntheticFieldFasteners+=contact.fasteners;
-        else syntheticTrimFasteners+=contact.fasteners;
+        else addTrim(material,contact.fasteners,'contacts');
       }
     }
     for(const placement of tier.model.stairPlacements){
@@ -594,21 +540,36 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
       const same=!tier.values.stairTreadStyle||tier.values.stairTreadStyle==='match';
       const stairPt=same?pt:woodMaterial(String(tier.values.stairTreadStyle));
       const treadFasteners=stair.treadBoards.length*stair.stringerStations.length*2;
-      if(stairPt)ptSurfaceFasteners+=treadFasteners;else syntheticTrimFasteners+=treadFasteners;
+      if(stairPt)ptSurfaceFasteners+=treadFasteners;else addTrim(same?fieldMaterial:String(tier.values.stairTreadStyle),treadFasteners,'contacts');
       const riserFasteners=stair.risers.length*stair.stringerStations.length*2;
       if(woodMaterial(stair.riserMaterial))ptSurfaceFasteners+=riserFasteners;
-      else syntheticTrimFasteners+=riserFasteners;
+      else addTrim(stair.riserMaterial,riserFasteners,'contacts');
     }
   }
-  let fasciaFastenerAllowance=0,woodFasciaFastenerAllowance=0;
+  let woodFasciaFastenerAllowance=0;
   for(const group of fasciaPurchase.groups.filter(g=>g.role==='fascia')){
     const quantity=Math.ceil(group.cuts.reduce((sum,cut)=>sum+cut.lengthFt,0)*2);
-    if(isWoodDeckFinish(group.material,inputs))woodFasciaFastenerAllowance+=quantity;else fasciaFastenerAllowance+=quantity;
+    if(isWoodDeckFinish(group.material,inputs))woodFasciaFastenerAllowance+=quantity;else addTrim(group.material,quantity,'fascia');
   }
   ptSurfaceFasteners+=woodFasciaFastenerAllowance;
-  const colorMatchedTrimFastenerPoints=syntheticTrimFasteners+fasciaFastenerAllowance;
   const totalDeckAreaForNails = Math.max(0, Number(deck.area || 0)) + (lowerDeck ? Math.max(0, Number(lowerDeck.area || 0)) : 0);
-  const connectorNails = (deck.joistHangers + deck.angledJoistHangers + deck.postBases + deck.lateralLoadBrackets + deck.rafterTies) * 10 + (lowerDeck ? (lowerDeck.joistHangers + lowerDeck.angledJoistHangers + lowerDeck.postBases + lowerDeck.lateralLoadBrackets + lowerDeck.rafterTies) * 10 : 0);
+  const fastenerSchedule=deckFastenerSchedule(inputs);
+  const hasReviewedHangerSchedule=fastenerSchedule.nailsFor(fastenerSchedule.size).length>0;
+  let connectorAllowance=0,matchedHangers=0;
+  const scheduledNails:MaterialItem[]=[];
+  const hangerScheduleIssues:string[]=[];
+  for(const tier of fastenerTiers){
+    const model=tier.model,scheduled=fastenerSchedule.nailsFor(model.joistSize);
+    connectorAllowance+=10*(model.angledJoistHangers+model.postBases+model.lateralLoadBrackets+model.rafterTies+(scheduled.length?0:model.joistHangers));
+    if(hasReviewedHangerSchedule&&model.joistHangers&&!scheduled.length){
+      const label=tier.id==='L'?'Lower deck':'Main deck';
+      hangerScheduleIssues.push(`${label} straight hangers carry ${model.joistSize} joists. Structure & site → Reviewed fastener schedule specifies ${fastenerSchedule.size}. Confirm the applicable connector schedule before purchasing. The project stores one reviewed straight-hanger size.`);
+    }
+    if(!scheduled.length||!model.joistHangers)continue;
+    matchedHangers+=model.joistHangers;
+    for(const nail of scheduled)scheduledNails.push(toMaterial(nail.name,'Hardware',model.joistHangers*nail.quantity,'nails',fastenerSchedule.model+' / '+nail.face,undefined,
+      nail.quantity+' per straight '+model.joistSize+' hanger. Reviewed schedule: '+fastenerSchedule.reference));
+  }
 
   // Create skirting plans before deciding the framing screw purchase quantity,
   // so 2x4 skirting fasteners are included in the same 3-inch screw boxes.
@@ -651,74 +612,88 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
         refs.length+' '+part+' cuts. Selected finish: '+style+'. Includes 1/8 in saw kerf and 1/4 in end trim. See cutting list for flights and steps.',refs.slice(0,12).join(', ')), purchase, tierLabel+' stair '+part+'s'));
     }
   };
+  const sideLabel=(model:DeckModel,index:number)=>{
+    const edge=model.edgeSegments.find(edge=>edge.index===index);
+    if(!edge)return 'Edge '+(index+1);
+    const winding=model.points.reduce((sum,p,i)=>{
+      const q=model.points[(i+1)%model.points.length];
+      return sum+p.x*q.y-q.x*p.y;
+    },0)>=0?1:-1;
+    const dx=(edge.end.x-edge.start.x)*winding,dy=(edge.end.y-edge.start.y)*winding;
+    const side=edge.orientation==='vertical'?(dy>0?'Right':'Left'):
+      edge.orientation==='horizontal'?(dx>0?'Rear':'Front'):'Angled';
+    return side+' (E'+(index+1)+')';
+  };
+  const queueDeckFinish=(model:DeckModel,id:'M'|'L',label:string)=>{
+    const drawingPlan=deriveDeckingLabelPlan(model);
+    for(const board of planPhysicalDeckBoards(model)){
+      const kind=board.kind==='field-board'?'field':board.kind;
+      const course=String.fromCharCode(65+board.course);
+      const purpose=label+(kind==='field'?' field decking':kind==='picture-frame'?' picture frame '+course:' breaker '+course);
+      const style=kind==='field'?deckingMaterial:
+        (kind==='picture-frame'?pictureFrameMaterials[board.course]:breakerBoardMaterials[board.course])||deckingMaterial;
+      const drawing=deckingLabelForLength(drawingPlan,kind,board.course,board.lengthFt);
+      const edgeIndex=kind==='picture-frame'?Number(board.id.match(/PF-E(\d+)/)?.[1]??0)-1:-1;
+      const name=kind==='field'?deckingStyleInfo.material:kind==='picture-frame'?
+        (id==='L'?'Lower-tier picture-frame deck board ':'Picture-frame deck board ')+(board.course+1):'Breaker deck board '+(board.course+1);
+      const coverage=kind==='picture-frame'?(model.pictureFrameHouseSide?'All perimeter edges including house-facing edges. ':'Exposed perimeter edges only. '):'';
+      finishRequests.push({id:id+'-'+board.id,edgeIndex,material:'finish',lengthFt:board.lengthFt,
+        style,name,purpose,label:drawing,field:kind==='field',coverage,
+        location:purpose+(edgeIndex>=0?' · '+sideLabel(model,edgeIndex):'')+(drawing?' · Drawing cut '+drawing:'')});
+    }
+  };
+  const framingTiers=[{model:deck,id:'M',tier:'Main deck'},...(lowerDeck?[{model:lowerDeck,id:'L',tier:'Lower deck'}]:[])];
+  const framingGroups=new Map<string,{size:string;name:string;cuts:SkirtCut[]}>();
+  for(const {model,id,tier} of framingTiers){
+    const rims=planRimPlies(model.points,model.edgeSegments);
+    const joists=planJoistCuts(model.points,model.edgeSegments,model.joistDirection,model.joistPositions,rims);
+    for(const group of [
+      {size:model.joistSize,name:'joist',cuts:joists,use:()=>tier+' joist'},
+      {size:model.beamMemberSize,name:'beam ply',cuts:planBeamPlies(model),use:()=>tier+' beam ply'},
+      {size:model.joistSize,name:'double band / rim board',cuts:rims,
+        use:(cut:typeof rims[number])=>tier+' '+sideLabel(model,cut.edgeIndex??0)+' band board · '+(cut.ply===0?'Outer ply':'Inner ply')},
+    ]){
+      const key=group.size+' '+group.name;
+      const stock=framingGroups.get(key)??{size:group.size,name:group.name,cuts:[]};
+      stock.cuts.push(...group.cuts.map(cut=>({id:id+'-'+cut.id,edgeIndex:cut.edgeIndex??-1,material:'finish' as const,
+        lengthFt:cut.lengthFt,location:group.use(cut)})));
+      framingGroups.set(key,stock);
+    }
+  }
+  for(const group of framingGroups.values()){
+      const cuts=group.cuts;
+      if(group.size==='PSL')continue;
+      const max=DECK_FRAMING_STOCK_FT[DECK_FRAMING_STOCK_FT.length-1];
+      const regular=cuts.filter(cut=>cut.lengthFt<max-.375/12+1e-7);
+      const allowed=cuts.filter(cut=>cut.lengthFt>=max-.375/12+1e-7&&cut.lengthFt<=max+1e-7);
+      for(const cut of cuts.filter(cut=>cut.lengthFt>max+1e-7)){
+        framingStockIssues.push(cut.id+' requires a continuous '+cut.lengthFt.toFixed(3)+' ft '+group.name+
+          '. Confirm longer stock or a reviewed supported splice.');
+      }
+      const packed=packSkirtCuts(regular,[...DECK_FRAMING_STOCK_FT]);
+      framingStockIssues.push(...packed.issues);
+      const stock=[...packed.stock,...allowed.map(cut=>({stockLengthFt:max,cuts:[cut],
+        remainderIn:Math.max(0,(max-cut.lengthFt)*12),kerfIn:0,trimIn:0}))];
+      for(const length of [...new Set(stock.map(board=>board.stockLengthFt))]){
+        const boards=stock.filter(board=>board.stockLengthFt===length);
+        const fullLength=length===max&&allowed.length>0?' Near-full-length members require serviceable factory ends or longer supplier stock.':'';
+        materials.push(withMaterialCutPlan(toMaterial(group.size+' '+group.name,'Framing',boards.length,'boards',
+          length+' ft stock',framingWoodGrade,'Measured installed cut lengths and drawing member IDs.'+fullLength),
+          boards,assignmentLabel(boards.flatMap(board=>board.cuts))));
+      }
+  }
   if (useSubfloorDecking) {
     materials.push(toMaterial('4 ft x 8 ft x 3/4 in subfloor sheets', 'Decking', subfloorSheetCount(deck.area), 'sheets', '4 ft x 8 ft x 3/4 in', 'Exterior rated', `${deck.area.toFixed(1)} sq ft main deck area laid out in a staggered brick pattern; includes 5% waste allowance.`));
-  } else {
-  deckingPlan.groups.filter(group=>group.kind==='field').forEach(group=>{
-    queueFinish({
-      name:deckingStyleInfo.material,category:'Decking',style:deckingMaterial,
-      lengthFt:group.cutLength,count:group.count,label:group.label,field:true,
-      notes:(deck.boardRun==='width'?'Main field parallel to house.':'Main field perpendicular to house.')+
-        ' Installed cut '+feetAndInches(group.cutLength)+'.',
-    });
-  });
-  if(pictureFrameCount>0)for(let course=0;course<pictureFrameCount;course++){
-    const style=pictureFrameMaterials[course]||deckingMaterial;
-    deckingPlan.groups.filter(group=>group.kind==='picture-frame'&&group.course===course)
-      .forEach(group=>queueFinish({
-        name:'Picture-frame deck board '+(course+1),
-        category:'Decking',style,lengthFt:group.cutLength,count:group.count,
-        label:group.label,field:false,
-        notes:'Picture-frame course '+(course+1)+' on '+
-          (deck.pictureFrameHouseSide?'all deck perimeter edges including house-facing':'exposed perimeter edges only')+
-          '. Actual long-point miter cuts; stock kerf and end trim are separate.',
-      }));
-  }
-  if(breakerBoardCount>0)for(let course=0;course<breakerBoardCount;course++){
-    const style=breakerBoardMaterials[course]||deckingMaterial;
-    deckingPlan.groups.filter(group=>group.kind==='breaker'&&group.course===course)
-      .forEach(group=>queueFinish({
-        name:'Breaker deck board '+(course+1),category:'Decking',style,
-        lengthFt:group.cutLength,count:group.count,label:group.label,field:false,
-        notes:'Breaker course '+(course+1)+' splitting field boards.',
-      }));
-  }
-  }
+  } else queueDeckFinish(deck,'M','Main deck');
   addStairFinishCuts(deck,'Main','tread',stairTreadMaterial,2);
   if(!stairRiserUsesFascia) addStairFinishCuts(deck,'Main','riser',stairRiserMaterial,2);
-  addBoardGroups(materials, 'Framing', `${deck.joistSize} joist`, deck.joistLengthGroups, 'Joists at 12 in. O.C.', false, framingWoodGrade);
-  addBoardGroups(materials, 'Framing', `${deck.beamMemberSize} beam ply`, deck.beamBoardGroups, 'Doubled beam members with overlap handled in the printed layout.', false, framingWoodGrade);
-  addBoardGroups(materials, 'Framing', `${deck.joistSize} double band / rim board`, deck.doubleBandGroups, 'Double dressed plies with actual square-corner butt/scribed cuts from the shared framing plan; confirm connection detail.', false, framingWoodGrade);
 
   if (lowerDeck) {
-    const lowerDeckingPlan = deriveDeckingLabelPlan(lowerDeck);
     if (useSubfloorDecking) {
       materials.push(toMaterial('4 ft x 8 ft x 3/4 in subfloor sheets', 'Lower tier decking', subfloorSheetCount(lowerDeck.area), 'sheets', '4 ft x 8 ft x 3/4 in', 'Exterior rated', `${lowerDeck.area.toFixed(1)} sq ft lower tier area laid out in a staggered brick pattern; includes 5% waste allowance.`));
-    } else {
-      lowerDeckingPlan.groups.filter(group=>group.kind==='field').forEach(group=>
-        queueFinish({name:deckingStyleInfo.material,category:'Decking',style:deckingMaterial,
-          lengthFt:group.cutLength,count:group.count,label:group.label,field:true,
-          notes:'Lower tier field decking. Cut '+feetAndInches(group.cutLength)+'.'}));
-    }
-    if(!useSubfloorDecking&&lowerDeck.pictureFrameCount>0){
-      for(let course=0;course<lowerDeck.pictureFrameCount;course++){
-        const style=pictureFrameMaterials[course]||deckingMaterial;
-        lowerDeckingPlan.groups.filter(group=>group.kind==='picture-frame'&&group.course===course)
-          .forEach(group=>queueFinish({
-            name:'Lower-tier picture-frame deck board '+(course+1),
-            category:'Lower tier decking',style,lengthFt:group.cutLength,
-            count:group.count,label:group.label,field:false,
-            notes:'Lower border course '+(course+1)+' on '+
-              (lowerDeck.pictureFrameHouseSide?'all edges, including house-facing':'exposed edges only')+
-              '. Actual miter cut geometry; stock kerf and end trim are separate.',
-          }));
-      }
-    }
+    } else queueDeckFinish(lowerDeck,'L','Lower deck');
     addStairFinishCuts(lowerDeck,'Lower','tread',stairTreadMaterial,2);
     if(!stairRiserUsesFascia) addStairFinishCuts(lowerDeck,'Lower','riser',stairRiserMaterial,2);
-    addBoardGroups(materials, 'Framing', `${lowerDeck.joistSize} joist`, lowerDeck.joistLengthGroups, 'Lower tier joists at 12 in. O.C.', false, framingWoodGrade);
-    addBoardGroups(materials, 'Framing', `${lowerDeck.beamMemberSize} beam ply`, lowerDeck.beamBoardGroups, 'Lower tier doubled beam members.', false, framingWoodGrade);
-    addBoardGroups(materials, 'Framing', `${lowerDeck.joistSize} double band / rim board`, lowerDeck.doubleBandGroups, 'Lower tier double band applied to full perimeter.', false, framingWoodGrade);
     const lowerHeightFt = Math.max(0, Number(inputs.lowerDeckHeight ?? inputs.deckHeight ?? 0));
     const lowerPostCutFt = Math.max(0.5, lowerHeightFt - lowerDeck.deckBoardThicknessFt - joistActualHeightInches(lowerDeck.joistSize)/12);
     const lowerPostStock = optimizeRepeatedCuts(lowerDeck.postCount, lowerPostCutFt, [8, 10, 12, 16]);
@@ -738,21 +713,11 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
   // Globally pack all compatible main/lower field/border/breaker pieces
   // AFTER every tier has contributed actual installation cuts.
   if(!useSubfloorDecking)emitFinishStock();
-  const baseRailSegments = deck.exposedSegments.map((segment) => segment.length);
-  const stairOpeningWidth = deck.stairPlacement.edgeIndex !== null ? Math.min(deck.stairPlacement.width, deck.exposedSegments.find((segment) => segment.index === deck.stairPlacement.edgeIndex)?.length ?? 0) : 0;
-  const adjustedRailSegments = baseRailSegments.flatMap((length, index) => {
-    const seg = deck.exposedSegments[index];
-    if (seg.index !== deck.stairPlacement.edgeIndex || stairOpeningWidth <= 0) return [length];
-    const leftRight = Math.max(0, length - stairOpeningWidth);
-    if (leftRight <= 0) return [];
-    return [leftRight / 2, leftRight / 2].filter((value) => value > 0.05);
-  });
-  if (deck.stairCount > 0 && deck.stairRailSideCount > 0) {
-    for (let run = 0; run < deck.stairCount * deck.stairRailSideCount; run += 1) adjustedRailSegments.push(deck.stairRunFt);
-  }
-  const railingBreakdown = classifyRailing(deck);
-
-  const railingPosts = railingBreakdown.endLevelPosts + railingBreakdown.inlineLevelPosts + railingBreakdown.cornerLevelPosts + railingBreakdown.stairsLevelToAngledCornerPosts + railingBreakdown.stairsInlinePosts + railingBreakdown.stairsEndPosts;
+  const mainRail=projectRailPlan??planConstructionRailing(deck,inputs,Number(inputs.deckHeight??0));
+  const lowerRailValues={...inputs,railingType:valuesLowerRailingType(inputs),deckHeight:Math.max(.35,Math.min(26,Number(inputs.lowerDeckHeight??3)))};
+  const lowerRail=lowerDeck?planConstructionRailing(lowerDeck,lowerRailValues,lowerRailValues.deckHeight):null;
+  const railingBreakdown=classifyRailing(mainRail,inputs);
+  const railingPosts=constructionRailPostCount(mainRail);
   const versaLokScrews=fastenerTiers.reduce((total,tier)=>{
     const perRailPost=structuralScrewAllowancePerRailPost(tier.values);
     const railPosts=perRailPost?constructionRailPostCount(planConstructionRailing(tier.model,tier.values,tier.height)):0;
@@ -789,9 +754,10 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
       `${ptSurfaceFasteners-woodFasciaFastenerAllowance} screws from actual main/lower deck and stair board/support contacts, two per contact, plus ${woodFasciaFastenerAllowance} explicit wood-fascia allowance screws. Confirm selected 2-in screw package yield and approved length; 365 is the existing ordering conversion, not a verified 5-lb yield.`)]:[]),
     ...(syntheticFieldFasteners>0?[toMaterial('2-3/8 in CAMO screws','Hardware',Math.ceil(syntheticFieldFasteners/1750),'boxes','1750 per box',undefined,
       `${syntheticFieldFasteners} field-board fasteners from actual main/lower support contacts. Picture-frame, breaker and stair top-fastened boards are counted with selected trim fasteners. Confirm selected system compatibility and exact installation detail.`)]:[]),
+    ...scheduledNails,
     ...(connectorFastenerChoice === 'approved-screws'
-      ? [toMaterial('Connector-rated structural fastener screws', 'Hardware', connectorNails, 'ea', 'Manufacturer-approved hanger/connector screw model required', undefined, 'Do not substitute standard deck/framing screws; verify exact hanger manufacturer and schedule before purchasing.')]
-      : [toMaterial('Structural joist-hanger connector nails', 'Hardware', connectorNails, 'nails', 'Manufacturer-approved hanger/connector nails', undefined, 'Connector fastener quantities derived from hangers, bases, lateral brackets and ties; verify approved length and diameter.')]),
+      ? [toMaterial('Connector-rated structural fastener screws', 'Hardware', connectorAllowance, 'ea', 'Manufacturer-approved hanger/connector screw model required', undefined, 'Do not substitute standard deck/framing screws; verify exact hanger manufacturer and schedule before purchasing.')]
+      : [toMaterial(matchedHangers?'Connector nails for other unscheduled hardware':'Structural joist-hanger connector nails', 'Hardware', connectorAllowance, 'nails', 'Manufacturer-approved hanger/connector nails', undefined, 'Preliminary allowance of ten per unscheduled connector. Enter the matching straight hanger in Structure & site → Reviewed fastener schedule. Verify separate schedules for skew hangers, bases, brackets and ties.')]),
     ...(frameFastenerChoice !== 'framing-screws' && skirtingFrameScrews > 0
       ? [toMaterial('3 in exterior framing screws','Hardware',Math.ceil(skirtingFrameScrews/365),'boxes','365 per box',undefined,
           'Separate skirting 2x4 screw boxes; deck framing uses collated nails. '+skirtingFrameScrews+' 3-inch screws required for skirting.')]
@@ -804,13 +770,12 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
       ? [toMaterial('Manufacturer-approved skirting finish fasteners','Hardware',skirtingFinishScrews,'ea','Match PVC/composite manufacturer and board profile',undefined,
           'Synthetic skirting finish; verify clearance, installation schedule and fastener selection.')]
       : []),
-    ...(colorMatchedTrimFastenerPoints > 0 && trimFastenerChoice === 'cortex-fascia' ? [
-      toMaterial('Cortex color match fascia screws', 'Hardware', colorMatchedTrimFastenerPoints, 'ea', '2 per board/support contact; fascia allowance', fasciaStyleInfo.color ?? deckingStyleInfo.color, `${syntheticTrimFasteners} actual picture-frame/breaker/stair contact fasteners plus ${fasciaFastenerAllowance} fascia fasteners at the existing 2/lf ordering allowance. Finish coverage: picture frame ${pictureFrameBoardLf.toFixed(1)} lf, step boards ${stairDeckBoardLf.toFixed(1)} lf, fascia ${totalFasciaBoardLf.toFixed(1)} lf. Exact manufacturer holes and edge distances require selected product detail.`),
-    ] : []),
-    ...(colorMatchedTrimFastenerPoints > 0 && trimFastenerChoice === 'plug-system' ? [
-      toMaterial('Color match screws for plugs', 'Hardware', colorMatchedTrimFastenerPoints, 'ea', '2 per board/support contact; fascia allowance', deckingStyleInfo.color ?? fasciaStyleInfo.color, `${syntheticTrimFasteners} actual trim/stair contact fasteners plus ${fasciaFastenerAllowance} fascia allowance fasteners; exact product detail governs holes.`),
-      toMaterial('Color match plugs', 'Hardware', colorMatchedTrimFastenerPoints, 'ea', '1 plug per color-match screw', deckingStyleInfo.color ?? fasciaStyleInfo.color, `Same count logic as fascia screws: picture-frame boards, step boards, and fascia board runs.`),
-    ] : []),
+    ...Array.from(trimByFinish).flatMap(([finish,group])=>{
+      const qty=group.contacts+group.fascia,color=splitDeckStyle(finish).color;
+      const detail=group.contacts+' measured board-contact fasteners plus '+group.fascia+' fascia allowance fasteners. Confirm the matching product for '+finish+'.';
+      const row=(name:string)=>toMaterial(name,'Hardware',qty,'ea','Match '+finish,color,detail);
+      return trimFastenerChoice==='cortex-fascia'?[row('Cortex color match fascia screws')]:trimFastenerChoice==='plug-system'?[row('Color match screws for plugs'),row('Color match plugs')]:[];
+    }),
     ...fasciaPurchase.groups.flatMap(group=>group.stock.length?[withMaterialCutPlan(toMaterial(group.name,group.category,group.stock.length,'boards',
       `12 ft stock; actual ${group.thicknessIn} × ${group.faceIn} in`,splitDeckStyle(group.material).color,
       `${group.cuts.length} actual perimeter/stair fascia or riser cuts, globally packed by compatible material and dressed section. Selected finish: ${group.material}. Includes1/8-in kerf and1/4-in end trim. See cutting list; verify cut profiles before installation.`),group.stock,'Fascia/riser cut plan')]:[]),
@@ -825,14 +790,14 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
 
   // Manufacturer-specific rail kits are assembled from the same rail geometry
   // used for the drawing. Generic rail BOMs remain unchanged for other systems.
-  const timberTechPlan = inputs.railingSystem === 'timbertech-ire' ? buildTimberTechIRE(deck, inputs) : null;
-  const lowerTimberTechPlan = lowerDeck && timberTechPlan ? buildTimberTechIRE(lowerDeck, {
-    ...inputs, railingType: valuesLowerRailingType(inputs),
-    // Match the lower-tier renderer when measuring the pitched rail path.
-    deckHeight: Math.max(.35,Math.min(26,Number(inputs.lowerDeckHeight??3))),
-  }, 'Lower deck') : null;
-  const lowerRailingBreakdown = lowerDeck ? classifyRailing(lowerDeck) : null;
-  const lowerRailingPosts = lowerRailingBreakdown ? lowerRailingBreakdown.endLevelPosts + lowerRailingBreakdown.inlineLevelPosts + lowerRailingBreakdown.cornerLevelPosts + lowerRailingBreakdown.stairsLevelToAngledCornerPosts + lowerRailingBreakdown.stairsInlinePosts + lowerRailingBreakdown.stairsEndPosts : 0;
+  const timberTechPlan = inputs.railingSystem === 'timbertech-ire' ? buildTimberTechIRE(deck,inputs,'Main deck',mainRail) : null;
+  const lowerTimberTechPlan=lowerDeck&&lowerRail&&timberTechPlan?buildTimberTechIRE(lowerDeck,lowerRailValues,'Lower deck',lowerRail):null;
+  const lowerRailingBreakdown=lowerRail?classifyRailing(lowerRail,lowerRailValues):null;
+  const lowerRailingPosts=lowerRail?constructionRailPostCount(lowerRail):0;
+  const railStockIssues=[...railingBreakdown.levelMix.issues,...railingBreakdown.stairMix.issues,
+    ...(lowerRailingBreakdown?[...lowerRailingBreakdown.levelMix.issues,...lowerRailingBreakdown.stairMix.issues]:[])];
+  if(!timberTechPlan&&mainRail.levels.some(run=>run.supports?.some(Boolean)))
+    railStockIssues.push('Existing cover-column guard supports require review of actual column capacity, anchorage and rail-to-column brackets before ordering or installation.');
 
   if (timberTechPlan) {
     materials.push(...timberTechPlan.materials);
@@ -1006,7 +971,8 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
   for(const size of [...new Set(supportPieces.map(piece=>piece.nominalSize))]){
     const cuts=supportPieces.filter(piece=>piece.nominalSize===size).map(piece=>({
       id:piece.id,edgeIndex:-1,material:piece.nominalSize,lengthFt:piece.lengthFt,
-      location:piece.sourceIds.join(', ')+'; rip '+(piece.widthFt*12).toFixed(3)+' in',
+      location:piece.sourceIds.join(', ')+' · '+(piece.widthFt>=piece.stockWidthFt-1e-7?
+        'Full dressed width':'Fit to '+(piece.widthFt*12).toFixed(3)+' in maximum width'),
     }));
     const optimized=packSkirtCuts(cuts,[8,12,16,20]);
     finishSupportIssues.push(...optimized.issues);
@@ -1016,7 +982,7 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
       materials.push(withMaterialCutPlan(toMaterial(size+' pressure-treated flat finish support nailers','Structure',
         boards.length,'boards',length+' ft stock',undefined,
         'Wide face horizontal; 1.5 in vertical thickness. Continuous side picture-frame / breaker backing, clear of upright joists and double rims. '+
-        scheduled.length+' support cuts; individual rip widths in cutting list. '+
+        scheduled.length+' support cuts. Full dressed widths and fitted edge cuts are shown in the cutting list. '+
         'Includes 1/8 in saw kerf and 1/4 in end trim. Direct attachment to actual rim/joist faces is the default; any explicitly selected carrier detail is listed separately.',
         scheduled.map(cut=>cut.id).join(', ')), boards, 'Flat picture-frame / breaker backing'));
     }
@@ -1037,8 +1003,8 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
   }
   const supportAttachmentScrews=supportModels.reduce((sum,tier)=>sum+tier.model.finishSupport.attachmentScrews,0);
   if(supportAttachmentScrews)materials.push(toMaterial(FINISH_SUPPORT_SCREW_NAME,'Hardware',supportAttachmentScrews,'ea',
-    'Approved exterior-grade screw selection',undefined,
-    'Two screws per modeled direct face or selected carrier attachment station. Preliminary allowance only; final diameter, length, embedment, edge distances and hole layout require the approved detail. Do not substitute nails.'));
+    fastenerSchedule.flatSpec||'Approved exterior-grade screw selection',undefined,
+    'Two screws per modeled direct face or selected carrier attachment station. '+(fastenerSchedule.flatSpec?'Use the referenced attachment detail for embedment and edge distances.':'Set the product, diameter, length and reviewed detail in Structure & site → Reviewed fastener schedule.')));
   materials.push(...gatePlan.materials);
   return {
     summary: [
@@ -1058,11 +1024,16 @@ function estimateDeck(inputs: EstimateInputs): EstimateResult {
     validationIssues: [
       ...deck.postLayoutIssues.map((issue) => 'Main deck: ' + issue),
       ...finishSupportIssues,
+      ...(fastenerSchedule.nailIssue?[fastenerSchedule.nailIssue]:[]),
+      ...hangerScheduleIssues,
+      ...(supportAttachmentScrews&&fastenerSchedule.flatIssue?[fastenerSchedule.flatIssue]:[]),
       ...stairSupportPlans.flatMap(({id,plan})=>plan.issues.map(i=>id+': '+i)),
       ...stairHeaderStock.issues,
       ...woodDrinkRailIssues,
       ...stairFinishIssues,
       ...finishStockIssues,
+      ...railStockIssues,
+      ...framingStockIssues,
       ...skirtingPurchaseIssues,
       ...gatePlan.issues,
       ...(lowerDeck ? lowerDeck.postLayoutIssues.map((issue) => 'Lower deck: ' + issue) : []),
@@ -1564,13 +1535,13 @@ function estimateSunroom(inputs: EstimateInputs): EstimateResult {
   const horizontalVisibleWidths=(section:typeof sections[number])=>
     horizontalSpansExcludingDoor(section).map(span=>normalizeCutLength(span.end-span.start))
       .filter(length=>length>.01);
-  const uprightOffsetsExcludingDoor=sunroomUprightOffsetsExcludingDoor;
   const addVisibleHorizontal = (target: number[], section: typeof sections[number], piecesPerSpan = 1) => {
     horizontalVisibleWidths(section).forEach((width) => {
       for (let index = 0; index < piecesPerSpan; index += 1) target.push(width);
     });
   };
-  const addFasteners = (surface: 'wood' | 'metal' | 'concrete', length: number) => {
+  const addFasteners = (surface: 'wood' | 'metal' | 'concrete' | 'unverified', length: number) => {
+    if(surface==='unverified')return;
     if (length > 0) fastenerLf[surface] += length;
   };
 
@@ -1604,8 +1575,7 @@ function estimateSunroom(inputs: EstimateInputs): EstimateResult {
 
     // Upright H-beams and their DRC are placed only in the remaining opening
     // space after subtracting the door, using the same allocation as the layout.
-    uprightOffsetsExcludingDoor(section).forEach((station) => {
-      const {lengthFt}=sunroomUprightVerticalExtent(section,station);
+    sunroomUprightMembers(section).forEach(({lengthFt}) => {
       if (lengthFt > 0) {
         cutGroups.hBeam.push(lengthFt);
         cutGroups.drc.push(lengthFt,lengthFt);
@@ -1742,6 +1712,9 @@ function estimateSunroom(inputs: EstimateInputs): EstimateResult {
     // A triangular transom terminates at zero rise: keep that factory
     // opening when its taller side is nonzero.
     if(width<.25||Math.max(opening.topLeftFt,opening.topRightFt)-opening.bottomFt<.25)continue;
+    if(width>SUNROOM_WINDOW_MAX_FT+1e-7||Math.max(opening.topLeftFt,opening.topRightFt)-opening.bottomFt>SUNROOM_WINDOW_MAX_FT+1e-7){
+      materials.push(toMaterial('Oversize '+windowLabels[opening.style]+' - revise section height', 'Sunroom windows - design hold',1,'Not orderable under 6 ft gross design limit',windowColor,opening.label+' / '+opening.zone+'; adjust horizontal head or kick/transom height.'));continue;
+    }
     materials.push(toMaterial('Clear insulated glass - '+windowLabels[opening.style],
       'Sunroom windows - verify shop dimensions',1,'opening',
       'Gross opening - confirm net daylight and factory unit',
@@ -1936,16 +1909,15 @@ function estimatePatioCover(inputs: EstimateInputs): EstimateResult {
   const attachmentHeight = Number(inputs.attachmentHeight ?? 9);
   const lowSideHeight = Number(inputs.lowSideHeight ?? 8.25);
   const structureType = String(inputs.structureType ?? 'attached');
-  const panelWidth = Number(inputs.panelWidth ?? 4);
   const panelThickness = Number(inputs.panelThickness ?? 3);
   const metalGauge = String(inputs.metalGauge ?? '.26');
   const foamDensity = Number(inputs.foamDensity ?? 1);
   const framingColor = String(inputs.framingColor ?? 'white');
   const panelColor = String(inputs.panelColor ?? 'white');
-  const fanBeamCount = Math.max(0, Number(inputs.fanBeamCount ?? 0));
   const postAttachmentPoint = String(inputs.postAttachmentPoint ?? 'concrete');
   const houseAttachmentMaterial = String(inputs.houseAttachmentMaterial ?? 'wood-fascia');
-  const screenUnderneath = Boolean(inputs.screenUnderneath ?? false);
+  const geometry=townCountryCover(inputs);
+  const screenUnderneath=geometry.beamStyle==='3x3';
   const beamStyle = screenUnderneath ? '3x3' : 'atlas';
   const projectionOverhang = Math.max(0, Math.min(2, Number(inputs.projectionOverhang ?? 2)));
   const effectiveProjection = Math.max(0, projection - projectionOverhang);
@@ -1955,30 +1927,16 @@ function estimatePatioCover(inputs: EstimateInputs): EstimateResult {
   if (panelThickness === 3 && metalGauge === '.32' && foamDensity === 2) maxProjection = 19;
   if (panelThickness === 6 && metalGauge === '.32' && foamDensity === 2) maxProjection = 26;
   const overLimit = effectiveProjection > maxProjection;
-  const standard3In = panelThickness === 3 && !(metalGauge === '.32' && foamDensity === 2);
-  const extraBeams = Math.max(0, Number(inputs.extraBeamCount ?? 0));
-  const supportBeamCount = (standard3In && effectiveProjection > 13 ? Math.ceil(effectiveProjection / 13) - 1 : 0) + extraBeams;
+  const supportBeamCount=geometry.supportBeamCount;
 
-  const panelLayout = buildPatioPanelLayout(width, panelWidth, fanBeamCount, String(inputs.fanBeamSelections ?? ''));
+  const panelLayout = geometry.layout;
   const panelCount = panelLayout.pieces.length;
   const panelLength = Math.ceil(projection);
   const regular4Count = panelLayout.pieces.filter((piece) => piece.kind === 'regular' && piece.panelWidth === 4).length;
   const regular2Count = panelLayout.pieces.filter((piece) => piece.kind === 'regular' && piece.panelWidth === 2).length;
   const cutPanels = panelLayout.pieces.filter((piece) => piece.kind === 'cut');
   const fanPanels = panelLayout.pieces.filter((piece) => piece.kind === 'fan-beam');
-  const autoPostCount = (() => {
-    if (beamStyle === 'atlas') {
-      if (width <= 16) return 2;
-      if (width <= 24) return 3;
-      return Math.max(4, Math.ceil((width - 2) / 8));
-    }
-    if (width <= 12) return 2;
-    if (width <= 18) return 3;
-    if (width <= 24) return 4;
-    return Math.max(4, Math.ceil((width - 2) / 6));
-  })();
-  const frontPostCount = Math.max(2, Number(inputs.postCount ?? 0) > 0 ? Number(inputs.postCount) : autoPostCount);
-  const supportPostCount = supportBeamCount > 0 ? Math.max(2, Number(inputs.supportBeamPostCount ?? 0) > 0 ? Number(inputs.supportBeamPostCount) : frontPostCount) : 0;
+  const {frontPostCount,supportPostCount}=geometry;
   const hiddenBracketPerPost = beamStyle === '3x3' ? 2 : 1;
   const totalSupportPosts = supportBeamCount * supportPostCount;
   const hiddenBracketCount = (frontPostCount + totalSupportPosts) * hiddenBracketPerPost;

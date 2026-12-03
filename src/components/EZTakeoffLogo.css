@@ -1,0 +1,29 @@
+.ez-brand-logo {
+  display: block;
+  width: min(100%, 132px);
+  height: auto;
+}
+
+.ez-brand-home {
+  display: grid;
+  align-items: center;
+  min-height: 44px;
+}
+
+.workspace-header .ez-brand-home .ez-brand-wordmark {
+  width: clamp(140px, 25vw, 236px);
+  max-width: 100%;
+  height: auto;
+  border-radius: 0;
+}
+
+.ez-brand-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem 1rem;
+}
+
+.ez-brand-heading .ez-brand-logo {
+  width: clamp(92px, 13vw, 132px);
+}

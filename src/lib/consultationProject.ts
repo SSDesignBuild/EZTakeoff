@@ -1,3 +1,4 @@
+import { projectConstructionPreferences,type PreferenceValues } from './constructionPreferences';
 import type { WallSectionChoice } from './enclosurePerimeter';
 import { SERVICES } from '../data/services';
 import { deckVisualProducts, coverVisualProducts, type CoverColor, type CoverFamily, type CoverRoofColor, type CoverCeilingFinish } from '../data/visualCatalog';
@@ -8,6 +9,22 @@ export type ProjectKind = 'deck' | 'covered-deck';
 export type { CoverFamily, CoverColor, CoverRoofColor, CoverCeilingFinish } from '../data/visualCatalog';
 export interface ConsultationClient {
   name: string; address: string; phone: string; email: string;
+}
+/** One measured PCA 3068 entry on one physical Dolce screen-wall run. */
+export interface ScreenWallDoorChoice {
+  enabled: boolean;
+  kind?: 'single'|'french';
+  additionalEntries?: Omit<ScreenWallDoorChoice,'additionalEntries'>[];
+  /** Center station measured from this wall run's start, in inches. */
+  positionInches?: number;
+  /** Legacy saved projects can still retain percentage placement. */
+  positionPercent?: number;
+  model?: PcaDoorModel;
+  finish?: 'match'|'White'|'Bronze'|'Black'|'Sandstone'|'Clay';
+  hinge?: 'left'|'right';
+  swing?: 'in'|'out';
+  pet?: PcaPetDoor;
+  kickPlateIn?: number;
 }
 export interface PhotoCalibration {
   scale: number; offsetX: number; offsetY: number; rotationDeg: number;
@@ -21,6 +38,7 @@ export interface ConsultationProject {
   title: string;
   kind: ProjectKind;
   client: ConsultationClient;
+  ghlContactId?: string;
   values: Record<string,string|number|boolean>;
   coverFamily: CoverFamily;
   coverColor: CoverColor; // Legacy field, retained as the aluminum FRAME finish.
@@ -42,6 +60,8 @@ export interface ConsultationProject {
   coverScreenRailTreatment?: 'integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
   /** 2026 Renaissance privacy wall tube clear gap; 0 disables the chosen side. */
   coverPrivacyWallGaps?: Partial<Record<ScreenDoorWall,0|2|4|6>>;
+  /** Locate the selected privacy assembly on the deck-interior or exterior face. */
+  coverPrivacyMount?: Partial<Record<ScreenDoorWall,'center'|'inside'|'outside'>>;
   coverPrivacyMaterial?: Partial<Record<ScreenDoorWall,'aluminum'|'wood-1x6'>>;
   coverPrivacyWoodPostSize?: Partial<Record<ScreenDoorWall,'4x4'|'6x6'>>;
   coverPrivacyWoodBayFt?: Partial<Record<ScreenDoorWall,number>>;
@@ -52,6 +72,8 @@ export interface ConsultationProject {
   /** Indices of selected actual front cover columns; absent defaults to both ends. */
   coverDownspoutPosts?:number[];
   coverDoorEnabled?:boolean;
+  /** New saved projects can place one independently configured entry per wall run. */
+  coverWallDoors?:Partial<Record<ScreenDoorWall,ScreenWallDoorChoice>>;
   coverDoorSide?:ScreenDoorWall;
   coverDoorPositionPercent?:number;
   coverDoorModel?:PcaDoorModel;
@@ -88,10 +110,10 @@ export interface EstimateResponse {
 const deckDefaults=SERVICES.find((s)=>s.slug==='decks')!.defaults;
 const KEY='sns-consultation-projects-v1';
 const iso=()=>new Date().toISOString();
-export const makeConsultationProject = (id: string): ConsultationProject => ({
+export const makeConsultationProject = (id: string, preferences?:PreferenceValues): ConsultationProject => ({
   schemaVersion:1,id,revision:1,createdAt:iso(),updatedAt:iso(),title:'New outdoor living consultation',
   kind:'deck',client:{name:'',address:'',phone:'',email:''},
-  values:{...deckDefaults,
+  values:{...deckDefaults,...projectConstructionPreferences(preferences),
     deckingMaterial:'TimberTech Vintage - Coastline',
     pictureFrameMaterial:'match',pictureFrameMaterial2:'match',pictureFrameMaterial3:'match',
     borderSameBoard:true,stairFasciaStyle:'profiled',
@@ -104,7 +126,8 @@ export const makeConsultationProject = (id: string): ConsultationProject => ({
   coverFamily:'none',coverColor:'White',coverScreenColor:'match',coverRoofColor:'White',coverCeilingFinish:'White',coverRoofStyle:'studio',coverShadePercent:65,coverLouverAngle:12,
   coverFraming:'standard',coverMount:'wall-attached',coverScreenStyle:'none',
   coverAccentEnd:'straight',coverTrussMount:'flush',coverScreenUprights:{front:2,left:1,right:1,rear:2},
-  coverScreenRailTreatment:'integrated-kick',coverPrivacyWallGaps:{front:0,left:0,right:0,rear:0},coverDoorEnabled:true,
+  coverScreenRailTreatment:'integrated-kick',coverPrivacyWallGaps:{front:0,left:0,right:0,rear:0},
+  coverPrivacyMount:{front:'center',left:'center',right:'center',rear:'center'},coverDoorEnabled:true,
   coverDoorSide:'front',coverDoorPositionPercent:50,coverDoorModel:'A-100',
   coverDoorFinish:'match',coverDoorHinge:'left',coverDoorSwing:'out',coverDoorPet:'none',
   coverDoorKickPlateIn:8,coverPostCount:0,
@@ -131,6 +154,7 @@ export const loadConsultations = (): ConsultationProject[] => {
       coverScreenUprights:{front:2,left:1,right:1,rear:2,...p.coverScreenUprights},
       coverScreenRailTreatment:p.coverScreenRailTreatment??'integrated-kick',
       coverPrivacyWallGaps:{front:0,left:0,right:0,rear:0,...p.coverPrivacyWallGaps},
+      coverPrivacyMount:{front:'center',left:'center',right:'center',rear:'center',...p.coverPrivacyMount},
       coverDoorEnabled:p.coverDoorEnabled??((p.coverScreenStyle??'none')!=='none'),
       coverDoorSide:p.coverDoorSide??'front',
       coverDoorPositionPercent:p.coverDoorPositionPercent??50,

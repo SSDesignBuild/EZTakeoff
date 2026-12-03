@@ -4,7 +4,7 @@ import {
 
 export type Point2D=readonly [number,number];
 export interface GutterRun {
-  id:'left'|'front'|'right';
+  id:'left'|'front'|'right'|'front-left'|'front-right';
   start:Point2D;end:Point2D;
   startTopFt:number;endTopFt:number;
   miterStart:boolean;miterEnd:boolean;
@@ -18,15 +18,21 @@ const valid=(n:number)=>Number.isFinite(n);
 export function planWrapAroundGutter(input:{
   leftFt:number;rightFt:number;rearFt:number;frontFt:number;
   rearTopFt:number;frontTopFt:number;
+  /** Gable rake crown; omit for the ordinary studio front edge. */
+  ridgeTopFt?:number;
 }):GutterRun[]{
   const {leftFt,rightFt,rearFt,frontFt,rearTopFt,frontTopFt}=input;
   if(![leftFt,rightFt,rearFt,frontFt,rearTopFt,frontTopFt].every(valid)||
     leftFt>=rightFt||rearFt>=frontFt)return [];
+  const ridge=input.ridgeTopFt;
+  const frontRuns:GutterRun[]=ridge!==undefined&&Number.isFinite(ridge)&&ridge>frontTopFt? [
+    {id:'front-left',start:[leftFt,frontFt],end:[(leftFt+rightFt)/2,frontFt],startTopFt:frontTopFt,endTopFt:ridge,miterStart:true,miterEnd:false},
+    {id:'front-right',start:[(leftFt+rightFt)/2,frontFt],end:[rightFt,frontFt],startTopFt:ridge,endTopFt:frontTopFt,miterStart:false,miterEnd:true},
+  ]:[{id:'front',start:[leftFt,frontFt],end:[rightFt,frontFt],startTopFt:frontTopFt,endTopFt:frontTopFt,miterStart:true,miterEnd:true}];
   return [
     {id:'left',start:[leftFt,rearFt],end:[leftFt,frontFt],
       startTopFt:rearTopFt,endTopFt:frontTopFt,miterStart:false,miterEnd:true},
-    {id:'front',start:[leftFt,frontFt],end:[rightFt,frontFt],
-      startTopFt:frontTopFt,endTopFt:frontTopFt,miterStart:true,miterEnd:true},
+    ...frontRuns,
     {id:'right',start:[rightFt,frontFt],end:[rightFt,rearFt],
       startTopFt:frontTopFt,endTopFt:rearTopFt,miterStart:true,miterEnd:false},
   ];

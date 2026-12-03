@@ -5,7 +5,7 @@ export interface CadPoint { x: number; y: number }
 export type CadLayer = 'OUTLINE' | 'FOOTINGS' | 'POSTS' | 'BEAMS' | 'JOISTS' |
   'FINISH_SUPPORT' | 'DECKING' | 'STAIRS' | 'LANDING' | 'RAILING' | 'HIDDEN' |
   'CENTER' | 'DIMENSIONS' | 'TAGS' | 'NOTES' | 'TITLE' | 'RIMS' | 'HARDWARE' |
-  'SECTION' | 'HATCH' | 'DECK_JOINT';
+  'SECTION' | 'HATCH' | 'DECK_JOINT' | 'PROPOSED';
 export interface CadBase { layer: CadLayer; width?: number;
   /** Stable assembly IDs survive preview, PDF and DXF export. */
   sourcePartId?: string; sourceConnectionId?: string;
@@ -29,7 +29,7 @@ export interface CadView { id: string; projection: 'plan' | 'elevation' | 'profi
   stationAxis?: { origin: CadPoint; direction: CadPoint };
   clip?: { minX: number; minY: number; maxX: number; maxY: number } }
 export type ConstructionDocumentMode = 'crew' | 'detail';
-export type ConstructionSheetPurpose = 'overview' | 'decking' | 'framing' | 'elevation' | 'footings' | 'stairs' | 'railing';
+export type ConstructionSheetPurpose = 'overview' | 'cover' | 'decking' | 'framing' | 'elevation' | 'footings' | 'stairs' | 'railing';
 export interface ConstructionSheet { id: string; title: string; scale: number;
   width: number; height: number; entities: CadEntity[]; views?: CadView[];
   purpose?: ConstructionSheetPurpose;
@@ -57,6 +57,7 @@ export const CAD_LAYERS: Record<CadLayer, { color: number; width: number; dashed
   DECKING: { color: 8, width: .35 }, STAIRS: { color: 7, width: .7 },
   LANDING: { color: 4, width: .8 }, RAILING: { color: 6, width: 1 },
   HIDDEN: { color: 8, width: .4, dashed: true, dashPattern: [4, 3] },
+  PROPOSED: { color: 6, width: 1.45, dashed: true, dashPattern: [5, 2] },
   CENTER: { color: 8, width: .3, dashed: true, dashPattern: [10, 3, 2, 3] },
   RIMS: { color: 7, width: .8 }, HARDWARE: { color: 2, width: .85 },
   SECTION: { color: 7, width: 1.2 }, HATCH: { color: 8, width: .2 }, DECK_JOINT: { color: 8, width: .55 },

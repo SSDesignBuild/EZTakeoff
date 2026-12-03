@@ -1,0 +1,334 @@
+.room-config {
+  container-type: inline-size;
+  min-width: 0;
+}
+.room-config--studio-screen { grid-column: 1 / -1; }
+
+.room-config :is(h3,h4,p) { margin: 0; }
+.room-config .room-config-toolbar,
+.room-config .room-config-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin-block: .65rem;
+}
+
+.room-config .room-config-summary {
+  font-size: .85rem;
+  padding: .45rem .65rem;
+  border-radius: .5rem;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.room-section-picker {
+  display: flex;
+  overflow: auto;
+  max-width: 100%;
+  width: fit-content;
+  gap: .2rem;
+  padding: .2rem;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: .65rem;
+  scrollbar-width: thin;
+}
+
+.room-section-picker button {
+  appearance: none;
+  flex: 1 0 4.65rem;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: .45rem;
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 650;
+  min-height: 2.625rem;
+  min-width: 4rem;
+  padding: .42rem .72rem;
+}
+
+.room-section-picker button[aria-pressed='true'] { background: #f6f2e7; color: #10362e; }
+.room-section-picker button:focus-visible,
+.room-settings-group-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+
+.room-settings-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(12,minmax(0,1fr));
+  gap: .6rem;
+}
+
+.room-settings-group {
+  grid-column: span 4;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: .75rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.room-settings-group--wide, .room-settings-group--advanced { grid-column: 1 / -1; }
+.room-settings-group-title,
+.room-settings-group-toggle { padding: .65rem .8rem; }
+.room-settings-group-title { font-size: .95rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.room-settings-group-toggle {
+  display: none;
+  width: 100%;
+  min-height: 2.75rem;
+  justify-content: space-between;
+  align-items: center;
+  gap: .65rem;
+  border: 0;
+  border-radius: .75rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.room-settings-group-toggle small { display: block; margin-top: .1rem; opacity: .84; }
+.room-settings-chevron { flex: none; width: .48rem; height: .48rem; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(45deg); }
+.room-settings-group-toggle[aria-expanded='true'] .room-settings-chevron { transform: rotate(225deg); }
+.room-settings-fields {
+  display: grid;
+  align-content: start;
+  gap: .55rem;
+  padding: .65rem .8rem .8rem;
+  min-width: 0;
+}
+
+.room-settings-fields > :is(label, .form-field, fieldset) { min-width: 0; margin: 0; }
+.room-settings-fields label:not(:has(input[type='checkbox'])) { display: grid; gap: .2rem; font-size: .85rem; }
+.room-settings-fields :is(input:not([type='checkbox']),select) { width: 100%; min-width: 0; max-width: 100%; min-height: 2.625rem; }
+.room-settings-fields .inline-field-pair { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.room-settings-fields :is(fieldset, button) { max-width: 100%; }
+.room-screen-entry { display: grid; gap: .6rem; min-width: 0; }
+.room-screen-entry > button { justify-self: start; }
+.room-measured-surface { display: grid; gap: .2rem; text-transform: capitalize; }
+.room-settings-group--wide > .room-settings-fields { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
+.room-settings-group--advanced > .room-settings-group-title { display: none; }
+.room-settings-group--advanced > .room-settings-group-toggle { display: flex; }
+.room-settings-group--advanced > .room-settings-fields[data-expanded='false'] { display: none; }
+
+@container (min-width: 42rem) {
+  .room-settings-group:not(.room-settings-group--wide,.room-settings-group--advanced) > .room-settings-fields > label:not(:has(input[type='checkbox'])) {
+    grid-template-columns: minmax(0,1fr) minmax(0,1.25fr);
+    align-items: center;
+    column-gap: .5rem;
+  }
+}
+
+@container (min-width: 62rem) {
+  .room-settings-grid--screen > .room-settings-group:not(.room-settings-group--advanced,.room-settings-group--wide) { grid-column: span 3; }
+}
+
+@container (max-width: 49rem) {
+  .room-settings-group:not(.room-settings-group--advanced,.room-settings-group--wide) { grid-column: span 6; }
+}
+
+@container (max-width: 34rem) {
+  .room-settings-grid > .room-settings-group { grid-column: 1 / -1; }
+  .room-settings-group-title { display: none; }
+  .room-settings-group-toggle { display: flex; }
+  .room-settings-fields[data-expanded='false'] { display: none; }
+  .room-config :is(button.secondary-btn,button.ghost-btn) { min-height: 2.75rem; }
+}
+
+/* The shared room workbench follows the owner's phone and tablet layouts. */
+.room-icon { flex: 0 0 auto; width: 1.4rem; height: 1.4rem; color: var(--accent,#eed38a); }
+.room-workbench-header {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  grid-template-areas: "heading heading" "walls add" "measure measure";
+  align-items: center;
+  gap: .45rem .75rem;
+  margin: .08rem 0 .55rem;
+}
+.room-heading { grid-area: heading; display: flex; gap: .75rem; align-items: center; padding: .25rem 0 .48rem; }
+.room-heading > .room-icon { width: 2.7rem; height: 2.35rem; }
+.room-heading h3 { margin: 0; font-size: clamp(1.16rem, 2.1vw, 1.48rem); line-height: 1.15; letter-spacing: -.025em; }
+.room-heading p { margin: .15rem 0 0; color: var(--muted,#bad1cd); font-size: .84rem; line-height: 1.3; }
+.room-switch { margin-inline-start: auto; flex: 0 0 auto; align-self: center; }
+.room-switch label { display: flex; gap: .35rem; align-items: center; font-size: .76rem; }
+.room-switch select { color: var(--field-ink,#153633); background: var(--field-surface,#f6f1e7); padding: .27rem .35rem; min-height: 1.85rem; font-size: .76rem; border-radius: .45rem; }
+.room-wall-picker { grid-area: walls; min-width: 0; }
+.room-add-action { grid-area: add; justify-self: end; display: inline-flex; align-items: center; gap: .35rem; }
+.room-workbench-header > .room-config-summary { grid-area: measure; justify-self: start; }
+.room-config .room-config-summary {
+  display: flex; align-items: center; gap: .4rem;
+  width: max-content; max-width: 100%; min-width: 0; padding: .42rem .55rem;
+  font-size: .8rem; line-height: 1.28; color: var(--ink,#eff6f3);
+  background: var(--panel-strong,#1a4846);
+}
+.room-config-summary > .room-icon { width: 1.08rem; height: 1.08rem; }
+.room-config-summary > span { overflow-wrap: anywhere; }
+.room-config .room-section-picker {
+  width: max-content; max-width: 100%; gap: .12rem; padding: .17rem;
+  border-color: var(--border,#34615e); border-radius: .58rem;
+  background: var(--panel,#07312f);
+}
+.room-wall-picker .room-section-picker { min-width: min(100%,27rem); }
+.room-config .room-section-picker button {
+  flex: 1 0 auto; min-width: 4rem; min-height: 2.25rem; padding: .26rem .75rem;
+  color: var(--ink,#f6f9f6); line-height: 1; white-space: nowrap;
+}
+.workspace-app .room-config .room-section-picker button[aria-pressed='true'] {
+  background: var(--field-surface,#f6f1e7); color: var(--field-ink,#123633);
+  box-shadow: 0 1px 4px #0016133b;
+}
+.room-settings-group-title, .room-settings-group-toggle { align-items: center; gap: .62rem; padding: .56rem .7rem; }
+.room-settings-group-title { display: flex; }
+.room-settings-group-toggle { justify-content: initial; }
+.room-settings-caption { min-width: 0; flex: 1; }
+.room-settings-caption small { color: var(--muted,#bad1cd); }
+.room-config--reference { min-width: 0; }
+.elite-studio-options.room-config--reference { gap: 0; padding: 0; }
+.room-config--reference > .room-settings-grid, .room-config--reference .room-settings-grid > .room-settings-group {
+  align-items: stretch;
+}
+.room-config--reference .room-settings-grid > .room-settings-group {
+  border-color: var(--border,#34615e); border-radius: .68rem;
+  background: var(--panel-strong,#123e3b);
+}
+.room-config--reference .room-settings-group-title {
+  border-color: var(--border,#34615e); font-size: .95rem; font-weight: 700; line-height: 1.15;
+  padding: .38rem .62rem;
+}
+.room-config--reference .room-settings-group-title .room-icon { width: 1.2rem; height: 1.2rem; }
+.room-config--reference .room-settings-fields { gap: .28rem; padding: .43rem .62rem .49rem; }
+.room-config--reference .room-settings-fields > .room-measured-surface { min-width: 0; }
+.room-config--reference .room-settings-fields > label:not(:has(input[type='checkbox'])),
+.room-config--reference .room-settings-fields > .room-screen-entry label:not(:has(input[type='checkbox'])) {
+  color: var(--ink,#eff6f3); background: transparent; border: 0;
+  padding: 0; border-radius: 0; font-weight: 500;
+}
+.workspace-app .room-config--reference .room-settings-fields :is(input:not([type='checkbox']),select,output) {
+  min-height: 1.82rem; border-radius: .43rem; padding: .22rem .42rem;
+  line-height: 1.15; font-size: .81rem;
+}
+.room-config--reference .room-settings-fields :is(input:not([type='checkbox']),select) {
+  color: var(--field-ink,#153633); -webkit-text-fill-color: var(--field-ink,#153633);
+  background: var(--field-surface,#f6f1e7); color-scheme: light;
+}
+.room-config--reference .room-settings-fields select:disabled { opacity: 1; }
+.room-config--reference .room-settings-fields output {
+  display: inline-flex; align-items: center; color: var(--field-ink,#153633); background: var(--field-surface,#f6f1e7);
+}
+.room-config--reference .room-settings-fields :is(input[type='checkbox'],input[type='radio']) { accent-color: var(--accent-action,#eed38a); }
+.room-config--reference .room-settings-fields .renaissance-door-config {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem;
+  margin: 0; border-color: var(--border,#34615e); padding: .45rem;
+}
+.room-config--reference .room-settings-fields > .room-settings-fields { padding: .2rem 0; }
+.room-config--reference .room-settings-group--wide > .room-settings-fields { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.room-config--reference .room-settings-group--advanced > .room-settings-fields { display: grid; gap: .45rem; }
+.room-config--reference .room-settings-group--advanced > .room-settings-fields[data-expanded='false'] { display: none; }
+.room-config--reference .room-settings-group--advanced .room-settings-group-toggle small { display: inline-block; margin: 0 0 0 .75rem; }
+.room-config--reference .room-settings-grid--sunroom { grid-template-columns: repeat(12,minmax(0,1fr)); }
+.room-config--reference .room-settings-grid--sunroom > [data-room-slot='layout'] { grid-column: span 5; }
+.room-config--reference .room-settings-grid--sunroom > [data-room-slot='kick'] { grid-column: span 4; }
+.room-config--reference .room-settings-grid--sunroom > [data-room-slot='door'] { grid-column: span 3; }
+.room-config--reference .room-settings-grid--screen { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.room-config--reference .room-settings-grid--screen > .room-settings-group { grid-column: span 1; }
+.room-config--reference .room-settings-grid--screen > .room-settings-group--advanced,
+.room-config--reference .room-settings-grid--screen > .room-settings-group--wide { grid-column: 1 / -1; }
+.room-transom-pair,.room-dimension-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .47rem; }
+.room-transom-pair label { font-size: .77rem !important; min-width: 0; }
+.room-dimension-fields { margin-top: .45rem; }
+.room-measured-dimensions > summary { cursor: pointer; font-weight: 600; }
+.room-config--reference .room-reference-actions {
+  display: flex; align-items: center; justify-content: flex-start;
+  gap: .45rem; margin: .65rem 0 0; padding: .6rem 0 .18rem;
+  border-top: 1px solid var(--border,#34615e);
+  background: var(--panel,#07312f);
+}
+.room-reference-actions button { display: inline-flex; align-items: center; justify-content: center; gap: .36rem; }
+.room-reference-actions .room-save-action { margin-inline-start: auto; }
+.room-reference-actions .primary-btn.room-save-action {
+  min-width: 9.5rem; color: var(--field-ink,#153633); background: var(--accent-action,#eed38a);
+}
+.room-reference-actions .primary-btn.room-save-action .room-icon { color: inherit; }
+.room-reference-actions .primary-btn.room-save-action:disabled { opacity: .88; }
+.room-reference-actions .room-icon { width: 1.15rem; height: 1.15rem; }
+.studio-workspace .finish-dock-details .room-config--reference:has(> .room-reference-actions button.room-save-action) {
+  padding-bottom: calc(3.55rem + env(safe-area-inset-bottom));
+}
+.studio-workspace .finish-dock-details .room-reference-actions:has(button.room-save-action) {
+  position: fixed; z-index: 10; bottom: 0; left: 50%; transform: translateX(-50%);
+  width: min(calc(100% - 2 * var(--workspace-gutter, 10px)), var(--workspace-max, 1360px));
+  padding: .4rem .35rem max(.4rem, env(safe-area-inset-bottom)); margin: 0;
+  border-radius: .58rem .58rem 0 0; background: var(--bg-2,#0a3331);
+  box-shadow: 0 -3px 12px #0017133b;
+}
+.studio-workspace .finish-dock-details .room-add-action.secondary-btn:not(:disabled) {
+  border-color: var(--accent,#edca7c); background: transparent;
+}
+.room-remove-action { margin-top: .35rem; }
+.room-target-picker {
+  display: grid; align-items: end; grid-template-columns: minmax(0,1fr) auto;
+  gap: .6rem; margin: .35rem 0 .6rem; padding: .65rem;
+  border: 1px solid var(--border,#34615e); border-radius: .6rem;
+  background: var(--panel-strong,#123e3b);
+}
+.room-target-picker h4 { grid-column: 1 / -1; }
+.room-target-picker > div { display: flex; flex-wrap: wrap; gap: .35rem; }
+.room-target-picker label { display: grid; gap: .25rem; }
+
+@container (min-width: 42rem) {
+  .room-config--reference .room-workbench-header { gap: .26rem .7rem; margin-bottom: .4rem; }
+  .room-config--reference .room-heading { padding: .08rem 0 .16rem; }
+  .workspace-app .room-config--reference .room-add-action.secondary-btn { padding: .34rem .68rem; min-height: 2.18rem; }
+  .room-config--reference .room-settings-grid { gap: .45rem; }
+  .room-config--reference .room-settings-group-title { padding: .35rem .62rem; }
+  .room-config--reference .room-settings-fields { gap: .24rem; padding: .35rem .62rem .38rem; }
+  .workspace-app .room-config--reference .room-settings-fields :is(input:not([type='checkbox']),select,output) { min-height: 1.72rem; }
+  .workspace-app .room-config--reference .room-wall-picker .room-section-picker button { min-height: 2.16rem; }
+  .workspace-app .room-config--reference .room-reference-actions button { min-height: 2.35rem; padding-block: .38rem; }
+  .room-config--reference .room-settings-fields .room-transom-pair label {
+    grid-template-columns: minmax(0,1fr) minmax(3.5rem,.92fr); align-items: center;
+  }
+  .room-config--reference [data-room-group='attachments'] > .room-settings-group-title { padding-block: .22rem; }
+  .room-config--reference [data-room-group='attachments'] > .room-settings-fields { padding-block: .12rem .15rem; }
+  .room-config--reference [data-room-group='attachments'] > .room-settings-fields > label { gap: .16rem; line-height: 1.1; }
+  .room-config--reference .room-settings-group:not(.room-settings-group--wide,.room-settings-group--advanced) > .room-settings-fields > label:not(:has(input[type='checkbox'])) {
+    grid-template-columns: minmax(0,.82fr) minmax(0,1.32fr);
+    column-gap: .37rem;
+    font-size: .79rem;
+    line-height: 1.14;
+  }
+}
+
+@container (36rem < width <= 49rem) {
+  .room-config--reference .room-settings-grid--sunroom {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .room-config--reference .room-settings-grid--sunroom > .room-settings-group:not(.room-settings-group--wide,.room-settings-group--advanced) {grid-column:auto;}
+}
+@container (max-width: 36rem) {
+  .studio-workspace .elite-studio-options .room-settings-group[data-room-group="structure"] {display:none;}
+  .room-workbench-header {
+    grid-template-areas: "heading heading" "walls walls" "measure add";
+    gap: .4rem .44rem;
+  }
+  .room-wall-picker .room-section-picker { width: 100%; }
+  .room-config .room-section-picker button { min-width: 3.45rem; min-height: 2.32rem; padding: .3rem .5rem; }
+  .room-wall-picker .room-section-picker button { flex: 1 0 23.7%; }
+  .room-heading > .room-icon { width: 2.18rem; height: 2rem; }
+  .room-heading { gap: .5rem; padding-block: .2rem; }
+  .room-switch label > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .room-switch select { max-width: 6.4rem; }
+  .room-add-action.secondary-btn { min-height: 2.45rem; padding-inline: .53rem; gap: .2rem; font-size: .77rem; }
+  .room-add-action .room-icon { width: .9rem; height: .9rem; }
+  .room-config--reference .room-settings-grid > .room-settings-group { grid-column: 1 / -1; }
+  .room-settings-group-title { display: none; }
+  .room-settings-group-toggle { display: flex; min-height: 2.8rem; padding: .44rem .65rem; }
+  .room-config--reference .room-settings-grid { gap: .31rem; }
+  .room-settings-fields[data-expanded='false'] { display: none; }
+  .room-config--reference .room-settings-group--wide > .room-settings-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .room-config--reference .room-settings-group--advanced .room-settings-group-toggle small { display: block; margin: .08rem 0 0; }
+  .workspace-app .room-config--reference .room-settings-fields :is(input:not([type='checkbox']),select,output) { min-height: 2.45rem; }
+  .room-config--reference .room-reference-actions { flex-wrap: nowrap; gap: .26rem; }
+  .room-config--reference .room-reference-actions button { padding-inline: .4rem; min-height: 2.55rem; font-size: .75rem; gap: .22rem; white-space: nowrap; }
+  .room-reference-actions .room-icon { width: .94rem; height: .94rem; }
+  .room-reference-actions .primary-btn.room-save-action { min-width: 0; flex: 1; }
+  .room-target-picker { grid-template-columns: minmax(0,1fr); }
+}

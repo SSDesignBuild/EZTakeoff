@@ -86,6 +86,13 @@ for(const [style,section]of [['dolce-open-view','screen'],['dolce-standard','scr
 }
 const fresh={...base,values:savedValues,coverWidthFt:18.5,coverProjectionFt:11.75};
 const added=updateConsultation(fresh,enclosureQuickAction(fresh,'screen').patch);
+for(const room of ['screen','sunroom']){
+ const wood={...fresh,values:{...savedValues,woodRoofEnabled:true,woodEnclosure:'none'}};
+ const action=enclosureQuickAction(wood,room);
+ assert.equal(action.section,'wood');
+ assert.deepEqual(action.patch,{values:{...wood.values,woodEnclosure:room}});
+ assert.deepEqual(enclosureQuickAction({...wood,...action.patch},room).patch,{});
+}
 assert.equal(added.kind,'covered-deck');assert.equal(added.coverFamily,'Moderno');
 assert.equal(added.values,savedValues);assert.equal(added.coverWidthFt,18.5);assert.equal(added.coverProjectionFt,11.75);
 const handoff=createEstimateHandoff(added);
@@ -94,7 +101,7 @@ assert.ok(handoff.blockers.some(note=>note.includes('patio cover takeoff not inc
  'Quick-added roof must retain the same incomplete takeoff warning as ordinary cover selection');
 assert.equal(enclosureQuickAction({...base,kind:'patio'},'screen').patch.kind,undefined,
  'Preserve an unfamiliar legacy patio kind and its saved site data');
-assert.ok(read('src/components/ConsultationStudio.tsx').includes('scrollIntoView'));
+assert.ok(read('src/components/ConsultationStudio.tsx').includes('focus({preventScroll:true})'));
 for(const path of ['public/assets/ss-railing/ss-wood-picket-railing.webp','public/assets/ss-railing/ss-wood-round-baluster-railing.webp']){
  const bytes=fs.readFileSync(require('path').join(root,path));assert.equal(bytes.subarray(8,12).toString(),'WEBP');
  assert.ok(!bytes.includes(Buffer.from('EXIF')),'Published thumbnail strips private EXIF');

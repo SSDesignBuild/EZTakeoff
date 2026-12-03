@@ -1,8 +1,11 @@
+import {studioRoofPanelLayout,studioPanelStock} from './studioOverheadLayout';
+import {getCoverVisualProduct} from '../data/visualCatalog';
+import {existingDemolitionScope,readExistingSiteItems} from './existingSiteItems';
 import {planStudioWoodRoof} from './studioWoodRoof';
-import {planWoodSlatPrivacy} from './renaissancePrivacyWallGeometry';
+import {offsetPrivacyWallRun,planWoodSlatPrivacy} from './renaissancePrivacyWallGeometry';
 import { planConstructionRailing } from './constructionRailing';
 import { parseDeckGates } from './deckGates';
-import { screenWallMaterials } from './screenWallScope';
+import { screenDoorPercentForRun,screenDoorPrivacyConflictWalls,screenDoorSelectionForRun,screenWallMaterials } from './screenWallScope';
 import { hasSunroomWalls,hasScreenWalls } from './enclosurePerimeter';
 import { calculateEstimate } from './estimate';
 import { buildDeckModel, buildLowerTierDeckModel } from './deckModel';
@@ -24,7 +27,7 @@ export interface EstimateHandoffV1 {
   projectId:string;
   revision:number;
   exportedAt:string;
-  customer:{name:string;address:string;phone:string;email:string};
+  customer:{name:string;address:string;phone:string;email:string;ghlContactId?:string};
   project:{kind:string;coverFamily:string;coverColor:string;coverRoofColor:string;coverCeilingFinish:string;coverScreenColor:string;coverRoofStyle:string;coverFraming:string;coverMount:string;coverTrussMount:string;coverScreenStyle:string;photoAttachedToThisPayload:false};
   geometry:{footprint:{x:number;y:number}[];areaSqFt:number;deckHeightFt:number;stairCount:number;
     siteConcreteAreas:SiteConcreteAreaPlan[];siteConcreteQuantitiesValid:boolean};
@@ -40,12 +43,20 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const stairCount=deck.stairCount+(lowerDeck?.stairCount??0);
   const siteConcrete=planSiteConcrete(project.values);
   const takeoffValues=lightingEstimateValues(project.values);
+  const {housePhotoFacade:_privateFacade,housePhotoModel:_privatePhotoGeometry,...exportValues}=takeoffValues;
+  // Scope records contain only user-entered measured information, not source pixels or mask coordinates.
+  const existingItems=readExistingSiteItems(project.values.existingSiteItems);
+  const demolition=existingDemolitionScope(existingItems);
+
   const deckY=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
   const visibleRailModel=visibleEnclosureRailModel(deck,project,deckY);
-  const activeGateIds=new Set(planConstructionRailing(deck,project.values,deckY,{project}).gates.map(g=>g.id));
+  const lowerRailModel=lowerDeck&&visibleEnclosureRailModel(lowerDeck,project,Number(project.values.lowerDeckHeight??deckY),true);
+  const railPlan=planConstructionRailing(deck,project.values,deckY,{project});
+  const activeGateIds=new Set(railPlan.gates.map(g=>g.id));
   const activeGates=parseDeckGates(project.values.deckGateEntries).filter(g=>g.edgeIndex===undefined||activeGateIds.has(g.id));
-  const orderValues={...takeoffValues,deckGateEntries:JSON.stringify(activeGates),railCoverage:JSON.stringify(visibleRailModel.railCoverage),manualRailingEdges:JSON.stringify(visibleRailModel.manualRailingEdges)};
-  const estimate=calculateEstimate('decks',orderValues);
+  const orderValues={...takeoffValues,deckGateEntries:JSON.stringify(activeGates),railCoverage:JSON.stringify(visibleRailModel.railCoverage),manualRailingEdges:JSON.stringify(visibleRailModel.manualRailingEdges),
+    ...(lowerRailModel?{lowerRailCoverage:JSON.stringify(lowerRailModel.railCoverage)}:{})};
+  const estimate=calculateEstimate('decks',orderValues,visibleRailModel.coverGuardColumns,railPlan);
   // World plan coordinates (center [0,0]) match the exported footprint.
   const lighting=planLightingAddons(project);
   // Cover removal keeps the room configuration saved for restoration, but
@@ -58,8 +69,33 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const center:[number,number]=[(deck.minX+deck.maxX)/2,(deck.minY+deck.maxY)/2];
   const cover=hasCover?planRenaissanceCoverWalls(deck,project,center,deckY):null;
   const eliteWalls=cover?.eliteRuns??[];
+  const activeScreenDoors=(cover?.screenRuns??[]).flatMap(run=>{
+    const selection=screenDoorSelectionForRun(project,run,cover?.screenRuns??[]);
+    return selection?[{run,selection}]:[];
+  });
+  const firstScreenDoor=activeScreenDoors[0];
+  const hasActiveScreenDoor=project.coverWallDoors!==undefined
+    ?activeScreenDoors.length>0:project.coverDoorEnabled!==false;
+  const firstDoorPercent=firstScreenDoor
+    ?screenDoorPercentForRun(project,firstScreenDoor.run,cover?.screenRuns??[])
+    :null;
   const elite=eliteWalls.length?eliteSunroomTakeoff(project,eliteWalls):null;
   const screens=screenWallMaterials(project,cover?.screenRuns??[],cover?.corners??[],deckY);
+  const insulated=hasCover&&['solid-studio','solid-truss-ends','full-trusses'].includes(getCoverVisualProduct(project.coverFamily).family);
+  const roofModules=insulated&&cover?studioRoofPanelLayout(project,cover.plan.gable?cover.plan.roofProjectionFt:cover.plan.roofWidthFt,0,cover):null;
+  const roofRows:MaterialItem[]=[];
+  const panelStock=roofModules&&cover?studioPanelStock(project,cover.plan,roofModules,lighting.fixtures):[];
+  if(roofModules){
+    for(const panel of panelStock){
+      const i=panel.pieceIndex,piece=roofModules.pieces[i],slot=panel.fan?roofModules.selectedFanOptions.find(s=>s.pieceIndex===i):undefined;
+      const plane=panel.plane==='single'?'':panel.plane==='unassigned'?' · confirm roof plane':' · '+panel.plane+' roof plane';
+      roofRows.push({name:piece.kind==='cut'?'Closure insulated roof panel':panel.fan?'Fan-beam insulated roof panel':'Regular insulated roof panel',
+        category:'Renaissance roof panel setout',quantity:1,unit:'panel',color:project.coverRoofColor,
+        stockRecommendation:piece.panelWidth+' ft stock × '+panel.lengthFt.toFixed(3)+' ft sloped length; confirm factory cut',
+        notes:'P'+String(i+1).padStart(2,'0')+plane+' · '+piece.widthIn+' in installed width'+(slot?' · '+slot.placement+' · fan center '+slot.centerIn+' in from '+(cover?.plan.gable?'rear':'left')+' roof edge':'')});
+    }
+  }
+  const fixtureMaterials=roofRows.length?lighting.materials.filter(row=>row.category!=='Roof system - fan-beam allowance'):lighting.materials;
   const eliteSettings=currentEliteSunroomSettings(project);
   const eliteWindowSelections=Object.fromEntries(eliteWalls.map(wall=>[
     'elite'+wall.id.charAt(0).toUpperCase()+wall.id.slice(1)+'SectionsJson',
@@ -74,6 +110,8 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const landingBags=validLandings.reduce((sum,p)=>sum+p.bags80lb,0);
   const wood=planStudioWoodRoof(project);
   const blockers=[...(wood?.issues??[]),...(estimate.validationIssues??[]),...siteConcrete.validationIssues,...siteConcrete.finishWarnings,...lighting.issues,...(cover?.issues??[]),...screens.issues];
+  if(panelStock.some(panel=>panel.plane==='unassigned'))blockers.push('Choose a roof plane for the unassigned gable fan beams before installation.');
+  if(demolition.some(item=>item.quantity===null))blockers.push('Confirm measured demolition scope and disposal before pricing existing-item removal.');
   if(landingSurface(project.values.stairLandingSurface)==='unknown'&&stairCount>0)
     blockers.push('Confirm existing grade-level landing for each stair flight before closing the project scope.');
   if(landingSurface(project.values.stairLandingSurface)==='bare-ground'&&stairCount>0){
@@ -81,24 +119,24 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
     if(validLandings.length!==stairLandings.length)
       blockers.push('One or more selected stair landing dimensions are invalid. Correct the dimensions before using concrete quantities.');
   }
-  if(hasCover&&project.kind!=='deck')blockers.push('Covered-deck patio cover is visual-only; patio cover takeoff not included.');
+  if(hasCover&&project.kind!=='deck')blockers.push('Complete structural patio cover takeoff not included. Verify the roof module setout and obtain the project framing and connection schedule before ordering.');
   if(hasCover)blockers.push('Renaissance framing and the supplied span charts are for estimating only. Obtain an engineering-approved, project-specific configuration before structural material ordering.');
   blockers.push(...renaissanceReferenceIssues({
     family:project.coverFamily,
     sideOverhangFt:Number(project.coverSideOverhangFt??1),
     frontOverhangFt:Number(project.coverFrontOverhangFt??1),
-    postHeightFt:Number(project.coverHeightFt??9),
+    postHeightFt:cover?.plan.postHeightFt??Number(project.coverHeightFt??9),
   }));
   if(cover){const transition=privacyGuardTransitions(deck,project,deckY,cover);blockers.push(...transition.issues);if(transition.result.length)blockers.push('Proposed privacy wall guard transitions are included in design quantities. Verify structural guard capacity, end gaps, post anchorage and transitions before purchasing.');}
   const woodPrivacyMaterials:MaterialItem[]=[];
-  for(const wall of cover?.wallRuns??[]){if(project.coverPrivacyMaterial?.[wall.id]!=='wood-1x6'||!(project.coverPrivacyWallGaps?.[wall.id]))continue;const p=planWoodSlatPrivacy(wall,deckY,project.coverPrivacyWallGaps?.[wall.id]??0,project.coverPrivacyWallExtents?.[wall.id],project.coverPrivacyWoodPostSize?.[wall.id],project.coverPrivacyWoodBayFt?.[wall.id]);if(!p){blockers.push('Wood privacy wall '+wall.id+': invalid or incomplete measured layout.');continue;}for(const s of p.posts)woodPrivacyMaterials.push({name:p.postSize+' wood privacy support',category:'Privacy / measured cuts',quantity:1,unit:'ea',stockRecommendation:(s.heightFt*12).toFixed(3)+' in cut',notes:wall.id+' / '+s.id+'; anchor and framing approval required.'});const grouped=new Map<string,number>();for(const s of p.slats){const k=(s.lengthFt*12).toFixed(3);grouped.set(k,(grouped.get(k)??0)+1);}for(const [length,quantity] of grouped)woodPrivacyMaterials.push({name:'1 x 6 wood privacy slat (3/4 x 5-1/2 in actual)',category:'Privacy / measured cuts',quantity,unit:'ea',stockRecommendation:length+' in cut',notes:wall.id+'; species, finish, stock and fastener schedule required.'});blockers.push('Wood privacy slats require project-specific span, wind, full-height support, anchor and guard review; no connection fasteners assumed.');}
+  for(const wall of cover?.wallRuns??[]){if(project.coverPrivacyMaterial?.[wall.id]!=='wood-1x6'||!(project.coverPrivacyWallGaps?.[wall.id]))continue;const mounted=offsetPrivacyWallRun(wall,[0,0],project.coverPrivacyMount?.[wall.id]??'center',deck);const p=planWoodSlatPrivacy(mounted,deckY,project.coverPrivacyWallGaps?.[wall.id]??0,project.coverPrivacyWallExtents?.[wall.id],project.coverPrivacyWoodPostSize?.[wall.id],project.coverPrivacyWoodBayFt?.[wall.id]);if(!p){blockers.push('Wood privacy wall '+wall.id+': invalid or incomplete measured layout.');continue;}for(const s of p.posts)woodPrivacyMaterials.push({name:p.postSize+' wood privacy support',category:'Privacy / measured cuts',quantity:1,unit:'ea',stockRecommendation:(s.heightFt*12).toFixed(3)+' in cut',notes:wall.id+' / '+s.id+'; anchor and framing approval required.'});const grouped=new Map<string,number>();for(const s of p.slats){const k=(s.lengthFt*12).toFixed(3);grouped.set(k,(grouped.get(k)??0)+1);}for(const [length,quantity] of grouped)woodPrivacyMaterials.push({name:'1 x 6 wood privacy slat (3/4 x 5-1/2 in actual)',category:'Privacy / measured cuts',quantity,unit:'ea',stockRecommendation:length+' in cut',notes:wall.id+'; species, finish, stock and fastener schedule required.'});blockers.push('Wood privacy slats require project-specific span, wind, full-height support, anchor and guard review; no connection fasteners assumed.');}
   const privacyWalls=Object.entries(privacyWallGaps)
     .filter(([,gap])=>[2,4,6].includes(Number(gap)));
   if(privacyWalls.length){
     blockers.push('Renaissance 2026 shade-tube privacy walls are dimensional design concepts only. Obtain manufacturer-approved stock lengths, receiver/channel fastening, tube span/wind checks and a separate privacy wall BOM before ordering.');
-    if(project.coverDoorEnabled!==false&&
-       privacyWalls.some(([side])=>side===(project.coverDoorSide??'front')))
-      blockers.push('PCA screen entry side conflicts with selected privacy shade-tube wall. Do not cut the privacy tubes or quote an access opening without an engineered manufacturer design.');
+    const privacyDoorConflicts=screenDoorPrivacyConflictWalls(project,cover?.rawRuns??[]);
+    if(privacyDoorConflicts.length)
+      blockers.push('Saved PCA screen entry on '+privacyDoorConflicts.join(', ')+' is suppressed by the selected privacy wall. Do not cut privacy tubes or quote an access opening without an engineered manufacturer design.');
     blockers.push('Privacy shade-tube wall is not an independently certified code-required deck guardrail; review open deck edges and guard details.');
   }
   if(hasSunroomWalls(project)){
@@ -123,7 +161,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   }
   if(hasScreenWalls(project)){
     blockers.push('Dolce screen quantities use modeled sloped wall cuts, net areas and owner corner framing. Confirm receiver/channel details, net deductions, stock, clips and approved guard/door details before ordering.');
-    if(project.coverDoorEnabled!==false){
+    if(hasActiveScreenDoor){
       blockers.push('PCA 3068 entry door, hinges, pet door and site-specific rough opening are visualization choices only; supplier ordering and egress/landing requirements must be verified.');
       if(['inside','outside'].includes(project.coverScreenRailTreatment??'integrated-kick'))
         blockers.push('Independent PCA screen entry does not create a deck guardrail opening. Align the door with an approved stair opening or a separately configured railing gate; verify safe egress, landing and guard details.');
@@ -134,7 +172,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   return {
     schemaVersion:1,messageType:'sns.eztakeoff.estimate-request',
     projectId:project.id,revision:project.revision,exportedAt:new Date().toISOString(),
-    customer:{...project.client},
+    customer:{...project.client,...(project.ghlContactId?{ghlContactId:project.ghlContactId}:{})},
     project:{kind:project.kind,coverFamily:project.coverFamily,coverColor:project.coverColor,
       coverRoofColor:project.coverRoofColor??'White',coverCeilingFinish:project.coverCeilingFinish??'White',
       coverScreenColor:screenColor,
@@ -144,7 +182,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverScreenStyle:screenStyle,photoAttachedToThisPayload:false},
     geometry:{footprint:deck.points,areaSqFt:deck.area,deckHeightFt:Number(project.values.deckHeight??0),stairCount,
       siteConcreteAreas:siteConcrete.areas,siteConcreteQuantitiesValid:siteConcrete.canQuantify},
-    selections:{...takeoffValues,coverRoofStyle:project.coverRoofStyle??'studio',
+    selections:{...exportValues,existingSiteItems:JSON.stringify(existingItems),demolitionScope:JSON.stringify(demolition),coverRoofStyle:project.coverRoofStyle??'studio',
       coverShadePercent:project.coverShadePercent??65,coverLouverAngle:project.coverLouverAngle??12,
       coverFamily:project.coverFamily,coverColor:project.coverColor,
       coverRoofColor:project.coverRoofColor??'White',coverCeilingFinish:project.coverCeilingFinish??'White',
@@ -164,6 +202,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
         ...eliteWindowSelections,
       }:{}),
       coverPrivacyMaterialJson:JSON.stringify(project.coverPrivacyMaterial??{}),
+      coverPrivacyMountJson:JSON.stringify(project.coverPrivacyMount??{}),
       coverPrivacyGuardProposalJson:JSON.stringify(project.coverPrivacyGuardProposal??{}),
       coverPrivacyWoodPostSizeJson:JSON.stringify(project.coverPrivacyWoodPostSize??{}),
       coverPrivacyWoodBayFtJson:JSON.stringify(project.coverPrivacyWoodBayFt??{}),
@@ -179,22 +218,25 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverScreenUprightsRight:project.coverScreenUprights?.right??1,
       coverScreenUprightsRear:project.coverScreenUprights?.rear??2,
       coverScreenRailTreatment:project.coverScreenRailTreatment??'integrated-kick',
-      coverDoorEnabled:hasCover&&project.coverDoorEnabled!==false,
-      coverDoorSide:project.coverDoorSide??'front',
-      coverDoorPositionPercent:project.coverDoorPositionPercent??50,
-      coverDoorModel:project.coverDoorModel??'A-100',
-      coverDoorFinish:project.coverDoorFinish??'match',
-      coverDoorHinge:project.coverDoorHinge??'left',
-      coverDoorSwing:project.coverDoorSwing??'out',
-      coverDoorPet:project.coverDoorPet??'none',
-      coverDoorKickPlateIn:effectivePcaKickPlateIn(project.coverDoorPet??'none',project.coverDoorKickPlateIn??8),
+      coverPanelSetoutJson:JSON.stringify(roofModules?.supported?{modules:roofModules.pieces,fanBeams:roofModules.selectedFanOptions,stock:panelStock}:null),
+      coverWallDoorsJson:JSON.stringify(project.coverWallDoors??null),
+      coverDoorEnabled:hasCover&&hasActiveScreenDoor,
+      coverDoorSide:firstScreenDoor?.run.id??project.coverDoorSide??'front',
+      coverDoorPositionPercent:firstDoorPercent??firstScreenDoor?.selection.positionPercent??project.coverDoorPositionPercent??50,
+      coverDoorModel:firstScreenDoor?.selection.model??project.coverDoorModel??'A-100',
+      coverDoorFinish:firstScreenDoor?.selection.finish??project.coverDoorFinish??'match',
+      coverDoorHinge:firstScreenDoor?.selection.hinge??project.coverDoorHinge??'left',
+      coverDoorSwing:firstScreenDoor?.selection.swing??project.coverDoorSwing??'out',
+      coverDoorPet:firstScreenDoor?.selection.pet??project.coverDoorPet??'none',
+      coverDoorKickPlateIn:effectivePcaKickPlateIn(firstScreenDoor?.selection.pet??project.coverDoorPet??'none',
+        firstScreenDoor?.selection.kickPlateIn??project.coverDoorKickPlateIn??8),
       coverPostCount:project.coverPostCount??0,
       coverSpanLimitsJson:JSON.stringify(project.coverSpanLimits??null),
       coverWidthFt:project.coverWidthFt??0,coverProjectionFt:project.coverProjectionFt??0,
-      coverHeightFt:project.coverHeightFt??9,coverSideOverhangFt:project.coverSideOverhangFt??1,
+      coverHeightFt:cover?.plan.postHeightFt??project.coverHeightFt??9,coverSideOverhangFt:project.coverSideOverhangFt??1,
       coverFrontOverhangFt:project.coverFrontOverhangFt??1},
     addOns:{settings:lighting.settings,fixtures:lighting.fixtures,requestedCounts:lighting.requestedCounts,placedCounts:lighting.placedCounts},
-    materials:[...estimate.materials,...(elite?.estimate.materials??[]),...screens.materials,...woodPrivacyMaterials,...lighting.materials,...(wood?.model?.materials??[]),
+    materials:[...estimate.materials,...(elite?.estimate.materials??[]),...screens.materials,...woodPrivacyMaterials,...roofRows,...fixtureMaterials,...(wood?.model?.materials??[]),
       ...(siteConcrete.canQuantify&&siteConcrete.orderVolumeCuYd>0?[{
         name:'Concrete — drawn site areas',category:'Site concrete',
         quantity:siteConcrete.orderVolumeCuYd,unit:'cu yd',

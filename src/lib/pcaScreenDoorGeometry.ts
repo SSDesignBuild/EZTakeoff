@@ -47,7 +47,7 @@ export function pcaPetCompatibility(model:PcaDoorModel,pet:PcaPetDoor):boolean {
   return pet==='none'||pet==='small'||model==='A-100';
 }
 export function planPcaDoorOnWall(lengthFt:number,positionPercent:number,
-  doorWidthFt=PCA_3068.widthFt):DoorInterval|null{
+  doorWidthFt:number=PCA_3068.widthFt):DoorInterval|null{
   if(!Number.isFinite(lengthFt)||!Number.isFinite(positionPercent)||
     !Number.isFinite(doorWidthFt)||doorWidthFt<=0||lengthFt<doorWidthFt+.35)return null;
   const pct=Math.max(0,Math.min(100,positionPercent))/100;

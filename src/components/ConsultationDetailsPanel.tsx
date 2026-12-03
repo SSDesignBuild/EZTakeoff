@@ -10,44 +10,50 @@ import { ConsultationSkirtingOptions } from './ConsultationSkirtingOptions';
 import { EliteSunroomStudioOptions } from './EliteSunroomStudioOptions';
 import { DeckGateEditor } from './DeckGateEditor';
 import { deckVisualProducts } from '../data/visualCatalog';
+import { RoomIcon, RoomSettingsCarousel, RoomSettingsGroup, type RoomSaveState } from './RoomConfiguration';
 
-export type ConsultationDetailSection='deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates'|'house'|'wood';
+export type ConsultationDetailSection='deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates'|'house'|'wood'|'privacy'|'screen'|'notes';
 const sections:{id:ConsultationDetailSection;label:string}[]=[
   {id:'deck',label:'Deck & trim'},{id:'railing',label:'Railing'},
   {id:'stairs',label:'Stairs'},{id:'skirting',label:'Skirting'},
   {id:'cover',label:'Cover & screens'},{id:'sunroom',label:'Sunroom'},
-  {id:'gates',label:'Gates'},{id:'house',label:'House'},{id:'wood',label:'Wood roof'},
+  {id:'gates',label:'Gates'},{id:'house',label:'House'},{id:'wood',label:'Wood roof'},{id:'privacy',label:'Privacy walls'},{id:'screen',label:'Screen room'},{id:'notes',label:'Project notes'},
 ];
 const number=(value:unknown,fall:number)=>Number.isFinite(Number(value))?Number(value):fall;
-export function ConsultationDetailsPanel({project,onChange,section,onSectionChange,onClose,onEditLayout}:{
+export function ConsultationDetailsPanel({project,onChange,section,onEditLayout,photoUrl=null,roomSave}:{
   project:ConsultationProject;
   onChange:(patch:Partial<ConsultationProject>)=>void;
   section:ConsultationDetailSection;
-  onSectionChange:(section:ConsultationDetailSection)=>void;
-  onClose:()=>void;
   onEditLayout:(mode:'stairs'|'railing')=>void;
+  photoUrl?:string|null;
+  roomSave?:RoomSaveState;
 }){
+  const woodRoom=project.coverFamily==='none'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true');
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
   const setValue=(key:string,value:string|number|boolean)=>onChange({values:{...project.values,[key]:value}});
   const updateValues=(updater:(current:ConsultationProject['values'])=>ConsultationProject['values'])=>onChange({values:updater(project.values)});
-  return <aside id="studio-detail-options" tabIndex={-1} className="studio-inspector" aria-label="Detailed design options" style={{scrollMarginTop:24}}>
-    <header className="studio-inspector-heading"><div><span className="eyebrow">Design details</span><h3>Make it yours</h3></div>
-      <button type="button" className="ghost-btn small-btn" aria-label="Close detailed options" onClick={onClose}>Close ×</button>
-    </header>
-    <nav className="studio-inspector-sections" aria-label="Detailed option sections">
-      {sections.filter(item=>item.id!=='sunroom'||hasSunroomWalls(project)).map(item=><button
-        type="button" key={item.id} aria-pressed={section===item.id} onClick={()=>onSectionChange(item.id)}>{item.label}</button>)}
-    </nav>
+  const sectionLabel=sections.find(item=>item.id===section)?.label ?? 'Design';
+  return <aside id="studio-detail-options" tabIndex={-1} className="studio-inspector" aria-label={sectionLabel+' settings'}>
+    {!['wood','screen','sunroom'].includes(section)&&<header className="studio-inspector-heading workspace-section-heading">
+      <RoomIcon name={section==='cover'?'enclosure':section==='railing'?'rail':section==='gates'?'door':'layers'}/>
+      <h3>{sectionLabel}</h3>
+    </header>}
     <div className="studio-inspector-body">
+      {section==='notes'&&<article className="consultation-option-card">
+        <label>Job notes<textarea value={String(project.values.jobNotes??'')}
+          onChange={event=>setValue('jobNotes',event.target.value)} rows={5}/></label>
+      </article>}
       {section==='deck'&&<><ManufacturerBoardPicker values={project.values} onValues={values=>onChange({values})}/>
         <ConsultationDeckFinishes values={project.values} onValues={values=>onChange({values})}/></>}
       {section==='railing'&&<><button type="button" className="studio-draw-link" onClick={()=>onEditLayout('railing')}>Edit railing sides on the plan →</button>
         <ManufacturerRailPicker values={project.values} onValues={values=>onChange({values})}/></>}
       {section==='stairs'&&<><button type="button" className="studio-draw-link" onClick={()=>onEditLayout('stairs')}>Edit stair locations & railing sides →</button>
-        <article className="consultation-option-card">
-          <h4>Stair options</h4>
+        <div className="room-config room-config--reference"><RoomSettingsCarousel label="Stair settings">
+          <RoomSettingsGroup title="Basics" icon="basics" summary={number(project.values.stairWidth,4)+' ft wide'}>
           <label>Stair width (ft)<input type="number" min={2} step={.5}
             value={number(project.values.stairWidth,4)} onChange={(e)=>setValue('stairWidth',Number(e.target.value))}/></label>
+          </RoomSettingsGroup>
+          <RoomSettingsGroup title="Landing" icon="layout" summary="Surface and concrete pad">
           <label>Stair landing at grade
             <select value={String(project.values.stairLandingSurface??'unknown')}
               onChange={e=>setValue('stairLandingSurface',e.target.value)}>
@@ -79,6 +85,8 @@ export function ConsultationDetailsPanel({project,onChange,section,onSectionChan
               onChange={e=>setValue('concreteBag80lbYieldCuFt',Number(e.target.value))}/></label>
             <small className="consultation-visual-note">S&amp;S standard: 4′ × 4′ × 4″ per stair flight, enlarged for wider stairs. Pad width cannot be narrower than the stair. The 25% ordering allowance gives 12 bags at the standard size. Quantities use the configured volume, allowance and bag yield; verify site requirements.</small>
           </>}
+          </RoomSettingsGroup>
+          <RoomSettingsGroup title="Finishes" icon="palette" summary="Treads, fascia and risers">
           <label>Tread material<select value={String(project.values.stairTreadStyle??'match')}
             onChange={(e)=>setValue('stairTreadStyle',e.target.value)}>
             <option value="match">Match deck board style</option>
@@ -102,13 +110,16 @@ export function ConsultationDetailsPanel({project,onChange,section,onSectionChan
               {board.collection} · {board.color}
             </option>)}
           </select></label>
-        </article>
+          </RoomSettingsGroup>
+        </RoomSettingsCarousel></div>
       </>}
       {section==='skirting'&&<ConsultationSkirtingOptions values={project.values} onValuesChange={updateValues}/>}
-      {section==='cover'&&<ManufacturerCoverPicker project={project} onChange={onChange}/>}
-      {section==='sunroom'&&hasSunroomWalls(project)&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange}/>}
+      {woodRoom&&(section==='screen'||section==='sunroom')&&<StudioWoodRoofControls project={project} onChange={onChange}
+        view="room" roomSave={roomSave} onEditRailing={()=>onEditLayout('railing')}/>}
+      {(section==='cover'||section==='privacy'||(section==='screen'&&!woodRoom))&&<ManufacturerCoverPicker project={project} onChange={onChange} section={section} roomSave={roomSave}/>}
+      {section==='sunroom'&&!woodRoom&&hasSunroomWalls(project)&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange} roomSave={roomSave}/>}
       {section==='wood'&&<StudioWoodRoofControls project={project} onChange={onChange}/>}
-      {section==='house'&&<HouseContextControls model={model} values={project.values} onChange={values=>onChange({values})}/>}
+      {section==='house'&&<HouseContextControls photoUrl={photoUrl} model={model} values={project.values} onChange={values=>onChange({values})}/>}
       {section==='gates'&&<DeckGateEditor values={project.values} onValuesChange={updateValues}/>}
     </div>
   </aside>;

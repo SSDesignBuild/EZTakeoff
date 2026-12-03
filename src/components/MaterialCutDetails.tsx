@@ -30,7 +30,7 @@ export function MaterialCutDetails({ item }: { item: MaterialItem }) {
         <caption className="order-review-sr-only">Every stock board, cut, allowance and offcut for {item.name}</caption>
         <thead><tr><th scope="col" className="material-number">Board</th><th scope="col" className="material-number">Stock</th><th scope="col">Cuts in sequence</th><th scope="col" className="material-number">Trim / kerf</th><th scope="col" className="material-number">Offcut</th></tr></thead>
         <tbody>{plan.boards.map((board, i) => <tr key={i}><th scope="row" className="material-number">{i + 1}</th><td className="material-number">{board.stockLengthFt} ft</td>
-          <td className="material-cut-sequence">{board.cuts.map(cut => `${cut.id}: ${cadFeet(cut.lengthFt * 12)}`).join(' + ')}</td>
+          <td className="material-cut-sequence">{board.cuts.map(cut => <div key={cut.id}>{cut.location} · {cadFeet(cut.lengthFt * 12)} · {cut.id}</div>)}</td>
           <td className="material-number">{board.trimIn ?? plan.trimIn} / {board.kerfIn ?? plan.kerfIn} in</td>
           <td className="material-number">{cadFeet(board.remainderIn)}</td></tr>)}</tbody>
       </table>

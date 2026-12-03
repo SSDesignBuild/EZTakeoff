@@ -1,10 +1,16 @@
 import {useMemo,useEffect} from 'react';
 import type {WoodSolid} from '../../lib/woodRoofModel';
-import {woodSolidBatches} from '../../lib/woodRoofMesh';
+import {woodGrainTexture,woodSolidBatches} from '../../lib/woodRoofMesh';
 /** One mesh per material group for opaque members. Transparent sheets remain
  * individually sorted; all part IDs remain in the shared solid model. */
 export function WoodParts3D({parts}:{parts:WoodSolid[]}){
  const batches=useMemo(()=>woodSolidBatches(parts),[parts]);
+ const hasStructuralGrain=batches.some(batch=>batch.grain&&!batch.boardFace);
+ const hasCeilingBoards=batches.some(batch=>batch.boardFace);
+ const texture=useMemo(()=>hasStructuralGrain?woodGrainTexture():null,[hasStructuralGrain]);
+ const boardTexture=useMemo(()=>hasCeilingBoards?woodGrainTexture(true):null,[hasCeilingBoards]);
+ useEffect(()=>()=>texture?.dispose(),[texture]);
+ useEffect(()=>()=>boardTexture?.dispose(),[boardTexture]);
  useEffect(()=>()=>batches.forEach(b=>b.geometry.dispose()),[batches]);
- return <>{batches.map(b=><mesh key={b.key} name={b.key} userData={{partIds:b.partIds}} geometry={b.geometry} castShadow={!b.transparent} receiveShadow><meshStandardMaterial color={b.color} metalness={b.metal?.35:0} roughness={b.metal?.45:.84} transparent={b.transparent} opacity={b.transparent?.58:1} depthWrite={!b.transparent}/></mesh>)}</>;
+ return <>{batches.map(b=><mesh key={b.key} name={b.key} userData={{partIds:b.partIds}} geometry={b.geometry} castShadow={!b.transparent} receiveShadow><meshStandardMaterial color={b.color} map={b.boardFace?boardTexture:b.grain?texture:null} vertexColors={b.boardFace} metalness={b.metal?.35:0} roughness={b.metal?.45:.84} transparent={b.transparent} opacity={b.opacity} depthWrite={!b.transparent}/></mesh>)}</>;
 }

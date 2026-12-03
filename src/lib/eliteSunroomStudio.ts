@@ -4,7 +4,7 @@ import type { RenaissanceWallMeasure,CoverWallSide } from './renaissanceCoverWal
 import { createSunroomSection,parseSunroomSections } from './sectioning';
 import { SERVICES } from '../data/services';
 import { calculateEstimate } from './estimate';
-import { sunroomDoorRect,sunroomRoofTopFtAt,sunroomDoorWidthFeet } from './sunroomSectionGeometry';
+import { sunroomDoorRect,sunroomRoofTopFtAt,sunroomDoorWidthFeet,sunroomOversizeWindows,SUNROOM_WINDOW_MAX_FT } from './sunroomSectionGeometry';
 import { ELITE_PRIME_DOOR_HEIGHT_FT } from './elitePrimeDoorGeometry';
 
 export type EliteSunroomFinish='white'|'wheat'|'clay'|'bronze';
@@ -58,7 +58,10 @@ export function makeDefaultEliteWallSections(run:RenaissanceWallMeasure):Sunroom
  const rightHeight=Math.max(0,run.topTo-run.bottomY);
  const lower=Math.min(leftHeight,rightHeight);
  const upper=Math.max(leftHeight,rightHeight);
- const slope=upper-lower;
+ const kickHeight=Math.min(2,Math.max(0,lower-5));
+ // New defaults split off a level transom to respect the gross window limit.
+ const head=Math.min(lower,kickHeight+SUNROOM_WINDOW_MAX_FT);
+ const hasTransom=upper-head>.05;
  const includeDoor=run.id==='front'&&available>=7&&lower>=ELITE_PRIME_DOOR_HEIGHT_FT+.05;
  // Around 4-ft glazing bays: 11'6" side => two internal uprights => 3 lites.
  // For a front entry the door jambs already create two additional boundaries.
@@ -69,14 +72,14 @@ export function makeDefaultEliteWallSections(run:RenaissanceWallMeasure):Sunroom
    id:'elite-'+run.id+'-opening-1',
    label:run.id+' opening',width:roundFt(available),height:roundFt(upper),
    uprights,mainSection:'horizontal-sliders',
-   kickSection:'insulated',kickHeight:Math.min(2,Math.max(0,lower-5)),
-   transomType:slope>.05?'picture-window':'none',
-   leftTransomHeight:slope>.05?roundFt(leftHeight-lower):0,
-   rightTransomHeight:slope>.05?roundFt(rightHeight-lower):0,
+   kickSection:'insulated',kickHeight,
+   transomType:hasTransom?'picture-window':'none',
+   leftTransomHeight:hasTransom?roundFt(leftHeight-head):0,
+   rightTransomHeight:hasTransom?roundFt(rightHeight-head):0,
    doorType:includeDoor?'single':'none',
    doorWidthIn:36,doorHinge:'left',doorPlacement:'center',
    doorAboveSection:'window',uprightMode:'all',electricChase:false,
-   bottomAttach:'wood',topAttach:'metal',leftAttach:'metal',rightAttach:'metal',
+   bottomAttach:'wood',topAttach:'metal',leftAttach:'metal',rightAttach:'metal',...run.receiverSurfaces,
  })];
 }
 /** A wall's two transom rises share ONE level head. An edit to either end
@@ -107,7 +110,8 @@ export function copyEliteSectionStyle(source:SunroomSectionConfig,target:Sunroom
 }
 export function eliteWallSections(project:ConsultationProject,run:RenaissanceWallMeasure):SunroomSectionConfig[]{
  const raw=project.eliteSunroom?.walls?.[run.id];
- const sections=typeof raw==='string'&&raw.trim()?parseSunroomSections(raw,0):makeDefaultEliteWallSections(run);
+ const saved=typeof raw==='string'&&raw.trim()?parseSunroomSections(raw,0):makeDefaultEliteWallSections(run);
+ const sections=run.receiverSurfaces?saved.map(s=>({...s,...run.receiverSurfaces})):saved;
  if(sections.length!==1||run.stairCentersFt?.length!==1)return sections;
  const center=run.stairCentersFt[0],s=sections[0];
  if(Math.abs(s.width-run.widthFt)>.065)return sections;
@@ -122,10 +126,8 @@ export function eliteWallDimensionWarnings(run:RenaissanceWallMeasure,
  if(!sections.length)return ['No valid Elite sections for '+run.id+' wall'];
  if(sections.length!==1)
    warnings.push(run.id+' wall has '+sections.length+
-     ' saved window-sized sections from the earlier Studio layout. The physical '+
-     'opening must be ONE section with internal uprights. Use "Rebuild as one '+
-     'measured opening" to correct it; existing saved settings are preserved '+
-     'until you explicitly rebuild this wall.');
+     ' saved window-sized sections from the earlier Studio layout. Review the '+
+     'saved sections and confirm one measured opening with internal uprights before quoting.');
  const measured=sections.reduce((sum,section)=>sum+section.width,0);
  if(Math.abs(measured-run.widthFt)>.065)
   warnings.push(run.id+' Elite sections total '+measured.toFixed(2)+
@@ -159,6 +161,7 @@ export function eliteWallDimensionWarnings(run:RenaissanceWallMeasure,
    warnings.push(run.id+' / '+section.label+
     ': door head exceeds the measured roof opening. Increase the cover clearance '+
     'or remove the door before rendering/quoting this wall.');
+  if(sunroomOversizeWindows(section).length)warnings.push(run.id+' / '+section.label+': Window exceeds the 6 ft gross design height/width limit. Adjust the head, kick or transom before ordering.');
   offset+=section.width;
  }
  return warnings;

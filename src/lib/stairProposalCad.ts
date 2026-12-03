@@ -14,7 +14,7 @@ export function buildStairProposalSheets(values:ConstructionValues,project?:Cons
  const assembly=buildConstructionAssembly(values,{project}),sheets:ConstructionSheet[]=[],issues:string[]=[],warnings:string[]=[],partIds:string[]=[];
  for(const tier of assembly.tiers)for(const [i,placement] of tier.deck.stairPlacements.entries()){
   const stair=planConstructionStair(tier.deck,placement,tier.heightFt,tier.values);if(!stair)continue;
-  const p=planIntermediateStairProposal(tier.deck,placement,stair,tier.heightFt,tier.values);if(!p.stations.length)continue;
+  const p=planIntermediateStairProposal(tier.deck,placement,stair,tier.heightFt,tier.values,tier.id==='L');if(!p.stations.length)continue;
   const prefix=`${tier.id}-ST${(placement.sourceIndex??i)+1}`,id=(x:StairProposalPart)=>`${prefix}-${x.id}`;partIds.push(...p.parts.map(id));issues.push(...p.issues.map(x=>`${prefix}: ${x}`));warnings.push(...p.notes.map(x=>`${prefix}: ${x}`));
   const newSheet=(suffix:string,title:string,scale:number):ConstructionSheet=>{const s:ConstructionSheet={id:`EP-${prefix}-${suffix}`,title,scale,width:CAD_SHEET_WIDTH,height:CAD_SHEET_HEIGHT,entities:[]};sheets.push(s);return s;};
   const half=stair.widthFt/2,r=Number.isFinite(p.footingDiaIn)?p.footingDiaIn/24:0;
@@ -40,7 +40,8 @@ export function buildStairProposalSheets(values:ConstructionValues,project?:Cons
    for(const m of members){drawSolid(d,m,id(m),trans);if(m.crossFt<=0||m.role==='beam-ply')drawSolid(d,m,id(m),side);}
    if(cut.length>2)poly(d,cut.map(q=>side([0,q.elevationFt,q.stationFt])),'STAIRS',true);
    const posts=members.filter(m=>m.role==='post'),beam=members.find(m=>m.role==='beam-ply')!,beamBottom=Math.min(...beam.vertices.map(v=>v[1])),beamTop=Math.max(...beam.vertices.map(v=>v[1]));
-   dimension(d,trans([crossMin,minY,0]),trans([crossMax,minY,0]),24);dimension(d,trans([posts[0].crossFt,p.gradeFt,0]),trans([posts[1].crossFt,p.gradeFt,0]),-18);dimension(d,trans([-half,beamTop,0]),trans([half,beamTop,0]),-16);dimension(d,trans([posts[0].crossFt,p.gradeFt,0]),trans([posts[0].crossFt,beamBottom,0]),-18);dimension(d,side([0,minY,z+r]),side([0,p.gradeFt,z+r]),18);
+   const beamStart=Math.min(...beam.vertices.map(v=>v[0])),beamEnd=Math.max(...beam.vertices.map(v=>v[0]));
+   dimension(d,trans([crossMin,minY,0]),trans([crossMax,minY,0]),24);dimension(d,trans([posts[0].crossFt,p.gradeFt,0]),trans([posts[1].crossFt,p.gradeFt,0]),-18);dimension(d,trans([beamStart,beamTop,0]),trans([beamEnd,beamTop,0]),-16);dimension(d,trans([posts[0].crossFt,p.gradeFt,0]),trans([posts[0].crossFt,beamBottom,0]),-18);dimension(d,side([0,minY,z+r]),side([0,p.gradeFt,z+r]),18);
    dimension(d,side([0,beamBottom,z+.125]),side([0,beamTop,z+.125]),-17);line(d,trans([crossMin-.12,p.gradeFt,0]),trans([crossMax+.12,p.gradeFt,0]),'HIDDEN');
    const vol=members.filter(m=>m.role==='footing').reduce((n,m)=>n+(m.volumeCuFt??0),0),saddles=members.filter(m=>m.role==='saddle');
    text(d,92,590,`PROPOSED MEMBER REGISTER / IP${j+1} / station ${cadFeet(z*12)}`,10,'TITLE',true);

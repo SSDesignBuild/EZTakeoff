@@ -1,9 +1,10 @@
+import { DECK_FRAMING_STOCK_FT } from './constructionPreferences';
 import { oneSidedPostSetout, reviewPostBearing, type NotchedPostSetout, type BearingRun } from './postBearing';
 import { DeckEdgeSegment, DeckPoint, DeckRailCoverage, LockedPostPoint } from './types';
 import { ExactSupportPost, parseExactPostLayouts, validateExactPostLayout } from './exactPostLayouts';
 import { stockBoardSegments } from './finishStockGeometry';
 import { surfaceStrips } from './deckSurfaceLayout';
-import { planDeckFinishSupport, type DeckFinishSupportPlan } from './deckFinishSupport';
+import { layoutFinishSupportJoists,planDeckFinishSupport,type DeckFinishSupportPlan } from './deckFinishSupport';
 import { resolveBoardDimensions,resolveFasciaDimensions } from './deckProductDimensions';
 import { resolvePictureFrameMaterials,resolveBreakerBoardMaterials,resolveFasciaMaterial,hasDecorativeDeckFascia } from './deckTrimSelection';
 import { planJoistCuts,planRimPlies } from './constructionFraming';
@@ -66,6 +67,7 @@ export interface DeckInputs {
   fasciaHouseSide?: string | number | boolean;
 
   lowerManualRailingEdges?: string | number | boolean;
+  lowerRailCoverage?: string | number | boolean;
   lowerCustomBeamYs?: string | number | boolean;
   lowerStairEdgeIndex?: string | number | boolean;
   lowerStairOffset?: string | number | boolean;
@@ -124,6 +126,8 @@ export interface StairPlacement {
 }
 
 export interface DeckModel {
+  /** Derived consultation geometry only; never parsed from saved input. */
+  coverGuardColumns?: {id:string;x:number;y:number;widthFt:number}[];
   points: DeckPoint[];
   area: number;
   perimeter: number;
@@ -246,7 +250,7 @@ const DEFAULT_SHAPE: DeckPoint[] = [
   { x: 16, y: 12 },
   { x: 0, y: 12 },
 ];
-const STOCK_LENGTHS = [8, 10, 12, 16, 20];
+const STOCK_LENGTHS:number[] = [...DECK_FRAMING_STOCK_FT];
 const BOARD_STOCK_LENGTHS = [8, 12, 16, 20];
 const JOIST_SPACING = 1;
 const BEAM_TARGET_SPACING = 10;
@@ -577,7 +581,7 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
   // attachment side while also forcing a rear support beam/post line.
   const needsHouseSupportBeam = attachment === 'brick' || isFreestanding;
   const boardRun = String(inputs.boardRun ?? 'width') === 'projection' ? 'projection' : 'width';
-  const joistDirection = boardRun === 'width' ? 'vertical' : 'horizontal';
+  const joistDirection:DeckModel['joistDirection'] = boardRun === 'width' ? 'vertical' : 'horizontal';
   const deckingDirection = boardRun === 'width' ? 'horizontal' : 'vertical';
   const segments = edgeSegments(points);
   const explicitHouseEdges = parseIndexArray(inputs.houseEdgeIndices).filter((index) => index < segments.length);
@@ -686,9 +690,10 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
     ? requestedJoistSize : automaticJoistSize;
 
   const baseJoistAxisPositions = generateJoistPositions(joistDirection === 'vertical' ? minX : minY, joistDirection === 'vertical' ? maxX : maxY);
-  // Continuous flat nailers provide finish backing. Do not invent upright
-  // joists at fixed 5-in / 2-in offsets as a proxy for that physical lumber.
-  const joistAxisPositions = baseJoistAxisPositions;
+  const finishSupportInputs={points,edgeSegments:segments,joistDirection,pictureFrameSegments,
+    pictureFrameCount,breakerBoardCount,breakerBoardPositions,pictureFrameFaceFts,breakerFaceFts,
+    fasciaThicknessFt,joistSize,houseEdgeIndices,pictureFrameHouseSide};
+  const joistAxisPositions=layoutFinishSupportJoists(finishSupportInputs,baseJoistAxisPositions,JOIST_SPACING);
   const rimCuts=planRimPlies(points,segments);
   const joistCuts=planJoistCuts(points,segments,joistDirection,joistAxisPositions,rimCuts);
   const joistLengthsRaw=joistCuts.map(cut=>cut.lengthFt);
@@ -808,9 +813,8 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
   const bandSegments = accumulateGroups(rimCuts.map(cut=>cut.lengthFt));
   const doubleBandLf = round2(rimCuts.reduce((sum,cut)=>sum+cut.lengthFt,0));
   const blockingRows = Math.max(0, pictureFrameCount) + Math.max(0, breakerBoardCount);
-  const finishSupport=planDeckFinishSupport({points,edgeSegments:segments,joistDirection,
-    joistPositions:joistAxisPositions,pictureFrameSegments,pictureFrameCount,breakerBoardCount,breakerBoardPositions,
-    pictureFrameFaceFts,breakerFaceFts,fasciaThicknessFt,joistSize,houseEdgeIndices,pictureFrameHouseSide,finishSupportMethod:inputs.finishSupportMethod==='lowered-carriers'?'lowered-carriers':'direct'});
+  const finishSupport=planDeckFinishSupport({...finishSupportInputs,joistPositions:joistAxisPositions,
+    finishSupportMethod:inputs.finishSupportMethod==='lowered-carriers'?'lowered-carriers':'direct'});
   const blockingLf = round2(finishSupport.totalLinearFt+finishSupport.carriers.reduce((sum,p)=>sum+p.lengthFt,0));
   const blockingCount = finishSupport.pieces.length+finishSupport.carriers.length;
   const blockingBoardCount = [...finishSupport.stock,...finishSupport.carrierStock].reduce((sum,stock)=>sum+stock.quantity,0);
@@ -1011,6 +1015,7 @@ export function buildLowerTierDeckModel(inputs: DeckInputs): DeckModel | null {
     stairRailingLeft: inputs.lowerStairRailingLeft ?? inputs.stairRailingLeft,
     stairRailingRight: inputs.lowerStairRailingRight ?? inputs.stairRailingRight,
     manualRailingEdges: inputs.lowerManualRailingEdges || JSON.stringify([]),
+    railCoverage: inputs.lowerRailCoverage ?? inputs.railCoverage,
     houseEdgeIndices: inputs.lowerHouseEdgeIndices || inputs.houseEdgeIndices || JSON.stringify([]),
     customBeamYs: inputs.lowerCustomBeamYs || JSON.stringify([]),
     stairEdgeIndex: inputs.lowerStairEdgeIndex ?? -1,

@@ -8,6 +8,7 @@ import { buildConstructionDrawingSet } from './constructionCad';
 import {planStudioWoodRoof} from './studioWoodRoof';
 import {buildWoodRoofReviewDrawings} from './woodRoofCad';
 import { buildEnclosureConstructionSheets } from './constructionEnclosureCad';
+import {buildPropertySitePlanSheets} from './propertySitePlanCad';
 import {buildStairProposalSheets} from './stairProposalCad';
 
 /** One entry point for UI review and both download buttons. Studio's full
@@ -16,14 +17,22 @@ export function buildProjectConstructionDrawingSet(
   values: Parameters<typeof buildConstructionDrawingSet>[0], items: MaterialItem[],
   options: Parameters<typeof buildConstructionDrawingSet>[2] & {engineeringProposal?:boolean} = {},
 ) {
-  // Crew mode includes lightweight cover/wall context on its overview. The
-  // enclosure booklet and engineering registers are an explicit detail option.
+  // Crew mode includes cover setout and applicable privacy elevations. The
+  // glazing booklet and engineering registers are an explicit detail option.
   const wood=options.project?planStudioWoodRoof({...options.project,values}):null;
   const appendWood=(drawing:ReturnType<typeof buildConstructionDrawingSet>)=>{
-    if(wood){drawing.issues=[...new Set([...drawing.issues,...wood.issues])];if(wood.model){const review=buildWoodRoofReviewDrawings(wood.values,wood.model,wood.issues);drawing.sheets.push(...review.sheets);drawing.warnings.push(...review.warnings);drawing.assemblyPartIds=[...new Set([...(drawing.assemblyPartIds??[]),...(review.assemblyPartIds??[])])];drawing.assemblyConnectionIds=[...new Set([...(drawing.assemblyConnectionIds??[]),...(review.assemblyConnectionIds??[])])];}}return drawing;
+    if(wood){drawing.issues=[...new Set([...drawing.issues,...wood.issues])];if(wood.model){const review=buildWoodRoofReviewDrawings(wood.values,wood.model,wood.issues);drawing.sheets.push(...review.sheets);drawing.warnings.push(...review.warnings);drawing.assemblyPartIds=[...new Set([...(drawing.assemblyPartIds??[]),...(review.assemblyPartIds??[])])];drawing.assemblyConnectionIds=[...new Set([...(drawing.assemblyConnectionIds??[]),...(review.assemblyConnectionIds??[])])];}}if(options.project) drawing.sheets.push(...buildPropertySitePlanSheets({...options.project,values}));return drawing;
   };
-  if ((options.mode ?? 'crew') === 'crew') return appendWood(buildConstructionDrawingSet(values, items, options));
   const enclosure = buildEnclosureConstructionSheets(values, options.project);
+  if ((options.mode ?? 'crew') === 'crew') {
+    const coverSheets = enclosure.sheets.filter(s => s.purpose === 'cover');
+    const drawing = buildConstructionDrawingSet(values, items, { ...options,
+      issues: [...(options.issues ?? []), ...enclosure.issues],
+      extraSheets: [...(options.extraSheets ?? []), ...coverSheets],
+    });
+    drawing.warnings = [...new Set([...drawing.warnings, ...enclosure.warnings])];
+    return appendWood(drawing);
+  }
   const proposal=options.engineeringProposal?buildStairProposalSheets(values,options.project):{sheets:[],issues:[],warnings:[],partIds:[]};
   const notchSheets:ConstructionSheet[]=[];
   for(const [i,m] of [buildDeckModel(values),buildLowerTierDeckModel(values)].entries()){

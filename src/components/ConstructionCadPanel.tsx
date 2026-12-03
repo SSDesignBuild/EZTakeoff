@@ -26,7 +26,7 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
   const [scope, setScope] = useState<'all' | 'current'>('all');
   const [busy, setBusy] = useState(false), [status, setStatus] = useState('');
   const [sheetKind, setSheetKind] = useState<'drawings' | 'schedules' | 'all'>('all');
-  const [zoom, setZoom] = useState(0);
+  const [zoom, setZoom] = useState(-1);
   const id = useId(), sheetButtons = useRef(new Map<string, HTMLButtonElement>());
   // Preview and vector downloads use one shared set. Viewing scope never
   // alters model geometry or the complete part/connection CSV.
@@ -120,7 +120,10 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
     </fieldset>
     <p className="order-review-status" role="status" aria-live="polite" aria-atomic="true">{status}</p>
     {previewError && <p role="alert" className="order-review-error">{previewError}</p>}
-    {drawing && drawing.issues.length > 0 && <div role="alert" className="order-review-error"><strong>Open project items — separate from the drawings. Resolve before installer or order downloads.</strong><ul>{drawing.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul></div>}
+    {drawing && drawing.issues.length > 0 && <details className="project-open-checks" id="project-open-checks">
+      <summary>{new Set(drawing.issues).size} checks before installer or order export</summary>
+      <ul>{[...new Set(drawing.issues)].map(issue => <li key={issue}>{issue}</li>)}</ul>
+    </details>}
     {blocked && !previewError && !drawing?.issues.length && <p role="alert" className="order-review-error">Installer and order downloads remain blocked. Project drawings and the status register remain available.</p>}
     {open && drawing && <>
       {mode === 'crew' && <nav className="cad-sheet-nav" aria-label="Crew planbook sheets" onKeyDown={navigateSheets}>
@@ -143,11 +146,11 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
           {visibleSheets.map(entry => <option value={entry.id} key={entry.id}>{entry.id} — {entry.title}</option>)}
         </select></label>}
         <label>Zoom<select aria-label="Drawing preview zoom" value={zoom} onChange={event => setZoom(Number(event.target.value))}>
-          <option value={0}>Fit width</option><option value={1}>100%</option><option value={1.5}>150%</option><option value={2}>200%</option>
+          <option value={-1}>Fit page</option><option value={0}>Fit width</option><option value={1}>100%</option><option value={1.5}>150%</option><option value={2}>200%</option>
         </select></label>
       </div>
       {sheet && <div id={`${id}-preview`} className="cad-sheet-preview" tabIndex={0} aria-label={`${sheet.title} drawing preview; scroll to inspect at larger zoom`}>
-        <div data-testid="construction-cad-sheet" style={{ width: zoom ? sheet.width * zoom : '100%' }}
+        <div data-testid="construction-cad-sheet" className={zoom===-1?'cad-fit-page':undefined} style={zoom===-1?undefined:{width:zoom ? sheet.width * zoom : '100%'}}
           dangerouslySetInnerHTML={{ __html: svg.replace('<svg ', '<svg style="display:block;width:100%;height:auto" ') }} />
       </div>}
     </>}

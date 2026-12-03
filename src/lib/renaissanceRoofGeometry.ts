@@ -52,13 +52,17 @@ export function planDolceGableInfill(input:{
   roofWidthFt:number;
   ridgeRiseFt:number;
   roofPanelThicknessFt:number;
+  /** Vertical distance from eave centerline to actual header crown. */
+  headerDropFt?:number;
 }):GableScreenInfill|null{
   const {frameWidthFt,roofWidthFt,ridgeRiseFt,roofPanelThicknessFt}=input;
   if([frameWidthFt,roofWidthFt,ridgeRiseFt,roofPanelThicknessFt].some(v=>!Number.isFinite(v))||
     frameWidthFt<=0||roofWidthFt<frameWidthFt||ridgeRiseFt<=0||roofPanelThicknessFt<=0)return null;
-  const sideRiseFt=Math.max(0,
-    ridgeRiseFt*(1-frameWidthFt/roofWidthFt)-roofPanelThicknessFt/2);
-  const peakRiseFt=Math.max(0,ridgeRiseFt-roofPanelThicknessFt/2);
+  const headerDrop=input.headerDropFt;
+  if(headerDrop!==undefined&&(!Number.isFinite(headerDrop)||headerDrop<0))return null;
+  const drop=headerDrop===undefined?roofPanelThicknessFt/2:roofPanelThicknessFt/2*Math.hypot(1,2*ridgeRiseFt/roofWidthFt)-headerDrop;
+  const sideRiseFt=Math.max(0,ridgeRiseFt*(1-frameWidthFt/roofWidthFt)-drop);
+  const peakRiseFt=Math.max(0,ridgeRiseFt-drop);
   if(peakRiseFt<=sideRiseFt+.01)return null;
   return {frameWidthFt,sideRiseFt,peakRiseFt,contour:[
     {alongFt:0,riseFt:0},

@@ -58,10 +58,22 @@ assert.ok(!c.includes('function RailStyleDiagram('));
 assert.ok(!c.includes('function CoverSilhouette('));
 assert.ok(c.includes('IntersectionObserver') && c.includes('rootMargin:') && c.includes('12000'));
 assert.ok(c.includes("onLoad={()=>{loaded.current=true;cancelTimeout();}}"));
-const photos=read('src/data/consultationPhotos.ts');
-assert.ok(photos.includes('images.squarespace-cdn.com'));
-assert.ok(photos.includes('sunsolutions1.com'));
-assert.ok(!photos.includes('images.unsplash.com'));
+const {coverPhotos}=load('src/data/consultationPhotos');
+const photoSources=read('docs/RENAISSANCE_DRAWING_REFERENCES.md');
+const sole=coverPhotos['Solé'],soleBytes=fs.readFileSync(path.join(root,'public',sole.url));
+assert.equal(soleBytes.toString('ascii',0,4),'RIFF');assert.equal(soleBytes.toString('ascii',8,12),'WEBP');
+assert.equal(sole.source,'https://www.renaissancepatio.com/patio-image-gallery/dolce/');
+assert.ok(photoSources.includes('116A4640-768x512.jpg'));
+for(const family of ['Moderno','Contempo','Classico','Fresco','Aria']){
+  const photo=coverPhotos[family];
+  const local=family.toLowerCase()+'-installation.webp';
+  assert.equal(photo.url,'/assets/renaissance/'+local);
+  const bytes=fs.readFileSync(path.join(root,'public',photo.url));
+  assert.equal(bytes.toString('ascii',0,4),'RIFF');
+  assert.equal(bytes.toString('ascii',8,12),'WEBP');
+  assert.ok(photo.credit.includes(family)&&photo.source==='https://www.coloradosunroomandwindow.com/renaissance-patio-covers');
+  assert.ok(photoSources.split('\n').some(line=>line.includes(local)&&line.includes('https://images.squarespace-cdn.com/')));
+}
 const deck=read('src/components/visual3d/ManufacturerDeck3D.tsx');
 for(const part of ['DeckStructure3D','DeckStairAssembly3D','DeckSkirting3D','FinishPhotoMaterial','material-2'])
   assert.ok(deck.includes(part),'3D deck should include '+part);

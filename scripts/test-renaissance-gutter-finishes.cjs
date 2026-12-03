@@ -109,10 +109,10 @@ assert.ok(mat.includes('material-2')&&mat.includes('material-3'),
   'the roof top and underside must be independent materials');
 assert.ok(mat.includes('useCeilingPhoto')&&mat.includes('getCoverCeilingPhoto')&&mat.includes('SRGBColorSpace'));
 for(const color of ['mahogany','hickory'])assert.ok(fs.existsSync(path.resolve(root,'public/assets/renaissance/'+color+'-ceiling.webp')));
-assert.ok(picker.includes('coverRoofColors.map')&&picker.includes('coverCeilingFinishes.map'));
-assert.ok(picker.includes("const hasInsulatedPanels=['solid-studio','solid-truss-ends','full-trusses'].includes(selected.family)"));
-assert.ok((picker.match(/\{hasInsulatedPanels&&<div>/g)||[]).length===2,
-  'Roof and ceiling finish choices must not appear on Aria, Fresco or Solé');
+const dock=read('src/components/ConsultationFinishDock.tsx');
+assert.ok(dock.includes('coverRoofColors.map')&&dock.includes('coverCeilingFinishes.map'));
+assert.ok(!picker.includes('coverRoofColors.map')&&!picker.includes('coverCeilingFinishes.map'),'Finish pickers appear only in the live dock');
+assert.ok(dock.includes("['solid-studio','solid-truss-ends','full-trusses'].includes(cover.family)")&&dock.includes("...(solid?[{id:'roof'"),'Restrict roof and ceiling choices to insulated panels');
 assert.ok(renderer.includes("attached&&shape==='studio'&&isSolid&&<RenaissanceReceivingChannel"),
   'The 3-inch insulated roof receiver should not be used on Fresco polycarbonate');
 

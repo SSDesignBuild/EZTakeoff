@@ -1,3 +1,4 @@
+import { projectConstructionPreferences } from './constructionPreferences';
 import { hasScreenWalls,hasSunroomWalls } from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { buildDeckModel, buildLowerTierDeckModel } from './deckModel';
@@ -11,10 +12,12 @@ import {
 } from './deckTrimSelection';
 import { currentEliteSunroomSettings, type EliteSunroomFinish } from './eliteSunroomStudio';
 import { readSiteConcreteAreas } from './siteConcrete';
+import { parseDeckGates } from './deckGates';
+import { readLightingSettings } from './lightingAddons';
 
 export type FinishDockValues = ConsultationProject['values'];
 export type FinishDockCategory = 'deck'|'picture-frame'|'breaker'|'stairs'|'fascia'|
-  'risers'|'drink-rail'|'railing'|'cover'|'screen'|'sunroom'|'concrete'|'add-ons';
+  'risers'|'drink-rail'|'railing'|'cover'|'wood'|'screen'|'sunroom'|'concrete'|'add-ons'|'skirting'|'privacy'|'gates'|'house';
 export interface FinishDockTab {
   id:string;
   label:string;
@@ -50,9 +53,9 @@ export interface BoardFinishState {
 export const FINISH_DOCK_LABELS:Record<FinishDockCategory,string> = {
   deck:'Main deck', 'picture-frame':'Picture frame', breaker:'Breaker boards',
   stairs:'Stairs', fascia:'Fascia', risers:'Risers', 'drink-rail':'Drink rail',
-  railing:'Railing', cover:'Patio cover',
-  screen:'Screen room color', sunroom:'Sunroom color',
-  concrete:'Concrete', 'add-ons':'Add-ons',
+  railing:'Railing', wood:'Wood roof', cover:'Patio cover',
+  screen:'Screen room', sunroom:'Sunroom',
+  concrete:'Concrete', 'add-ons':'Lighting', skirting:'Skirting', privacy:'Privacy wall', gates:'Gates', house:'House context',
 };
 const flag=(value:unknown,fallback=false)=>value===undefined?fallback:
   value===true||String(value)==='true';
@@ -71,12 +74,10 @@ const tab=(category:FinishDockCategory):FinishDockTab=>({
 });
 export function finishDockCategoryTabs(category:FinishDockCategory):FinishDockTab[] {
   if(category==='railing')return [
-    {id:'railing-style',label:'Railing style',category,mode:'style'},
-    {id:'railing-color',label:'Railing color',category,mode:'color'},
+    {id:'railing-style',label:'Railing',category,mode:'style'},
   ];
   if(category==='cover')return [
-    {id:'cover-style',label:'Patio cover style',category,mode:'style'},
-    {id:'cover-color',label:'Patio cover color',category,mode:'color'},
+    {id:'cover-style',label:'Patio cover',category,mode:'style'},
   ];
   if(category==='concrete')return [
     {id:'concrete-style',label:'Concrete style',category,mode:'style'},
@@ -115,10 +116,18 @@ export function getFinishDockTabs(project:ConsultationProject):FinishDockTab[] {
     if(hasSunroomWalls(project))result.push(tab('sunroom'));
   }
   if(readSiteConcreteAreas(project.values.siteConcreteAreas).length)result.push(...finishDockCategoryTabs('concrete'));
-  const fixtureFields=['lightingPostFixture','lightingPostCapFixture','lightingStairFixture','lightingDeckFixture'];
-  if(fixtureFields.some(key=>!['','none'].includes(text(project.values[key])))||
-    Number(project.values.patioFanCount)>0||Number(project.values.patioCanLightCount)>0)
-    result.push(tab('add-ons'));
+  if(project.coverFamily==='none'&&flag(project.values.woodRoofEnabled)){
+    result.push(tab('wood'));
+    if(project.values.woodEnclosure==='screen')result.push(tab('screen'));
+    if(project.values.woodEnclosure==='sunroom')result.push(tab('sunroom'));
+  }
+  if(flag(project.values.skirtingEnabled)||flag(project.values.lowerSkirtingEnabled))result.push(tab('skirting'));
+  if(parseDeckGates(project.values.deckGateEntries).length)result.push(tab('gates'));
+  if(project.coverFamily!=='none'&&Object.values(project.coverPrivacyWallGaps??{}).some(Boolean))result.push(tab('privacy'));
+  if(flag(project.values.houseContextEnabled))result.push(tab('house'));
+  const lights=readLightingSettings(project.values);
+  if([lights.lightingPostFixture,lights.lightingPostCapFixture,lights.lightingStairFixture,lights.lightingDeckFixture].some(id=>id!=='none')||
+    lights.patioFanCount||lights.patioCanLightCount||Number(project.values.woodFans)||Number(project.values.woodLights)||Number(project.values.woodOutlets))result.push(tab('add-ons'));
   return result;
 }
 
@@ -240,6 +249,18 @@ export function getOverheadAddonFinish(values:FinishDockValues,kind:'fan'|'can-l
   return text(values[fan?'patioFanFinish':'patioCanLightFinish'],fan?'black':'white');
 }
 
+export function selectStudioWoodRoof(project:ConsultationProject):Partial<ConsultationProject>{
+  const v=project.values;
+  if(flag(v.woodRoofEnabled)&&project.coverFamily==='none')return {};
+  const deck=buildDeckModel(v);
+  const enclosure=project.coverFamily!=='none'&&hasSunroomWalls(project)?'sunroom':
+    project.coverFamily!=='none'&&hasScreenWalls(project)?'screen':v.woodEnclosure??'none';
+  return {coverFamily:'none',kind:'deck',values:{...projectConstructionPreferences({}),
+    woodBase:'deck',woodOriginX:deck.minX,woodOriginZ:deck.minY,
+    woodWidthFt:Math.max(4,Math.min(48,deck.maxX-deck.minX)),woodDepthFt:Math.max(4,Math.min(40,deck.maxY-deck.minY)),
+    woodBaseY:Number(v.deckHeight??5),woodRakeFt:0,...v,woodEnclosure:enclosure,woodRoofEnabled:true}};
+}
+
 export function coverFinishStyleIssue(project:ConsultationProject,id:CoverFamily):string|undefined {
   if(hasSunroomWalls(project)&&!['Moderno','Contempo','Classico'].includes(id))
     return 'The selected Elite sunroom needs a solid patio cover. Change the room type in details first.';
@@ -250,7 +271,7 @@ export function changeCoverFinishStyle(project:ConsultationProject,id:CoverFamil
   if(project.coverFamily===id)return {};
   const item=coverVisualProducts.find(style=>style.id===id);
   if(!item||coverFinishStyleIssue(project,id))return {};
-  return {coverFamily:item.id,kind:item.id==='none'?'deck':'covered-deck',
+  return {...(id!=='none'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')?{values:{...project.values,woodRoofEnabled:false}}:{}),coverFamily:item.id,kind:item.id==='none'?'deck':'covered-deck',
     coverColor:item.colors.includes(project.coverColor)?project.coverColor:item.colors[0],
     coverRoofStyle:item.roofStyles.includes(project.coverRoofStyle??'studio')?project.coverRoofStyle:'studio',
     coverAccentEnd:['Contempo','Classico'].includes(item.id)?'curved':'straight',

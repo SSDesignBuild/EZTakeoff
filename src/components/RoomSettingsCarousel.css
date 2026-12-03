@@ -1,0 +1,145 @@
+.room-carousel {
+  container-type: inline-size;
+  min-width: 0;
+  margin-block: clamp(.7rem, 2vw, 1.35rem) .4rem;
+}
+.room-carousel-stage {
+  --card-gap: .65rem;
+  --card-width: 100%;
+  display: grid;
+  grid-template-columns: 2.15rem minmax(0,1fr) 2.15rem;
+  align-items: center;
+  gap: .25rem;
+}
+.room-carousel-track {
+  position: relative;
+  grid-column: 2;
+  display: flex;
+  align-items: stretch;
+  gap: var(--card-gap);
+  min-width: 0;
+  height: min(max(13.5rem, var(--room-content-height, 14.25rem)),var(--room-available-height,100vh));
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  border-radius: .95rem;
+}
+.room-carousel-track::-webkit-scrollbar { display: none; }
+.room-carousel-track > [data-card-title] {
+  flex: 0 0 var(--card-width);
+  min-width: 0;
+  box-sizing: border-box;
+  scroll-snap-align: start;
+  border: 1px solid var(--gold-line,#ae8c4c);
+  border-radius: .95rem;
+  background: var(--card-face,var(--panel,#171c1d));
+}
+.room-card-content { min-width: 0; max-height:100%; overflow-y:auto; overscroll-behavior-y:contain; scrollbar-width:thin; }
+.workspace-app .room-carousel .room-settings-group-title {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 2.9rem;
+  margin: 0;
+  padding: .6rem .9rem;
+  border-radius: .9rem .9rem 0 0;
+  border-bottom: 1px solid var(--gold-line,#ae8c4c);
+  background: var(--card-heading,linear-gradient(115deg,#172426 55%,#695129 88%,#c99d53));
+  color: #fff;
+  font-size: clamp(1.12rem, 2vw, 1.33rem);
+  line-height: 1.12;
+  position:sticky;top:0;z-index:1;
+}
+.workspace-app .room-carousel .room-settings-group-title .room-icon {
+  width: 1.45rem;
+  height: 1.45rem;
+  color: #f8d27a;
+}
+.workspace-app .room-carousel .room-card-content > .room-settings-fields {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  align-content: start;
+  gap: .52rem;
+  padding: .82rem .8rem .95rem;
+}
+.workspace-app .room-carousel .room-settings-fields > label:not(:has(input[type='checkbox'])) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: .25rem;
+  align-items: center;
+  line-height: 1.22;
+}
+.workspace-app .room-carousel .room-settings-fields :is(select,input:not([type='checkbox']),output) {
+  min-height: 2.25rem;
+  max-width: 100%;
+  background: var(--field-surface);
+  color: var(--field-ink);
+  -webkit-text-fill-color: var(--field-ink);
+}
+.workspace-app .room-carousel .room-card-arrow {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.room-card-arrow--prev { grid-column: 1; grid-row: 1; }
+.room-card-arrow--next { grid-column: 3; grid-row: 1; }
+.room-card-arrow span {
+  display: grid; place-items: center;
+  width: 1.95rem; height: 1.95rem;
+  border: 1.5px solid var(--gold-line,#ae8c4c);
+  border-radius: 50%;
+  background: var(--panel-strong);
+  font: 1.7rem/.8 Arial,sans-serif;
+}
+.room-card-dots { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; }
+.workspace-app .room-card-dots button {
+  display: grid; place-items:center;
+  width: 1.5rem; min-width: 0; min-height: 2.2rem;
+  padding: 0; border: 0; background: transparent; cursor:pointer;
+}
+.room-card-dots button::before {
+  content:''; width:.48rem; height:.48rem; background:var(--muted);
+  opacity:.62; border-radius:50%;
+}
+.room-card-dots button[aria-current]::before {
+  opacity:1;
+  background:var(--gold-fill,linear-gradient(#ffdd80,#cf952b));
+  box-shadow:0 0 0 1px #927233;
+}
+.workspace-app .room-config .room-section-picker button[aria-pressed='true'] {
+  color:#19160e;
+  background:var(--gold-fill,linear-gradient(#ffdf8a,#d59b37));
+}
+.workspace-app .room-config .room-save-action.primary-btn {
+  color:#19160e;
+  background:var(--gold-fill,linear-gradient(#ffdf8a,#d59b37));
+}
+@container (min-width: 40rem) {
+  .room-carousel-stage { --card-width: calc((100% - var(--card-gap)) / 2); }
+}
+@container (min-width: 54rem) {
+  .room-carousel-stage { --card-width: calc((100% - 2 * var(--card-gap)) / 3); }
+  .room-carousel-track:has(> [data-room-group='layout']) > :nth-child(3n+1) { --card-width:calc((100% - 2 * var(--card-gap)) * .28); }
+  .room-carousel-track:has(> [data-room-group='layout']) > :nth-child(3n+2) { --card-width:calc((100% - 2 * var(--card-gap)) * .30); }
+  .room-carousel-track:has(> [data-room-group='layout']) > :nth-child(3n) { --card-width:calc((100% - 2 * var(--card-gap)) * .42); }
+  .workspace-app .room-carousel .room-settings-fields > label:not(:has(input[type='checkbox'])) {
+    grid-template-columns:minmax(0,.76fr) minmax(0,1.35fr);
+    font-size:.8rem;
+  }
+  .workspace-app .room-carousel [data-room-group='system'] .room-settings-fields > label:not(:has(input[type='checkbox'])) {grid-template-columns:minmax(0,1fr);}
+  .workspace-app .room-carousel .room-settings-fields :is(select,input:not([type='checkbox']),output) {
+    min-height:1.75rem;
+  }
+  .room-carousel .room-transom-pair {grid-template-columns:minmax(0,1fr);}
+  .room-carousel .room-transom-pair > label.form-field {display:grid;grid-template-columns:minmax(0,.76fr) minmax(0,1.35fr);}
+}

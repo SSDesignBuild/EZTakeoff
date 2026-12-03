@@ -1,0 +1,1 @@
+{"name":"eztakeoff-isolated-security-qa","version":"1.0.0","private":true,"dependencies":{"@electric-sql/pglite":"0.3.14"}}

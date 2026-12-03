@@ -19,6 +19,23 @@ export function memberFootprint(from:DeckPoint,to:DeckPoint,widthFt:number):Deck
   return [{x:from.x+nx,y:from.y+ny},{x:to.x+nx,y:to.y+ny},
     {x:to.x-nx,y:to.y-ny},{x:from.x-nx,y:from.y-ny}];
 }
+export function planBeamPlies(deck:Pick<DeckModel,'beamLines'|'angledBeamLines'|'joistDirection'>):FramingCut[]{
+  const vertical=deck.joistDirection==='vertical';
+  const beams=deck.beamLines.flatMap((line,index)=>line.segments.map((segment,i)=>({id:`B${index+1}-S${i+1}`,
+    from:vertical?{x:segment.startX,y:line.y}:{x:line.y,y:segment.startX},
+    to:vertical?{x:segment.endX,y:line.y}:{x:line.y,y:segment.endX}})))
+    .concat(deck.angledBeamLines.map(line=>({id:`BA${line.edgeIndex+1}`,from:line.start,to:line.end})));
+  return beams.flatMap(beam=>{
+    const dx=beam.to.x-beam.from.x,dy=beam.to.y-beam.from.y,lengthFt=Math.hypot(dx,dy);
+    if(lengthFt<eps)return [];
+    return [0,1].map(ply=>{
+      const offset=(ply-.5)*FRAMING_PLY_FT/lengthFt;
+      const from={x:beam.from.x-dy*offset,y:beam.from.y+dx*offset};
+      const to={x:beam.to.x-dy*offset,y:beam.to.y+dx*offset};
+      return {id:`${beam.id}-P${ply+1}`,from,to,footprint:memberFootprint(from,to,FRAMING_PLY_FT),lengthFt,widthFt:FRAMING_PLY_FT,ply};
+    });
+  });
+}
 function intersection(subject:readonly P[],clip:readonly P[]):P[]{
   const boundary=area(clip)<0?[...clip].reverse():clip;
   let result=[...subject];

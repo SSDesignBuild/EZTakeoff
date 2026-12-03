@@ -405,7 +405,9 @@ export function RenaissanceContinuousProjectionTruss({rear,nose,color,endStyle,a
   rear:[number,number,number];nose:[number,number,number];color:string;
   endStyle:RenaissanceTrussEndStyle;availableTailFt?:number;
 }){
-  const length=nose[2]-rear[2];
+  const dx=nose[0]-rear[0],dz=nose[2]-rear[2];
+  const length=Math.hypot(dx,dz);
+  const yaw=Math.atan2(dx,dz);
   const rise=nose[1]-rear[1];
   const width=inchToFoot(RENAISSANCE_TRUSS.outsideWidthIn);
   const height=inchToFoot(RENAISSANCE_TRUSS.outsideHeightIn);
@@ -420,7 +422,7 @@ export function RenaissanceContinuousProjectionTruss({rear,nose,color,endStyle,a
   useEffect(()=>()=>{geometry?.dispose();},[geometry]);
   if(!geometry)return null;
   return <mesh name={'continuous-'+endStyle+'-renaissance-truss'}
-    geometry={geometry} position={[rear[0],rear[1],rear[2]]}
+    geometry={geometry} position={[rear[0],rear[1],rear[2]]} rotation={[0,yaw,0]}
     castShadow receiveShadow>
     <meshStandardMaterial color={color} metalness={paintedMetalness(color,.4)} roughness={.3}
       side={THREE.DoubleSide}/>

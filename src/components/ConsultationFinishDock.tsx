@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { DraftNumberInput } from './DraftNumberInput';
+import { WorkspaceIcon } from './WorkspaceIcon';
 import type { ConsultationProject } from '../lib/consultationProject';
 import {
   deckVisualProducts, deckCollections, getDeckVisualProduct, selectableRailProducts,
@@ -20,6 +22,7 @@ import {
   DEFAULT_CONCRETE_BORDER_WIDTH_IN, resolveConcreteAppearance,
 } from '../lib/sikaConcreteCatalog';
 import { getLightingOptions, getOverheadAddonAvailability, planLightingAddons } from '../lib/lightingAddons';
+import { PATIO_FAN_DIAMETERS_IN, readPatioFanDiameterIn } from '../lib/studioOverheadLayout';
 import { getLightingProduct } from '../data/lightingCatalog';
 import './ConsultationFinishDock.css';
 
@@ -33,8 +36,9 @@ interface DockChoice {
   reason?:string;
   sourceUrl?:string;
   visual?:'label';
+  grain?:boolean;
 }
-type AddonMode='fans'|'can-lights'|'post'|'post-cap'|'stair'|'deck';
+type AddonMode='fans'|'can-lights'|'outlets'|'post'|'post-cap'|'stair'|'deck';
 const human=(value:string)=>value.replace(/-/g,' ').replace(/\b\w/g,letter=>letter.toUpperCase());
 const boardName=(value:string)=>{
   const board=getDeckVisualProduct(value);
@@ -59,7 +63,7 @@ function ChoicePreview({choice}:{choice:DockChoice}){
   const [failed,setFailed]=useState(false);
   useEffect(()=>setFailed(false),[choice.image]);
   return <span className={'finish-dock-sample'+(choice.visual==='label'?' finish-dock-sample--label':'')}
-    style={choice.color?{background:choice.color}:undefined}>
+    style={choice.color?{backgroundColor:choice.color,backgroundImage:choice.grain?'repeating-linear-gradient(7deg, #0000 0px, #00000013 1px, #ffffff0d 2px, #0000 5px), repeating-linear-gradient(1deg, #ffffff10 0px, #0000 3px, #00000016 5px, #0000 9px)':undefined}:undefined}>
     {choice.image&&!failed?<img src={choice.image} alt="" loading="lazy"
       onError={()=>setFailed(true)} referrerPolicy="no-referrer"/>:
       !choice.color&&<span>{choice.visual==='label'?choice.label:
@@ -142,11 +146,16 @@ export interface ConsultationFinishDockProps {
   onChange:(patch:Partial<ConsultationProject>)=>void;
   /** Layout-dependent additions open the corresponding existing editor. */
   onRequestDetails?:(section:string)=>void;
+  details?:ReactNode;
+  detailSection?:string|null;
+  onShowFinishes?:()=>void;
+  projectMenu?:ReactNode;
+  onEditLayout?:()=>void;
 }
 
 /** A compact catalog at the bottom of the live 3D workbench. Every selection
  * updates the same saved project values used by drawings and takeoff. */
-export function ConsultationFinishDock({project,onChange,onRequestDetails}:ConsultationFinishDockProps){
+export function ConsultationFinishDock({project,onChange,onRequestDetails,details,detailSection,onShowFinishes,projectMenu,onEditLayout}:ConsultationFinishDockProps){
   const uid=useId().replace(/:/g,'');
   const [activeId,setActiveId]=useState('deck');
   const [revealed,setRevealed]=useState<FinishDockCategory|null>(null);
@@ -157,7 +166,37 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
   const [announcement,setAnnouncement]=useState('');
   const tabsRef=useRef<HTMLDivElement>(null);
   const addButton=useRef<HTMLButtonElement>(null);
-  const installedTabs=useMemo(()=>getFinishDockTabs(project),[project.values,project.coverFamily,project.coverScreenStyle,project.coverWallSections]);
+  const addMenu=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!menuOpen)return;
+    const placeMenu=()=>{
+      const menu=addMenu.current, anchor=addButton.current;
+      if(!menu||!anchor)return;
+      const box=anchor.getBoundingClientRect();
+      const viewport=window.visualViewport;
+      const top=viewport?.offsetTop??0;
+      const headerBottom=document.querySelector('.workspace-header')?.getBoundingClientRect().bottom??top;
+      const above=box.top-Math.max(top,headerBottom);
+      const below=top+(viewport?.height??window.innerHeight)-box.bottom;
+      menu.dataset.side=below>=above?'below':'above';
+      menu.style.maxHeight=Math.max(0,Math.max(above,below)-16)+'px';
+    };
+    placeMenu();
+    const closeOutside=(event:PointerEvent)=>{
+      if(event.target instanceof Node&&!addMenu.current?.contains(event.target)&&!addButton.current?.contains(event.target))setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown',closeOutside);
+    window.addEventListener('scroll',placeMenu,true);
+    window.addEventListener('resize',placeMenu);
+    window.visualViewport?.addEventListener('resize',placeMenu);
+    return ()=>{
+      document.removeEventListener('pointerdown',closeOutside);
+      window.removeEventListener('scroll',placeMenu,true);
+      window.removeEventListener('resize',placeMenu);
+      window.visualViewport?.removeEventListener('resize',placeMenu);
+    };
+  },[menuOpen]);
+  const installedTabs=useMemo(()=>getFinishDockTabs(project),[project.values,project.coverFamily,project.coverScreenStyle,project.coverWallSections,project.coverPrivacyWallGaps]);
   const tabs:FinishDockTab[]=revealed&&!installedTabs.some(tab=>tab.category===revealed)
     ?[...installedTabs,...finishDockCategoryTabs(revealed).slice(0,1)]:installedTabs;
   const active=tabs.find(tab=>tab.id===activeId)??tabs[0];
@@ -167,6 +206,10 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
   const concreteIssues=active.category==='concrete'&&area?resolveConcreteAppearance(area).issues:[];
   const mode=modes[active.category]??active.mode??(active.category==='add-ons'?'post':'style');
   const activateTab=(item:FinishDockTab)=>{
+    if(item.category==='screen'||item.category==='sunroom'){
+      onRequestDetails?.('view-'+item.category);
+    }else if(['wood','privacy','skirting','gates','house'].includes(item.category))onRequestDetails?.(item.category);
+    else onShowFinishes?.();
     setActiveId(item.id);
     setModes(previous=>({...previous,[item.category]:item.mode??(item.category==='add-ons'?'post':'style')}));
   };
@@ -203,17 +246,28 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
     });
     observer?.observe(node);
     return ()=>observer?.disconnect();
-  },[active.id]);
+  },[active.id,detailSection]);
+  const selectedTab=(item:FinishDockTab)=>details?item.category===detailSection:active.id===item.id;
+  const roomView=detailSection==='screen'||detailSection==='sunroom';
+  const displayTabs=tabs;
   const tabKeys=(event:KeyboardEvent<HTMLDivElement>)=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-    const current=tabs.findIndex(tab=>tab.id===active.id);
-    const index=event.key==='Home'?0:event.key==='End'?tabs.length-1:
-      (current+(event.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length;
-    event.preventDefault();activateTab(tabs[index]);
+    const current=displayTabs.findIndex(tab=>tab.id===document.activeElement?.getAttribute('data-tab-id'));
+    const origin=current>=0?current:Math.max(0,displayTabs.findIndex(selectedTab));
+    const index=event.key==='Home'?0:event.key==='End'?displayTabs.length-1:
+      (origin+(event.key==='ArrowLeft'?-1:1)+displayTabs.length)%displayTabs.length;
+    const next=displayTabs[index];
+    if(!next)return;
+    event.preventDefault();activateTab(next);
     event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus();
   };
   const requestDetails=(section:string)=>{
     setMenuOpen(false);onRequestDetails?.(section);
+    if(['deck','skirting','gates','stairs','railing','cover','privacy','wood','house','screen','sunroom','concrete'].includes(section)){
+      const category=section as FinishDockCategory;
+      setRevealed(category);
+      setActiveId((installedTabs.find(item=>item.category===category)??finishDockCategoryTabs(category)[0]).id);
+    }
     if(!onRequestDetails)setAnnouncement('Use the design settings to edit '+section.replace(/-/g,' ')+'.');
   };
 
@@ -232,12 +286,12 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
       .filter(board=>collection==='All collections'||board.collection===collection);
     choices=[...state.matchOptions.map(option=>({id:option.value,label:option.label,
       detail:option.resolved?boardName(option.resolved):'Check the approved stair details',
-      image:getDeckVisualProduct(option.resolved)?.isVerifiedVisual?getDeckVisualProduct(option.resolved)?.swatch:undefined,
+      image:getDeckVisualProduct(option.resolved)?.swatch,grain:true,
       color:getDeckVisualProduct(option.resolved)?.approximateColor,
       visual:option.value==='open'?'label' as const:undefined,
     })),...products.map(board=>({id:board.label,label:board.color,
       detail:board.collection+' · '+(board.family==='pvc'?'PVC':'Composite')+(board.isVerifiedVisual?'':' · approximate 3D'),
-      image:board.isVerifiedVisual?board.swatch:undefined,color:board.approximateColor,sourceUrl:board.sourcePage,
+      image:board.swatch,grain:true,color:board.approximateColor,sourceUrl:board.sourcePage,
     }))];
     if(!getDeckVisualProduct(state.value)&&!state.matchOptions.some(option=>option.value===state.value))
       choices.unshift({id:state.value,label:state.value||'Existing selection',detail:'Saved material · reference unavailable'});
@@ -389,48 +443,69 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
     </label>;
     note='Sika manufacturer references. Pattern and color preview is approximate; verify a physical sample.';
   }else if(active.category==='add-ons'){
-    const addonMode:AddonMode=['fans','can-lights','post','post-cap','stair','deck'].includes(mode)?mode as AddonMode:'post';
+    const wood=values.woodRoofEnabled===true||values.woodRoofEnabled==='true';
+    const addonMode:AddonMode=['fans','can-lights','post','post-cap','stair','deck'].includes(mode)||wood&&mode==='outlets'?mode as AddonMode:'post';
     controls=<ModeButtons value={addonMode} onChange={setMode} label="Add-on category" items={[
-      {id:'fans',label:'Fans'},{id:'can-lights',label:'Can lights'},{id:'post',label:'Post lights'},
+      {id:'fans',label:wood?'Ceiling fans':'Fans'},{id:'can-lights',label:'Can lights'},
+      ...(wood?[{id:'outlets',label:'Outlets'}]:[]),{id:'post',label:'Post lights'},
       {id:'post-cap',label:'Post caps'},{id:'stair',label:'Riser lights'},{id:'deck',label:'Deck lights'},
     ]}/>;
-    if(addonMode==='fans'||addonMode==='can-lights'){
+    if(addonMode==='outlets'){
+      selectedTitle='Post outlets';
+      extra=<div className="finish-dock-inline-settings">
+        <label className="finish-dock-inline-setting">Quantity <DraftNumberInput min={0} max={20} step={1}
+          value={Number(values.woodOutlets??0)}
+          onValueChange={value=>updateValues({woodOutlets:Math.round(clamp(value,0,20))},'Outlet quantity updated')}/></label>
+      </div>;
+    }else if(addonMode==='fans'||addonMode==='can-lights'){
       const fan=addonMode==='fans',availability=getOverheadAddonAvailability(project);
-      const enabled=fan?availability.fans:availability.canLights;
-      const countKey=fan?'patioFanCount':'patioCanLightCount',finishKey=fan?'patioFanFinish':'patioCanLightFinish';
+      const enabled=wood||(fan?availability.fans:availability.canLights);
+      const countKey=wood?(fan?'woodFans':'woodLights'):(fan?'patioFanCount':'patioCanLightCount');
+      const finishKey=wood?'woodFixtureFinish':fan?'patioFanFinish':'patioCanLightFinish';
+      const maxCount=wood?(fan?12:40):fan?4:24;
+      const lightKey=wood?'woodFanLight':'patioFanLight';
       const layoutKey=fan?'patioFanLayout':'patioCanLightLayout';
-      selected=getOverheadAddonFinish(values,fan?'fan':'can-light');
+      selected=wood?(values.woodFixtureFinish==='white'?'white':'black'):getOverheadAddonFinish(values,fan?'fan':'can-light');
       choices=['black','white'].map(color=>({id:color,label:human(color),color:railingFinishSwatch(color),
         detail:fan?'Generic outdoor fan':'Generic recessed light',disabled:!enabled,reason:enabled?undefined:availability.reason}));
       selectedTitle=Number(values[countKey]??0)+' '+(fan?'fan':'can light')+(Number(values[countKey]??0)===1?'':'s');
       selectedDetail=enabled?'Generic layout · choose final fixture in details':availability.reason??'A solid patio cover is required';
       selectChoice=id=>updateValues({[finishKey]:id,[countKey]:Math.max(1,Number(values[countKey])||0)},human(id)+' '+(fan?'fan':'can light')+' selected');
       extra=<div className="finish-dock-inline-settings">
-        <label className="finish-dock-inline-setting">Quantity <input type="number" min={0} max={fan?4:24} step={1}
+        <label className="finish-dock-inline-setting">Quantity <DraftNumberInput min={0} max={maxCount} step={1}
           aria-label={fan?'Patio fan quantity':'Patio can light quantity'} value={Number(values[countKey]??0)} disabled={!enabled}
-          onChange={event=>updateValues({[countKey]:Math.round(clamp(Number(event.target.value),0,fan?4:24))},'Add-on quantity updated')}/></label>
-        <label className="finish-dock-inline-setting">Layout <select aria-label={fan?'Fan layout':'Can light layout'}
+          onValueChange={value=>updateValues({[countKey]:Math.round(clamp(value,0,maxCount))},'Add-on quantity updated')}/></label>
+        {!wood&&<label className="finish-dock-inline-setting">Layout <select aria-label={fan?'Fan layout':'Can light layout'}
           disabled={!enabled} value={String(values[layoutKey]??(fan?'centered':'grid'))}
           onChange={event=>updateValues({[layoutKey]:event.target.value},'Add-on layout updated')}>
           {(fan?['centered','front','rear']:['grid','perimeter']).map(item=><option key={item} value={item}>{human(item)}</option>)}
-        </select></label>
-        {fan&&<label className="finish-dock-inline-setting">Mount <select aria-label="Fan mounting style"
-          disabled={!enabled} value={String(values.patioFanMount??'standard')}
+        </select></label>}
+        {fan&&wood&&<label className="finish-dock-inline-setting">Drop (in) <DraftNumberInput min={6} max={48} step={1}
+          value={Number(values.woodFanDropIn??12)} onValueChange={value=>updateValues({woodFanDropIn:clamp(value,6,48)},'Fan drop updated')}/></label>}
+        {fan&&!wood&&<label className="finish-dock-inline-setting">Blade diameter <select aria-label="Fan blade diameter"
+          disabled={!enabled} value={readPatioFanDiameterIn(values.patioFanDiameterIn)}
+          onChange={event=>updateValues({patioFanDiameterIn:readPatioFanDiameterIn(event.target.value)},'Fan blade diameter updated')}>
+          <option value="auto">Auto fit</option>
+          {PATIO_FAN_DIAMETERS_IN.map(diameter=><option key={diameter} value={diameter}>{diameter} inches</option>)}
+        </select></label>}
+        {fan&&!wood&&<label className="finish-dock-inline-setting">Mount <select aria-label="Fan mounting style"
+          disabled={!enabled} value={String(values.patioFanMount??'auto')}
           onChange={event=>updateValues({patioFanMount:event.target.value},'Fan mounting style updated')}>
+          <option value="auto">Auto fit</option>
           <option value="standard">Standard · 12-inch preview drop</option>
           <option value="low-profile">Low profile · 8-inch preview drop</option>
         </select></label>}
-        {fan&&['Fresco','Classico'].includes(project.coverFamily)&&<label className="finish-dock-inline-setting">Attachment <select aria-label="Fan attachment surface"
+        {fan&&!wood&&['Fresco','Classico'].includes(project.coverFamily)&&<label className="finish-dock-inline-setting">Attachment <select aria-label="Fan attachment surface"
           disabled={project.coverFamily==='Fresco'||!enabled} value={project.coverFamily==='Fresco'?'truss':String(values.patioFanAttachment??'truss')}
           onChange={event=>updateValues({patioFanAttachment:event.target.value},'Fan attachment updated')}>
           <option value="truss">Truss · verify fan-rated support</option><option value="panel">Between trusses · approved support required</option>
         </select></label>}
         {fan&&<label className="finish-dock-inline-setting">Light <select aria-label="Fan integrated light"
-          disabled={!enabled} value={values.patioFanLight===true||values.patioFanLight==='true'?'yes':'no'}
-          onChange={event=>updateValues({patioFanLight:event.target.value==='yes'},'Fan integrated light updated')}>
+          disabled={!enabled} value={values[lightKey]===true||values[lightKey]==='true'?'yes':'no'}
+          onChange={event=>updateValues({[lightKey]:event.target.value==='yes'},'Fan integrated light updated')}>
           <option value="no">Fan only</option><option value="yes">With integrated light</option>
         </select></label>}
-        {enabled&&Number(values[countKey])>0&&<details className="finish-dock-inline-setting"><summary>Individual positions {fan?'· snap to valid fan-beam or truss':''}</summary>
+        {!wood&&enabled&&Number(values[countKey])>0&&<details className="finish-dock-inline-setting"><summary>Individual positions {fan?'· snap to valid fan-beam or truss':''}</summary>
           <p className="muted">Across is left to right; along is rear to front. Invalid locations remain unplaced and are reported. Fans snap to a valid support station.</p>
           {Array.from({length:Math.min(fan?4:24,Math.max(0,Math.round(Number(values[countKey])||0)))},(_,i)=>{const prefix=fan?'patioFan':'patioCanLight',customKey=prefix+'Custom'+i;return <div key={i} className="finish-dock-inline-settings">
             <label><input type="checkbox" checked={values[customKey]===true||values[customKey]==='true'} onChange={e=>updateValues({[customKey]:e.target.checked},'Custom fixture placement updated')}/> Fixture {i+1}: manual</label>
@@ -478,25 +553,34 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
       if(getLightingProduct(selected)?.geometryFidelity==='mounting-symbol')
         note='Placement preview; confirm the fixture profile with your supplier.';
     }
-    if(lightingPlan){
+    if(lightingPlan&&addonMode!=='outlets'&&!(wood&&(addonMode==='fans'||addonMode==='can-lights'))){
       const category=addonMode==='fans'?'fan':addonMode==='can-lights'?'can-light':addonMode;
+      const fan=category==='fan'?lightingPlan.fixtures.find(fixture=>fixture.category==='fan'):undefined;
+      if(fan)selectedDetail=Math.round(fan.sizeFt[0]*12)+' in blades · '+Math.round(fan.sizeFt[1]*12)+' in drop';
       if(lightingPlan.requestedCounts[category]>0)selectedDetail=
         lightingPlan.placedCounts[category]+' of '+lightingPlan.requestedCounts[category]+' placed · '+selectedDetail;
     }
   }
   const selectedChoice=choices.find(choice=>choice.id===selected);
   const featureItems=[
+    ...(onEditLayout?[{label:'Draw the design',action:()=>{setMenuOpen(false);onEditLayout();}}]:[]),
     {label:'Picture frame',action:()=>{
+      onShowFinishes?.();
       if(!installedTabs.some(tab=>tab.category==='picture-frame'))onChange({values:changeFinishCourseCount(values,'picture-frame',1)});
       setActiveId('picture-frame-1');setRevealed(null);setMenuOpen(false);
     }},
     {label:'Breaker boards',action:()=>{
+      onShowFinishes?.();
       if(!installedTabs.some(tab=>tab.category==='breaker'))onChange({values:changeFinishCourseCount(values,'breaker',1)});
       setActiveId('breaker-1');setRevealed(null);setMenuOpen(false);
     }},
+    {label:'Deck & trim settings',action:()=>requestDetails('deck')},
+    {label:'Skirting',action:()=>requestDetails('skirting')},
+    {label:'Gates',action:()=>requestDetails('gates')},
     {label:'Stairs',action:()=>requestDetails('stairs')},
     {label:'Railing',action:()=>installedTabs.some(tab=>tab.category==='railing')?openCategory('railing'):requestDetails('railing')},
     {label:'Patio cover',action:()=>openCategory('cover')},
+    ...(project.coverFamily!=='none'?[{label:'Cover settings',action:()=>requestDetails('cover')},{label:'Privacy wall',action:()=>requestDetails('privacy')}]:[]),
     {label:'Wood roof',action:()=>requestDetails('wood')},
     {label:'House context',action:()=>requestDetails('house')},
     {label:'Screen room',action:()=>requestDetails('screen')},
@@ -505,17 +589,21 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
     {label:'Lighting & add-ons',action:()=>openCategory('add-ons')},
   ];
   return <section className="consultation-finish-dock" aria-label="Live design finish catalog">
-    <div className="finish-dock-navigation">
+    <div className={'finish-dock-navigation workspace-tabs'+(roomView?' studio-room-navigation':'')}>
+      {projectMenu}
       <div className="finish-dock-tabs" role="tablist" aria-label="Design finish categories" ref={tabsRef} onKeyDown={tabKeys}>
-        {tabs.map(item=><button type="button" role="tab" key={item.id} id={uid+'-tab-'+item.id}
-          aria-selected={active.id===item.id} aria-controls={uid+'-panel'} tabIndex={active.id===item.id?0:-1}
-          className={active.id===item.id?'is-active':''} onClick={()=>activateTab(item)}>{item.label}</button>)}
+        {displayTabs.map(item=><button type="button" role="tab" key={item.id} id={uid+'-tab-'+item.id}
+          aria-selected={selectedTab(item)} aria-controls={uid+'-panel'} data-tab-id={item.id} tabIndex={selectedTab(item)||(!displayTabs.some(selectedTab)&&active.id===item.id)?0:-1}
+          className={!details&&active.id===item.id?'is-active':''} onClick={()=>activateTab(item)}>
+            {item.category==='screen'?'Screen rooms':item.category==='sunroom'?'Sunrooms':item.label}
+          </button>)}
       </div>
       <div className="finish-dock-add">
         <button type="button" className="finish-dock-add-button" ref={addButton}
-          aria-expanded={menuOpen} aria-controls={uid+'-add-menu'} aria-haspopup="menu"
-          onClick={()=>setMenuOpen(previous=>!previous)}><span aria-hidden="true">＋</span> Add / edit <Chevron direction="down"/></button>
-        {menuOpen&&<div className="finish-dock-add-menu" id={uid+'-add-menu'} role="menu" aria-label="Add or edit a feature"
+          aria-label="Add or edit a feature" title="Add or edit a feature" aria-expanded={menuOpen}
+          aria-controls={uid+'-add-menu'} aria-haspopup="menu"
+          onClick={()=>setMenuOpen(previous=>!previous)}><WorkspaceIcon name="plus"/></button>
+        {menuOpen&&<div ref={addMenu} className="finish-dock-add-menu" id={uid+'-add-menu'} role="menu" aria-label="Add or edit a feature"
           onKeyDown={event=>{
             if(event.key==='Escape'){setMenuOpen(false);addButton.current?.focus();return;}
             if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
@@ -530,7 +618,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
         </div>}
       </div>
     </div>
-    <div id={uid+'-panel'} role="tabpanel" aria-labelledby={uid+'-tab-'+active.id} className="finish-dock-panel">
+    {details?<div id={uid+'-panel'} role="region" aria-label="Design settings" className="finish-dock-details">{details}</div>:<div id={uid+'-panel'} role="tabpanel" aria-labelledby={uid+'-tab-'+active.id} className="finish-dock-panel">
       <div className="finish-dock-toolbar">
         <div className="finish-dock-selection">
           <span>{active.label}</span><strong title={selectedTitle}>{selectedTitle||'Choose a feature'}</strong>
@@ -539,7 +627,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
         <div className="finish-dock-controls">{controls}</div>
       </div>
       {choices.length?<DockCarousel choices={choices} selected={selected} onSelect={selectChoice}
-        label={active.label+' choices'}/>:<div className="finish-dock-empty">
+        label={active.label+' choices'}/>:mode==='outlets'?null:<div className="finish-dock-empty">
         Draw this feature to choose its finish.
         <button type="button" onClick={()=>requestDetails(active.category)}>Open design settings</button>
       </div>}
@@ -559,7 +647,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails}:Consu
           active.category==='breaker'?'breaker-boards':active.category==='deck'?'materials':active.category
         )}>Details <ExternalLinkIcon/></button>}
       </div>
-    </div>
+    </div>}
     <span className="finish-dock-sr-only" role="status" aria-live="polite">{announcement}</span>
   </section>;
 }

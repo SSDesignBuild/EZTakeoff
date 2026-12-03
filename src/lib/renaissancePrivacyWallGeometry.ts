@@ -20,6 +20,33 @@ export const PRIVACY_RECEIVER_WALL_IN=.045;
 export const PRIVACY_SPACER_HEIGHT_IN=4;
 export const PRIVACY_SPACER_DEPTH_IN=5/16;
 export const PRIVACY_SPACER_FASTENER='#10 x 3/4-inch hex';
+export type PrivacyWallMount='center'|'inside'|'outside';
+/** Shift a measured privacy assembly by 3 3/8 in from the cover-wall line.
+ * The polygon edge winding supplies the true interior normal for irregular decks. */
+export function offsetPrivacyWallRun<T extends {from:[number,number];to:[number,number];edgeIndex?:number}>(
+ run:T,center:[number,number],mount:PrivacyWallMount,polygon?:{points:{x:number;y:number}[];edgeSegments:{index:number;start:{x:number;y:number};end:{x:number;y:number}}[]},
+):T{
+ if(mount==='center')return run;
+ const dx=run.to[0]-run.from[0],dz=run.to[1]-run.from[1],length=Math.hypot(dx,dz);
+ if(length<1e-8)return run;
+ let nx=-dz/length,nz=dx/length,sign:number|undefined;
+ if(polygon&&run.edgeIndex!==undefined){
+  const edge=polygon.edgeSegments.find(item=>item.index===run.edgeIndex);
+  const area=polygon.points.reduce((sum,p,index)=>{const q=polygon.points[(index+1)%polygon.points.length];return sum+p.x*q.y-q.x*p.y;},0);
+  if(edge&&Math.abs(area)>1e-8){
+   const ex=edge.end.x-edge.start.x,ez=edge.end.y-edge.start.y,edgeLength=Math.hypot(ex,ez)||1;
+   const interiorX=(area>0?-ez:ez)/edgeLength,interiorZ=(area>0?ex:-ex)/edgeLength;
+   sign=(nx*interiorX+nz*interiorZ)>=0?1:-1;
+  }
+ }
+ if(sign===undefined){
+  const midX=(run.from[0]+run.to[0])/2,midZ=(run.from[1]+run.to[1])/2;
+  sign=(center[0]-midX)*nx+(center[1]-midZ)*nz>=0?1:-1;
+ }
+ const distance=(mount==='inside'?1:-1)*sign*(3.375/12);
+ const ox=nx*distance,oz=nz*distance;
+ return {...run,from:[run.from[0]+ox,run.from[1]+oz] as [number,number],to:[run.to[0]+ox,run.to[1]+oz] as [number,number]};
+}
 export function planPrivacyTubeCourses(heightFt:number,gapIn:PrivacyWallClearGapIn):PrivacyTubeCourse[]{
   if(!Number.isFinite(heightFt)||heightFt<=0||![2,4,6].includes(gapIn))return [];
   const tubeFt=PRIVACY_TUBE_OUTSIDE_IN/12,gapFt=gapIn/12;
@@ -35,6 +62,17 @@ export function planPrivacyTubeCourses(heightFt:number,gapIn:PrivacyWallClearGap
       upperAboveBaseFt:lower+tubeFt,
     };
   });
+}
+/** Use the lower soffit across the whole bay. The 3D receiver and CAD
+ * elevation share the same course stack and tube end setback. */
+export function planRenaissancePrivacyInfill(
+  extent: NonNullable<ReturnType<typeof privacyWallExtent>>, gapIn: PrivacyWallClearGapIn,
+) {
+  const length = Math.hypot(extent.to[0] - extent.from[0], extent.to[1] - extent.from[1]);
+  const height = Math.max(0, Math.min(extent.topFrom, extent.topTo) - .15 - extent.bottom);
+  const courses = planPrivacyTubeCourses(height, gapIn);
+  if (length < 1 || !courses.length) return null;
+  return { length, height, courses, setback: Math.max(.105, PRIVACY_RECEIVER_DEPTH_IN / 12 + .02) };
 }
 export function privacyWallHasDesign(sideGaps:Partial<Record<'front'|'left'|'right'|'rear',PrivacyWallClearGapIn>>|undefined){
   return !!sideGaps&&Object.values(sideGaps).some(g=>[2,4,6].includes(Number(g)));

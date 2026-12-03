@@ -4,15 +4,17 @@ import type { ConsultationProject } from './consultationProject';
 import { getRailVisualProduct,type RailVisualProduct } from '../data/visualCatalog';
 import { visibleEnclosureRailModel } from './renaissanceCoverWallLayout';
 import { stairEnclosureClearanceWalls } from './stairEnclosureClearance';
-import { planLevelRailingRuns,planDrinkRailPieces,railingSurfaceInsetFt,resolveDrinkRailMaterial,railPointKey } from './railingLayout';
+import { planLevelRailingRuns,planDrinkRailPieces,railingSurfaceInsetFt,resolveDrinkRailMaterial,railPointKey,railingBayLimit } from './railingLayout';
 import type { LevelRailRun } from './railingLayout';
-import { planStairRailingRuns,stairRailDatumAt,type StairRailVisualRun,type StairRailVisualPanel,type StairRailPoint3D } from './stairRailVisualGeometry';
+import { planStairRailingRuns,stairRailDatumAt,type StairRailClearanceWall,type StairRailVisualRun,type StairRailVisualPanel,type StairRailPoint3D } from './stairRailVisualGeometry';
 import { parseDeckGates } from './deckGates';
 
 /** The selected enclosure owns the same level guard runs in drawing and 3D.
  * Stair selections remain untouched. Suppression does not mutate saved inputs. */
 export function constructionDeckRailModel(model:DeckModel,project?:ConsultationProject,lowerTier=false):DeckModel{
-  return project&&!lowerTier?visibleEnclosureRailModel(model,project,Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)))):model;
+  const values=project?.values;
+  const height=lowerTier?values?.lowerDeckHeight??values?.deckHeight:values?.deckHeight;
+  return project?visibleEnclosureRailModel(model,project,Math.max(.35,Math.min(26,Number(height??5))),lowerTier):model;
 }
 export function resolveConstructionRailStyle(values:Record<string,string|number|boolean>):RailVisualProduct{
   const type=String(values.railingType??'aluminum');
@@ -28,10 +30,12 @@ export function resolveConstructionRailStyle(values:Record<string,string|number|
 export function constructionLevelRailBays(runs:readonly LevelRailRun[],postWidthFt:number){
   return runs.flatMap(run=>run.posts.slice(1).map((to,index)=>{
     const from=run.posts[index],lengthFt=Math.hypot(to[0]-from[0],to[2]-from[2]);
-    const trim=Math.min(lengthFt/3,postWidthFt/2),t=trim/Math.max(lengthFt,1e-9);
+    const squareScale=Math.max(Math.abs(to[0]-from[0]),Math.abs(to[2]-from[2]))/Math.max(lengthFt,1e-9);
+    const supports=[run.supports?.[index]??null,run.supports?.[index+1]??null];
+    const trimFrom=Math.min(lengthFt/3,supports[0]?supports[0].widthFt/2/Math.max(squareScale,1e-9):postWidthFt/2),trimTo=Math.min(lengthFt/3,supports[1]?supports[1].widthFt/2/Math.max(squareScale,1e-9):postWidthFt/2);
     const at=(f:number):[number,number,number]=>[from[0]+(to[0]-from[0])*f,from[1]+(to[1]-from[1])*f,from[2]+(to[2]-from[2])*f];
-    return {...run,id:`${run.id}-B${index+1}`,parentRunId:run.id,bayIndex:index,from,to,posts:[from,to],lengthFt,
-      clearFrom:at(t),clearTo:at(1-t),clearLengthFt:Math.max(0,lengthFt-2*trim)};
+    return {...run,id:`${run.id}-B${index+1}`,parentRunId:run.id,bayIndex:index,from,to,posts:[from,to],supports,lengthFt,
+      clearFrom:at(trimFrom/Math.max(lengthFt,1e-9)),clearTo:at(1-trimTo/Math.max(lengthFt,1e-9)),clearLengthFt:Math.max(0,lengthFt-trimFrom-trimTo)};
   }));
 }
 export function constructionStairRailBay(run:StairRailVisualRun,panel:StairRailVisualPanel,postWidthFt:number){
@@ -50,7 +54,7 @@ export function constructionStairRailBay(run:StairRailVisualRun,panel:StairRailV
     Math.hypot(to[0]-from[0],to[1]-from[1],to[2]-from[2])};
 }
 export function planConstructionRailing(model:DeckModel,values:Record<string,string|number|boolean>,heightFt:number,
- options:{project?:ConsultationProject;lowerTier?:boolean}={}){
+ options:{project?:ConsultationProject;lowerTier?:boolean;center?:readonly [number,number];enclosureWalls?:readonly StairRailClearanceWall[];omitLevel?:boolean}={}){
   const style=resolveConstructionRailStyle(values),postWidthFt=style.postWidthIn/12,topWidthFt=style.topWidthIn/12;
   const topThicknessFt=Math.max(.12,style.topHeightIn/12),guardHeightFt=Math.max(3,Math.min(3.5,Number(values.railingHeightIn??36)/12));
   const metallic=style.family==='metal',wooden=style.family==='wood',drink=style.geometry.includes('drink');
@@ -65,17 +69,18 @@ export function planConstructionRailing(model:DeckModel,values:Record<string,str
     return gate.placement==='stairs'||visible.railCoverage.some(r=>r.edgeIndex===edge.index&&r.start<=start+.05&&r.end>=start+width-.05)?[{...gate,edgeIndex:edge.index,start,end:start+width}]:[];
   });
   const insetFt=railingSurfaceInsetFt(postWidthFt,drink?drinkWidthFt:topWidthFt);
-  const levels=planLevelRailingRuns(visible,[0,0],heightFt,postWidthFt,drink?drinkWidthFt:topWidthFt,metallic?7.1:6,
+  const center=options.center??[0,0],bayLimit=railingBayLimit(values,!wooden);
+  const walls=options.enclosureWalls??(options.project&&!options.lowerTier?stairEnclosureClearanceWalls(model,options.project,center,heightFt):[]);
+  const stairs=planStairRailingRuns(model,center,heightFt,postWidthFt,bayLimit,insetFt,walls);
+  const levels=options.omitLevel?[]:planLevelRailingRuns(visible,center,heightFt,postWidthFt,drink?drinkWidthFt:topWidthFt,bayLimit,
     visible.railCoverage,gates.map(g=>({edgeIndex:g.edgeIndex,startFt:g.start,endFt:g.end})));
-  const walls=options.project&&!options.lowerTier?stairEnclosureClearanceWalls(model,options.project,[0,0],heightFt):[];
-  const stairs=planStairRailingRuns(model,[0,0],heightFt,postWidthFt,metallic?7.1:6,insetFt,walls);
   const drinkPieces=drink?planDrinkRailPieces(levels,stairs,drinkWidthFt,guardHeightFt+.0285+drinkThicknessFt):[];
-  return {style,postWidthFt,topWidthFt,topThicknessFt,guardHeightFt,metallic,wooden,drink,infill,
+  return {style,postWidthFt,topWidthFt,topThicknessFt,guardHeightFt,metallic,wooden,drink,infill,insetFt,
     drinkWidthFt,drinkThicknessFt,levels,levelBays:constructionLevelRailBays(levels,postWidthFt),stairs,drinkPieces,gates,visibleModel:visible};
 }
 /** Shared-post intersections count once, exactly as the installed assembly. */
 export function constructionRailPostCount(plan:ReturnType<typeof planConstructionRailing>):number{
-  return new Set([...plan.levelBays.flatMap(bay=>bay.posts),...plan.stairs.flatMap(run=>run.posts)].map(railPointKey)).size;
+  return new Set([...plan.levelBays.flatMap(bay=>bay.posts.filter((_,i)=>!bay.supports[i])),...plan.stairs.flatMap(run=>run.posts)].map(railPointKey)).size;
 }
 /** Two-screw purchasing allowance for selected wood/composite post
  * mounts; approved mounting detail determines actual fasteners and drilling. */

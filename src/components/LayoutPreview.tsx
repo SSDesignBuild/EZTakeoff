@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { exportSvgAsPdf, exportSvgSectionsAsPdf } from '../lib/export';
 import { surfaceStrips, type SurfaceStrip } from '../lib/visualGeometry';
 import { planMiteredPictureFrames,splitMiteredPictureFrames,planVisiblePictureFrameMiterSeams,openPictureFrameMiterGaps } from '../lib/deckMiterGeometry';
@@ -6,10 +6,12 @@ import type { DeckFacePoint } from '../lib/deckSurfaceClipping';
 import { buildDeckModel, buildLowerTierDeckModel } from '../lib/deckModel';
 import { constructionDeckRailModel } from '../lib/constructionRailing';
 import type { ConsultationProject } from '../lib/consultationProject';
-import { buildPatioPanelLayout, serializeFanSelections, shiftFanSelection } from '../lib/patioLayout';
+import { serializeFanSelections, shiftFanSelection } from '../lib/patioLayout';
+import {townCountryCover} from '../lib/townCountryCover';
+import {TownCountrySheets} from './TownCountrySheets';
 import { parseGableSections, parseSections, parseSunroomSections } from '../lib/sectioning';
 import { isSunroomWindowKind,sunroomDoorWidthFeet,sunroomDoorLeftFeet,
-  sunroomSpansExcludingDoor,sunroomUprightOffsetsExcludingDoor,
+  sunroomSpansExcludingDoor,sunroomUprightMembers,sunroomZoneBays,sunroomRoofTopFtAt,
   sunroomHasTransom,sunroomKickHeightFt } from '../lib/sunroomSectionGeometry';
 import { deckingLabelForLength, deriveDeckingLabelPlan } from '../lib/deckingLabels';
 import { planPhysicalDeckBoards, type PhysicalDeckBoard } from '../lib/deckPhysicalFinish';
@@ -17,6 +19,7 @@ import { DeckEdgeSegment, DeckPoint, DeckRailCoverage, SectionConfig } from '../
 
 interface LayoutPreviewProps {
   project?: ConsultationProject;
+  previewSectionIndex?: number;
   serviceSlug: string;
   values: Record<string, string | number | boolean>;
   onValuesChange?: React.Dispatch<React.SetStateAction<Record<string, string | number | boolean>>>;
@@ -1629,7 +1632,9 @@ function gableFrameCuts(width: number, height: number, style: string, uprights =
   return cuts;
 }
 
-function ScreenPreview({ values, renaissance }: { values: Record<string, string | number | boolean>; renaissance: boolean }) {
+function ScreenPreview({ values, renaissance, previewSectionIndex }: {
+  values: Record<string, string | number | boolean>; renaissance: boolean; previewSectionIndex?: number;
+}) {
   const sections = parseSections(values.sections, 3);
   const gableSections = parseGableSections(values.gableSections, 0);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1686,8 +1691,18 @@ function ScreenPreview({ values, renaissance }: { values: Record<string, string 
   const gableStartX = x0 + (totalW - gableWidths) / 2;
   let runningGX = gableStartX;
   const legendBoxWidth = legendContentWidth + legendPaddingX * 2;
+  const index = Math.min(previewSectionIndex ?? 0, sections.length - 1);
+  const selected = previewSectionIndex !== undefined ? sections[index] : undefined;
+  const selectedTop = 154 + gableHeight + sections.slice(0, index).reduce((y, section) => y + section.height * scale + gutter, 0);
+  const selectedWidth = selected ? selected.width * scale : 0;
+  const focusedWidth = selectedWidth + 108;
+  const focusedHeight = (selected?.height ?? 0) * scale + 10;
+  const viewBox = selected
+    ? `${x0 + (totalW - selectedWidth) / 2 - 28} ${selectedTop - 5} ${focusedWidth} ${focusedHeight}`
+    : `0 0 ${viewW} ${viewH}`;
   return (
-    <div className="visual-card">
+    <div className={'visual-card' + (selected ? ' takeoff-wall-preview' : '')}
+      style={selected ? { '--room-preview-ratio': focusedWidth / focusedHeight } as CSSProperties : undefined}>
       <div className="visual-header">
         <div>
           <h3>Layout preview</h3>
@@ -1697,7 +1712,7 @@ function ScreenPreview({ values, renaissance }: { values: Record<string, string 
           <button type="button" className="ghost-btn small-btn" onClick={() => setZoom((z) => Math.max(0.8, z - 0.2))}>−</button><button type="button" className="ghost-btn small-btn" onClick={() => setZoom((z) => Math.min(2.2, z + 0.2))}>+</button><button type="button" className="ghost-btn small-btn" onClick={() => { void exportSvgSectionsAsPdf(svgRef.current, projectExportTitle(renaissance ? 'Renaissance screen room plan' : 'Screen room plan', values), renaissance ? 'sns-renaissance-plan.pdf' : 'sns-screen-room-plan.pdf'); }}>Export PDF</button>
         </div>
       </div>
-      <div style={{ overflow: 'auto' }}><svg ref={svgRef} viewBox={`0 0 ${viewW} ${viewH}`} className="layout-svg" style={{ width: `${Math.max(100, zoom * 100)}%`, height: 'auto' }}>
+      <div style={{ overflow: 'auto' }}><svg ref={svgRef} viewBox={viewBox} className="layout-svg" style={{ width: selected ? '100%' : `${Math.max(100, zoom * 100)}%`, height: 'auto' }}>
         {Array.from({ length: Math.ceil(totalW / scale) + 4 }, (_, index) => <line key={`sx-${index}`} x1={x0 - 20 + index * scale} y1={28} x2={x0 - 20 + index * scale} y2={viewH - 20} className="svg-grid" />)}
         {Array.from({ length: Math.ceil(totalH / scale) + 4 }, (_, index) => <line key={`sy-${index}`} x1={20} y1={28 + index * scale} x2={viewW - 20} y2={28 + index * scale} className="svg-grid" />)}
 
@@ -1842,36 +1857,28 @@ function ScreenPreview({ values, renaissance }: { values: Record<string, string 
 
 
 function PatioPreview({ values, onValuesChange }: { values: Record<string, string | number | boolean>; onValuesChange?: React.Dispatch<React.SetStateAction<Record<string, string | number | boolean>>> }) {
-  const width = Number(values.width ?? 21);
-  const projection = Number(values.projection ?? 10);
+  const geometry=useMemo(()=>townCountryCover(values),[values]);
+  const {width,projection}=geometry;
   const structureType = String(values.structureType ?? 'attached');
-  const panelWidth = Number(values.panelWidth ?? 4);
   const fanBeamCount = Math.max(0, Number(values.fanBeamCount ?? 0));
   const activeFanBeamIndex = Math.max(0, Number(values.activeFanBeamIndex ?? 0));
-  const screenUnderneath = Boolean(values.screenUnderneath ?? false);
-  const projectionOverhang = Math.max(0, Math.min(2, Number(values.projectionOverhang ?? 2)));
-  const layout = useMemo(() => buildPatioPanelLayout(width, panelWidth, fanBeamCount, String(values.fanBeamSelections ?? '')), [width, panelWidth, fanBeamCount, values.fanBeamSelections]);
-  const panelThickness = Number(values.panelThickness ?? 3);
-  const upgraded3 = String(values.metalGauge ?? '.26') === '.32' && Number(values.foamDensity ?? 1) === 2;
-  const extraBeams = Math.max(0, Number(values.extraBeamCount ?? 0));
-  const effectiveProjection = Math.max(0, projection - projectionOverhang);
-  const supportBeamCount = ((panelThickness === 3 && !upgraded3 && effectiveProjection > 13) ? Math.ceil(effectiveProjection / 13) - 1 : 0) + extraBeams;
+  const projectionOverhang = geometry.projectionOverhang;
+  const layout=geometry.layout;
+  const supportBeamCount=geometry.supportBeamCount;
   const scale = Math.min(560 / Math.max(width, 1), 340 / Math.max(projection, 1));
   const x0 = 92;
   const y0 = 58;
   const roofW = width * scale;
   const roofD = projection * scale;
-  const beamStyle = screenUnderneath ? '3x3' : 'Atlas';
-  const frontOverhang = Number(values.frontOverhang ?? 1);
+  const beamStyle = geometry.beamStyle === 'atlas' ? 'Atlas' : '3x3';
+  const frontOverhang = geometry.frontOverhang;
   const beamLeft = x0 + frontOverhang * scale;
   const beamRight = x0 + roofW - frontOverhang * scale;
-  const spanWidth = Math.max(0, width - frontOverhang * 2);
-  const autoPostCount = beamStyle === 'Atlas' ? (spanWidth <= 14 ? 2 : spanWidth <= 22 ? 3 : Math.max(4, Math.ceil(spanWidth / 8))) : (spanWidth <= 10 ? 2 : spanWidth <= 16 ? 3 : spanWidth <= 22 ? 4 : Math.max(4, Math.ceil(spanWidth / 6)));
-  const frontPostCount = Math.max(2, Number(values.postCount ?? 0) > 0 ? Number(values.postCount) : autoPostCount);
+  const frontPostCount=geometry.frontPostCount;
   const postXs = Array.from({ length: frontPostCount }, (_, index) => beamLeft + ((beamRight - beamLeft) * index) / Math.max(frontPostCount - 1, 1));
   const supportYs = Array.from({ length: supportBeamCount }, (_, index) => y0 + roofD - (projectionOverhang * scale) - ((((index + 1) * (roofD - projectionOverhang * scale)) / (supportBeamCount + 1))));
   let cursor = x0;
-  const supportPostCount = Math.max(2, Number(values.supportBeamPostCount ?? 0) > 0 ? Number(values.supportBeamPostCount) : frontPostCount);
+  const supportPostCount=geometry.supportPostCount;
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const applySelections = (nextSelections: typeof layout.selectedFanOptions, nextActive = activeFanBeamIndex) => {
@@ -1897,26 +1904,38 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
       {Array.from({ length: Math.ceil(projection) + 2 }, (_, index) => <line key={`py-${index}`} x1={x0 - 20} y1={y0 + index * scale} x2={x0 + roofW + 20} y2={y0 + index * scale} className="svg-grid" />)}
       <rect x={x0} y={y0} width={roofW} height={roofD} className="roof-box" rx="8" />
       {layout.pieces.map((piece, index) => {
-        const pieceW = piece.widthFt * scale;
+        const pieceW = piece.widthIn / 12 * scale;
         const x = cursor;
         cursor += pieceW;
         const cls = piece.kind === 'fan-beam' ? 'fan-beam-panel' : piece.kind === 'cut' ? 'cut-panel' : 'roof-panel';
-        const note = piece.kind === 'fan-beam' ? piece.note ?? 'fan beam' : piece.kind === 'cut' ? `${piece.widthFt} ft cut` : `${piece.panelWidth} ft panel`;
+        const panelWidthLabel = `${Number(piece.widthFt.toFixed(2))} ft`;
+        const fanSideLabel = piece.fanPlacement === 'female-offset' ? 'female side' : piece.fanPlacement === 'male-offset' ? 'male side' : 'center';
+        const panelTypeLabel = piece.kind === 'fan-beam' ? `fan beam, ${fanSideLabel}` : piece.kind === 'cut' ? 'cut panel' : 'standard panel';
+        const panelDescription = `${panelWidthLabel} ${panelTypeLabel}`;
+        const labelFontSize = piece.widthIn <= 12 ? 8 : piece.widthIn <= 24 ? 10 : 14;
+        const labelX = x + pieceW / 2;
+        const labelMaxWidth = Math.max(1, pieceW - 8);
+        const constrainedTextLength = (text: string) => text.length * labelFontSize * 0.62 > labelMaxWidth ? labelMaxWidth : undefined;
         const fanLineX = piece.kind === 'fan-beam' ? piece.fanPlacement === 'female-offset' ? x + scale : piece.fanPlacement === 'male-offset' ? x + pieceW - scale : x + pieceW / 2 : null;
         const selected = layout.selectedFanOptions.findIndex((slot) => slot.pieceIndex === index) === Math.min(activeFanBeamIndex, Math.max(layout.selectedFanOptions.length - 1, 0));
-        return <g key={`panel-${index}`} onClick={() => piece.kind === 'fan-beam' && onValuesChange && onValuesChange((current) => ({ ...current, activeFanBeamIndex: layout.selectedFanOptions.findIndex((slot) => slot.pieceIndex === index) }))}>
+        return <g key={`panel-${index}`} data-panel-kind={piece.kind} data-panel-width-in={piece.widthIn} aria-label={panelDescription} onClick={() => piece.kind === 'fan-beam' && onValuesChange && onValuesChange((current) => ({ ...current, activeFanBeamIndex: layout.selectedFanOptions.findIndex((slot) => slot.pieceIndex === index) }))}>
+          <title>{panelDescription}</title>
           <rect x={x} y={y0} width={pieceW} height={roofD} className={cls} />
           <line x1={x} y1={y0} x2={x} y2={y0 + roofD} className="roof-bay" />
           {fanLineX !== null && <line x1={fanLineX} y1={y0 + 8} x2={fanLineX} y2={y0 + roofD - 8} className={selected ? 'fan-axis-line active' : 'fan-axis-line'} />}
           {selected && fanLineX !== null && <circle cx={fanLineX} cy={y0 + 18} r="6" className="fan-beam-handle" />}
-          <text x={x + 6} y={y0 + 16} className="svg-note">{note}</text>
+          <text x={labelX} y={y0 + 15} textAnchor="middle" className="svg-note" style={{ fontSize: `${labelFontSize}px` }}>
+            <tspan x={labelX} textLength={constrainedTextLength(panelWidthLabel)} lengthAdjust="spacingAndGlyphs">{panelWidthLabel}</tspan>
+            <tspan x={labelX} dy={labelFontSize + 3} textLength={constrainedTextLength(piece.kind === 'fan-beam' ? 'fan beam' : panelTypeLabel)} lengthAdjust="spacingAndGlyphs">{piece.kind === 'fan-beam' ? 'fan beam' : panelTypeLabel}</tspan>
+            {piece.kind === 'fan-beam' && <tspan x={labelX} dy={labelFontSize + 3} textLength={constrainedTextLength(fanSideLabel)} lengthAdjust="spacingAndGlyphs">{fanSideLabel}</tspan>}
+          </text>
         </g>;
       })}
       <line x1={x0 + roofW} y1={y0} x2={x0 + roofW} y2={y0 + roofD} className="roof-bay" />
       <line x1={x0} y1={y0 - 10} x2={x0 + roofW} y2={y0 - 10} className="trim-line" />
       <text x={x0 + 6} y={y0 - 14} className="svg-note">{structureType === 'attached' ? 'C-channel / house side' : 'Freestanding back edge'}</text>
       <line x1={x0} y1={y0 + roofD + 10} x2={x0 + roofW} y2={y0 + roofD + 10} className="gutter-line" />
-      <text x={x0 + 6} y={y0 + roofD + 26} className="svg-note">5 in gutter</text>
+      <text x={x0 + 6} y={y0 + roofD + 26} className="svg-note patio-gutter-label">5 in gutter</text>
       <line x1={x0 - 10} y1={y0} x2={x0 - 10} y2={y0 + roofD + 10} className="fascia-line" />
       <line x1={x0 + roofW + 10} y1={y0} x2={x0 + roofW + 10} y2={y0 + roofD + 10} className="fascia-line" />
       <line x1={beamLeft} y1={y0 + roofD - projectionOverhang * scale} x2={beamRight} y2={y0 + roofD - projectionOverhang * scale} className="beam-line" />
@@ -1924,9 +1943,13 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
         const x = beamLeft + ((beamRight - beamLeft) * postIndex) / Math.max(supportPostCount - 1, 1);
         return <rect key={`support-post-${index}-${postIndex}`} x={x - 5} y={y - 5} width="10" height="10" className="post-node support-post" rx="2" />;
       })}</g>)}
-      {postXs.map((x, index) => <g key={`post-${index}`}><rect x={x - 6} y={y0 + roofD - projectionOverhang * scale - 6} width="12" height="12" className="post-node" rx="2" /><text x={x - 10} y={y0 + roofD + 22} className="svg-note">P{index + 1}</text></g>)}
+      {postXs.map((x, index) => {
+        const beamY = y0 + roofD - projectionOverhang * scale;
+        return <g key={`post-${index}`}><rect x={x - 6} y={beamY - 6} width="12" height="12" className="post-node" rx="2" />
+          <text x={x} y={beamY - 12} textAnchor="middle" className="svg-note patio-post-label" data-post-label={index + 1}>P{index + 1}</text></g>;
+      })}
       <line x1={x0} y1={y0 + roofD + 40} x2={x0 + roofW} y2={y0 + roofD + 40} className="dimension-line" />
-      <text x={x0 + roofW / 2 - 16} y={y0 + roofD + 34} className="svg-note">{feetAndInches(width)}</text>
+      <text x={x0 + roofW / 2 - 16} y={y0 + roofD + 34} className="svg-note patio-width-label">{feetAndInches(width)}</text>
       <line x1={x0 - 28} y1={y0} x2={x0 - 28} y2={y0 + roofD} className="dimension-line" />
       <text x={x0 - 42} y={y0 + roofD / 2} textAnchor="middle" className="svg-note">{feetAndInches(projection)}</text>
       <text x={x0} y={y0 + roofD + 62} className="svg-note">{`${beamStyle} beam · ${frontPostCount} front posts · ${supportBeamCount} intermediate beam(s)${supportBeamCount ? ` · ${supportPostCount} posts each` : ''} · ${frontOverhang}' side overhang · ${projectionOverhang}' projection overhang`}</text>
@@ -1970,11 +1993,12 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
       </g>
     </svg>
     <div className="legend-row wrap-legend"><span><i className="legend-swatch roof-panel-swatch" /> regular panel</span><span><i className="legend-swatch fan-panel-swatch" /> fan-beam panel</span><span><i className="legend-swatch cut-panel-swatch" /> cut closure panel</span><span><i className="legend-swatch beam-line-swatch" /> beam</span></div>
+    <TownCountrySheets values={values} geometry={geometry}/>
   </div>;
 }
 
 
-function SunroomPreview({ values }: { values: Record<string, string | number | boolean> }) {
+function SunroomPreview({ values, previewSectionIndex }: { values: Record<string, string | number | boolean>; previewSectionIndex?: number }) {
   const sections = parseSunroomSections(values.sunroomSections, 3);
   const framingColor = String(values.framingColor ?? 'white');
   const panelColor = String(values.panelColor ?? framingColor);
@@ -1993,8 +2017,17 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
   const windowFill = 'rgba(77,131,209,0.18)';
   const panelFill = 'rgba(255,255,255,0.72)';
   const isWindowZone = isSunroomWindowKind;
+  const index = Math.min(previewSectionIndex ?? 0, sections.length - 1);
+  const selected = previewSectionIndex !== undefined ? sections[index] : undefined;
+  const selectedLeft = x0 + sections.slice(0, index).reduce((x, section) => x + section.width * scale + gutter, 0);
+  const focusedWidth = (selected?.width ?? 0) * scale + 28;
+  const focusedHeight = (selected?.height ?? 0) * scale + 53;
+  const viewBox = selected
+    ? `${selectedLeft - 12} ${y0 + totalH - selected.height * scale - 26} ${focusedWidth} ${focusedHeight}`
+    : `0 0 ${viewW} ${viewH}`;
   return (
-    <div className="visual-card">
+    <div className={'visual-card' + (selected ? ' takeoff-wall-preview' : '')}
+      style={selected ? { '--room-preview-ratio': focusedWidth / focusedHeight } as CSSProperties : undefined}>
       <div className="visual-header">
         <div>
           <h3>Layout preview</h3>
@@ -2002,7 +2035,7 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
         </div>
         <div className="preview-toolbar"><button type="button" className="ghost-btn small-btn" onClick={() => { void exportSvgSectionsAsPdf(svgRef.current, projectExportTitle('Sunroom section plan', values), 'sns-sunroom-plan.pdf'); }}>Export PDF</button></div>
       </div>
-      <svg ref={svgRef} viewBox={`0 0 ${viewW} ${viewH}`} className="layout-svg patio-sheet-svg">
+      <svg ref={svgRef} viewBox={viewBox} className="layout-svg patio-sheet-svg">
         {Array.from({ length: Math.ceil(totalW / scale) + 4 }, (_, index) => <line key={`sun-gx-${index}`} x1={x0 - 20 + index * scale} y1={24} x2={x0 - 20 + index * scale} y2={viewH - 50} className="svg-grid" />)}
         {Array.from({ length: Math.ceil(totalH / scale) + 4 }, (_, index) => <line key={`sun-gy-${index}`} x1={24} y1={24 + index * scale} x2={viewW - 24} y2={24 + index * scale} className="svg-grid" />)}
         {sections.map((section) => {
@@ -2020,11 +2053,11 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
           const mainBottom = section.kickSection === 'none' ? bottom : kickTop;
           const receiverInset = 4;
           const frameInset = 12;
-          const bayCount = Math.max(1, section.uprights + 1);
+          const bayCount = sunroomZoneBays(section,'main').length;
           const spans = sunroomSpansExcludingDoor(section);
           const showKickUprights = section.uprightMode === 'main-kick' || section.uprightMode === 'all';
+          const uprightMembers = sunroomUprightMembers(section);
           const showTransomUprights = section.uprightMode === 'main-transom' || section.uprightMode === 'all';
-          const uprightXs = sunroomUprightOffsetsExcludingDoor(section).map((x) => left + x * scale);
           const doorWidth = Math.min(sunroomDoorWidthFeet(section), section.width) * scale;
           const doorOffset = sunroomDoorLeftFeet(section) * scale;
           const doorLeft = left + doorOffset;
@@ -2035,8 +2068,8 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
           const mainFillColor = section.mainSection === 'panel' ? panelFill : windowFill;
           const kickFillColor = section.kickSection === 'panel' || section.kickSection === 'insulated' ? panelFill : section.kickSection === 'window' ? windowFill : 'transparent';
           const transomFillColor = !transomNeeded ? 'transparent' : isWindowZone(section.transomType) ? windowFill : panelFill;
-          const transomSlopeLeft = top + section.leftTransomHeight * scale;
-          const transomSlopeRight = top + section.rightTransomHeight * scale;
+          const transomSlopeLeft = bottom - sunroomRoofTopFtAt(section,0)*scale;
+          const transomSlopeRight = bottom - sunroomRoofTopFtAt(section,section.width)*scale;
           const transomPoly = transomNeeded ? `${left + frameInset},${transomSlopeLeft} ${left + w - frameInset},${transomSlopeRight} ${left + w - frameInset},${mainTop} ${left + frameInset},${mainTop}` : '';
           const mainHeight = Math.max(0, section.height - kickHeight - transomMaxHeight);
           const dimensionX = left + w + 12;
@@ -2051,13 +2084,14 @@ function SunroomPreview({ values }: { values: Record<string, string | number | b
               <line x1={left + receiverInset} y1={bottom - receiverInset} x2={left + w - receiverInset} y2={bottom - receiverInset} className="sunroom-base-line" />
               <line x1={left + frameInset} y1={top + frameInset} x2={left + frameInset} y2={bottom - frameInset} className="sunroom-drc-line" />
               <line x1={left + w - frameInset} y1={top + frameInset} x2={left + w - frameInset} y2={bottom - frameInset} className="sunroom-drc-line" />
-              {uprightXs.map((x, idx) => {
-                const y1 = showTransomUprights ? top + frameInset : mainTop;
-                const y2 = showKickUprights ? bottom - frameInset : mainBottom;
+              {uprightMembers.map((member, idx) => {
+                const x=left+member.stationFt*scale;
+                const y1=bottom-member.topFt*scale;
+                const y2=bottom-member.bottomFt*scale;
                 return <g key={idx}><line x1={x} y1={y1} x2={x} y2={y2} className="sunroom-hbeam-line" /><line x1={x - 6} y1={y1} x2={x - 6} y2={y2} className="sunroom-drc-line" /><line x1={x + 6} y1={y1} x2={x + 6} y2={y2} className="sunroom-drc-line" />{section.electricChase && <line x1={x} y1={y1} x2={x} y2={y2} className="sunroom-chase-line" />}</g>;
               })}
-              {mainBottom > mainTop && spans.map((span, idx) => <rect key={`main-fill-${idx}`} x={left + span.start * scale + 18} y={mainTop + 6} width={Math.max(0, (span.end - span.start) * scale - 36)} height={Math.max(0, mainBottom - mainTop - 12)} fill={mainFillColor} stroke="rgba(0,0,0,0.12)" rx="4" />)}
-              {section.kickSection !== 'none' && spans.map((span, idx) => <rect key={`kick-fill-${idx}`} x={left + span.start * scale + 18} y={kickTop + 6} width={Math.max(0, (span.end - span.start) * scale - 36)} height={Math.max(0, bottom - kickTop - 12)} fill={kickFillColor} stroke="rgba(0,0,0,0.12)" rx="4" />)}
+              {mainBottom > mainTop && sunroomZoneBays(section,'main').map((span, idx) => <rect key={`main-fill-${idx}`} x={left + span.start * scale + 18} y={mainTop + 6} width={Math.max(0, (span.end - span.start) * scale - 36)} height={Math.max(0, mainBottom - mainTop - 12)} fill={mainFillColor} stroke="rgba(0,0,0,0.12)" rx="4" />)}
+              {section.kickSection !== 'none' && sunroomZoneBays(section,'kick').map((span, idx) => <rect key={`kick-fill-${idx}`} x={left + span.start * scale + 18} y={kickTop + 6} width={Math.max(0, (span.end - span.start) * scale - 36)} height={Math.max(0, bottom - kickTop - 12)} fill={kickFillColor} stroke="rgba(0,0,0,0.12)" rx="4" />)}
               {section.kickSection !== 'none' && !showKickUprights && spans.map((span, idx) => <line key={`kick-support-${idx}`} x1={left + span.start * scale + frameInset} y1={kickTop} x2={left + span.end * scale - frameInset} y2={kickTop} className="sunroom-hbeam-support-line" />)}
               {section.kickSection !== 'none' && (() => {
                 const kickWindow = isWindowZone(section.kickSection);
@@ -2522,4 +2556,13 @@ function FlatPanPreview({ values }: { values: Record<string, string | number | b
   );
 }
 
-export function LayoutPreview({ serviceSlug, values, onValuesChange, project }: LayoutPreviewProps) { if (serviceSlug === 'decks') return <DeckPreview values={values} onValuesChange={onValuesChange} project={project} />; if (serviceSlug === 'flat-pans') return <FlatPanPreview values={values} />; if (serviceSlug === 'patio-covers') return <PatioPreview values={values} onValuesChange={onValuesChange} />; if (serviceSlug === 'screen-rooms') return <ScreenPreview values={values} renaissance={false} />; if (serviceSlug === 'renaissance-screen-rooms') return <ScreenPreview values={values} renaissance />; if (serviceSlug === 'wooden-structures') return <WoodenStructurePreview values={values} />; return <SunroomPreview values={values} />; }
+export function LayoutPreview({ serviceSlug, values, onValuesChange, project, previewSectionIndex }: LayoutPreviewProps) {
+  if (serviceSlug === 'decks') return <DeckPreview values={values} onValuesChange={onValuesChange} project={project}/>;
+  if (serviceSlug === 'flat-pans') return <FlatPanPreview values={values}/>;
+  if (serviceSlug === 'patio-covers') return <PatioPreview values={values} onValuesChange={onValuesChange}/>;
+  if (serviceSlug === 'screen-rooms' || serviceSlug === 'renaissance-screen-rooms') {
+    return <ScreenPreview values={values} renaissance={serviceSlug === 'renaissance-screen-rooms'} previewSectionIndex={previewSectionIndex}/>;
+  }
+  if (serviceSlug === 'wooden-structures') return <WoodenStructurePreview values={values}/>;
+  return <SunroomPreview values={values} previewSectionIndex={previewSectionIndex}/>;
+}

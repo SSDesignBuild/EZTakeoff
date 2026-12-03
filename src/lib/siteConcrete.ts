@@ -9,11 +9,32 @@ import { clipDeckFace,subtractDeckFace,deckFaceArea,type DeckFacePoint } from '.
 type SiteValues=Record<string,string|number|boolean>;
 /** Existing drawn-slab allowance stays independent of S&S stair-pad ordering. */
 const SITE_CONCRETE_WASTE_FACTOR=1.05;
+export interface SlabCorner extends DeckPoint {
+  /** Signed distance in feet from the straight edge to its curved midpoint. */
+  bowFt?:number;
+}
+export function slabEdgePoint(a:SlabCorner,b:DeckPoint,t:number):DeckPoint {
+  const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
+  const offset=length?4*t*(1-t)*(a.bowFt??0)/length:0;
+  return {x:a.x+t*dx-offset*dy,y:a.y+t*dy+offset*dx};
+}
+export function slabOutline(corners:SlabCorner[]):DeckPoint[] {
+  return corners.flatMap((a,i)=>{
+    const b=corners[(i+1)%corners.length];
+    if(!a.bowFt||!Number.isFinite(a.bowFt))return [{x:a.x,y:a.y}];
+    const segments=Math.min(128,Math.max(8,Math.ceil(Math.sqrt(Math.abs(a.bowFt)*1024))));
+    return Array.from({length:segments},(_,j)=>slabEdgePoint(a,b,j/segments));
+  });
+}
+export function translateSlabCorners(corners:readonly SlabCorner[],axis:'x'|'y',originFt:number):SlabCorner[] {
+  const delta=originFt-Math.min(...corners.map(point=>point[axis]));
+  return corners.map(point=>({...point,[axis]:point[axis]+delta}));
+}
 export interface SiteConcreteArea extends ConcreteAppearanceSelection {
   id:string;
   name:string;
   /** Same feet coordinates as the deck drawing; y becomes world z. */
-  points:DeckPoint[];
+  points:SlabCorner[];
   thicknessIn:number;
   /** Top of slab relative to the scene's grade datum. */
   elevationFt:number;
@@ -74,7 +95,7 @@ function segmentsIntersect(a:DeckPoint,b:DeckPoint,c:DeckPoint,d:DeckPoint){
 
 /** Accept a conventional repeated closing point, but never remove invalid
  * vertices or turn self-crossing drawings into a different slab. */
-function openRing(points:DeckPoint[]){
+function openRing<T extends DeckPoint>(points:T[]){
   const result=points.map(p=>({...p}));
   if(result.length>3&&distance(result[0],result[result.length-1])<EPS)result.pop();
   return result;
@@ -87,7 +108,9 @@ export function validateSiteConcreteArea(area:SiteConcreteArea):string[]{
   if(!area.points.every(p=>p&&typeof p.x==='number'&&typeof p.y==='number'&&
     Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<=10000&&Math.abs(p.y)<=10000))
     return [name+': every corner must have finite feet coordinates within the site drawing range.'];
-  const points=openRing(area.points);
+  if(area.points.some(p=>p.bowFt!==undefined&&(!Number.isFinite(p.bowFt)||Math.abs(p.bowFt)>1000)))
+    return [name+': enter a finite curve offset within 1,000 feet.'];
+  const points=slabOutline(openRing(area.points));
   const issues:string[]=[];
   if(!Number.isFinite(area.thicknessIn)||area.thicknessIn<=0||area.thicknessIn>60)
     issues.push(name+': slab thickness must be greater than zero and at most 60 inches.');
@@ -152,7 +175,7 @@ function readAreas(raw:unknown):{areas:SiteConcreteArea[];validAreas:SiteConcret
       typeof area.thicknessIn==='number'&&Number.isFinite(area.thicknessIn)&&
       typeof area.elevationFt==='number'&&Number.isFinite(area.elevationFt);
     if(editable)areas.push({...area,points:openRing(area.points)});
-    if(!errors.length)validAreas.push({...area,points:openRing(area.points)});
+    if(!errors.length)validAreas.push({...area,points:slabOutline(openRing(area.points))});
   });
   return {areas,validAreas,validationIssues};
 }
@@ -215,9 +238,10 @@ export function concreteDecorativeGeometry(area:SiteConcreteArea):ConcreteDecora
   const selected=resolveConcreteAppearance(area),width=selected.borderWidthIn/12;
   const ring=openRing(area.points);
   if(signedArea(ring)<0)ring.reverse();
-  let remaining=triangles(ring).map(face=>face.map(p=>[p.x,p.y] as DeckFacePoint));
+  const field=triangles(ring);
+  let remaining=field.map(face=>face.map(p=>[p.x,p.y] as DeckFacePoint));
   const total=remaining.reduce((sum,face)=>sum+deckFaceArea(face),0);
-  if(!width||selected.border.id==='none')return {fieldPolygons:triangles(ring),
+  if(!width||selected.border.id==='none')return {fieldPolygons:field,
     borderPieces:[],fieldAreaSqFt:total,borderAreaSqFt:0,borderLengthFt:0};
   const directions=ring.map((p,i)=>{
     const q=ring[(i+1)%ring.length],len=distance(p,q);
@@ -250,13 +274,23 @@ export function concreteDecorativeGeometry(area:SiteConcreteArea):ConcreteDecora
     const before=borderPieces.length;
     for(const cut of cuts){
       const kept:DeckFacePoint[][]=[];
+      const signed=cut.reduce((sum,p,k)=>sum+p[0]*cut[(k+1)%cut.length][1]-cut[(k+1)%cut.length][0]*p[1],0);
+      const minX=Math.min(...cut.map(point=>point[0])),maxX=Math.max(...cut.map(point=>point[0]));
+      const minY=Math.min(...cut.map(point=>point[1])),maxY=Math.max(...cut.map(point=>point[1]));
       for(const face of remaining){
+        if(face.every(point=>point[0]<=minX)||face.every(point=>point[0]>=maxX)||
+          face.every(point=>point[1]<=minY)||face.every(point=>point[1]>=maxY)){
+          kept.push(face);
+          continue;
+        }
         let intersection=face;
-        const signed=cut.reduce((sum,p,k)=>sum+p[0]*cut[(k+1)%cut.length][1]-cut[(k+1)%cut.length][0]*p[1],0);
         for(let k=0;k<cut.length&&intersection.length>=3;k++)
           intersection=clipDeckFace(intersection,cut[k],cut[(k+1)%cut.length],signed>=0);
-        if(intersection.length>=3&&deckFaceArea(intersection)>EPS)
-          borderPieces.push({edgeIndex:i,points:intersection.map(p=>({x:p[0],y:p[1]})),origin:a,direction});
+        if(intersection.length<3||deckFaceArea(intersection)<=EPS){
+          kept.push(face);
+          continue;
+        }
+        borderPieces.push({edgeIndex:i,points:intersection.map(p=>({x:p[0],y:p[1]})),origin:a,direction});
         kept.push(...subtractDeckFace(face,cut));
       }
       remaining=kept;

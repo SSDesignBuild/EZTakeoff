@@ -99,7 +99,7 @@ assert.ok(!cover3D.includes('RenaissanceLuminoWall3D'));
 assert.ok(cover3D.includes('EliteAddARoomWall3D'));
 const deckRenderer=read('src/components/visual3d/ManufacturerDeck3D.tsx');
 const {lightingScreenIntegrated}=load('src/lib/lightingAddons');
-assert.ok(deckRenderer.includes('visibleEnclosureRailModel(model,project,deckHeight)')&&
+assert.ok(deckRenderer.includes('visibleEnclosureRailModel(model,project,deckHeight,lowerTier)')&&
  deckRenderer.includes('model={visibleRailModel}'),
  'Deck renderer must consume the shared level-rail enclosure authority');
 for(const treatment of ['integrated-kick','integrated-picket','inside','outside','screens-only']){

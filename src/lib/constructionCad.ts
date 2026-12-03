@@ -229,9 +229,12 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
     ['DXF units / plotting', 'Model space is inches at 1:1. Named paper layouts provide locked viewports at the printed 1:n scale; print each 17 x 11 in layout at 1:1. Model-space sheet groups are also available. Native non-associative DIMENSION entities regenerate from the saved model on export.'],
     ['PDF printing', 'Print on 17 x 11 in (ANSI B) at Actual size / 100%, without Fit. Linework and text are vector. Dimension labels round to 1/16 in; DXF coordinates are serialized to 9 decimal inch places.'],
   ]);
-  if (options.extraSheets?.length) set.sheets.push(...options.extraSheets);
   // Physical drawings lead the print set; detailed registers follow as an appendix.
   set.sheets.sort((a, b) => Number(b.scale > 1) - Number(a.scale > 1));
+  }
+  if (options.extraSheets?.length) {
+    set.sheets.push(...options.extraSheets);
+    set.sheets.sort((a, b) => Number(b.scale > 1) - Number(a.scale > 1));
   }
   set.sheets.forEach((s, index) => {
     addConstructionScaleBar(s);

@@ -1,3 +1,4 @@
+import { deckFastenerSchedule } from './deckFastenerSchedule';
 import {guardGateHardwareReference,TRUCLOSE_GATE_HINGE} from './deckGates';
 import { oneSidedPostFootprints, bearingGroup, bearingIntersectionArea, VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planStairFasciaStockPieces} from './stairFasciaCuts';
@@ -5,7 +6,7 @@ import {buildConstructionSkirting} from './constructionSkirting';
 import { buildDeckModel,buildLowerTierDeckModel,type DeckModel } from './deckModel';
 import type { DeckPoint } from './types';
 import type { ConsultationProject } from './consultationProject';
-import { planRimPlies,planJoistCuts,framingDepthFt,memberFootprint,FRAMING_PLY_FT,type FramingCut } from './constructionFraming';
+import { planRimPlies,planJoistCuts,planBeamPlies,framingDepthFt,memberFootprint,type FramingCut } from './constructionFraming';
 import { actualPostWidthFt } from './visualStructure';
 import { resolvePictureFrameMaterials,resolveBreakerBoardMaterials,resolveFasciaMaterial,resolveStairSideFasciaMaterial,hasDecorativeStairFascia,stairFasciaDimensionOverrides } from './deckTrimSelection';
 import { resolveBoardDimensions,resolveFasciaDimensions } from './deckProductDimensions';
@@ -37,6 +38,8 @@ export interface ConstructionPart {
   /** End cuts and pitched rails can have varying heights at their footprint vertices. */
   vertices?:ConstructionPoint3[];
   postNotch?:{seatZ:number;upperFootprint:DeckPoint[]};
+  /** A cover column already present in the roof plan; not an additional guard post. */
+  existingCoverSupport?:boolean;
 }
 export interface ConstructionConnection {
   id:string;tierId:'M'|'L';kind:string;partIds:string[];point:ConstructionPoint3;
@@ -85,25 +88,16 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
     a.parts.push(part);return part;
   };
   const rimParts=rims.map(c=>addCut(c,'rim')),joistParts=joists.map(c=>addCut(c,'joist'));
-  const beamParts:ConstructionPart[]=[];
-  const addBeam=(id:string,from:DeckPoint,to:DeckPoint)=>{
-    const l=length(from,to),normal={x:-(to.y-from.y)/l,y:(to.x-from.x)/l};
-    for(let ply=0;ply<2;ply++){
-      const offset=(ply===0?-1:1)*FRAMING_PLY_FT/2;
-      const p={x:from.x+normal.x*offset,y:from.y+normal.y*offset},q={x:to.x+normal.x*offset,y:to.y+normal.y*offset};
-      const part=partFor(tier,`${id}-P${ply+1}`,'beam','FR',deck.beamMemberSize==='PSL'?'Supplier-specified PSL':`Pressure-treated ${deck.beamMemberSize}`,
-        memberFootprint(p,q,FRAMING_PLY_FT),p,q,beamBottom,joistBottom,FRAMING_PLY_FT,l,
-        source('deckModel.ts / constructionFraming.ts','Selected beam stations and dressed independent plies',
-          deck.beamMemberSize==='PSL'?['PSL section is a representative envelope; supply approved width, depth, grade and ply detail before fabrication.']:[]),
-        {nominalSize:deck.beamMemberSize,stockReference:'Beam member cut schedule',geometryStatus:deck.beamMemberSize==='PSL'?'representative':'derived'});
-      if(l>20)a.notes.push(`${part.id}: continuous ${l.toFixed(3)}-ft beam exceeds ordinary 20-ft lumber; provide a supported splice or engineered member detail.`);
-      a.parts.push(part);beamParts.push(part);
-    }
-  };
-  deck.beamLines.forEach((line,index)=>line.segments.forEach((segment,i)=>addBeam(`B${index+1}-S${i+1}`,
-    deck.joistDirection==='vertical'?{x:segment.startX,y:line.y}:{x:line.y,y:segment.startX},
-    deck.joistDirection==='vertical'?{x:segment.endX,y:line.y}:{x:line.y,y:segment.endX})));
-  deck.angledBeamLines.forEach(line=>addBeam(`BA${line.edgeIndex+1}`,line.start,line.end));
+  const beamParts=planBeamPlies(deck).map(cut=>{
+    const part=partFor(tier,cut.id,'beam','FR',deck.beamMemberSize==='PSL'?'Supplier-specified PSL':`Pressure-treated ${deck.beamMemberSize}`,
+      cut.footprint,cut.from,cut.to,beamBottom,joistBottom,cut.widthFt,cut.lengthFt,
+      source('deckModel.ts / constructionFraming.ts','Selected beam stations and dressed independent plies',
+        deck.beamMemberSize==='PSL'?['PSL section is a representative envelope; supply approved width, depth, grade and ply detail before fabrication.']:[]),
+      {nominalSize:deck.beamMemberSize,stockReference:'Beam member cut schedule',geometryStatus:deck.beamMemberSize==='PSL'?'representative':'derived'});
+    if(cut.lengthFt>20)a.notes.push(`${part.id}: continuous ${cut.lengthFt.toFixed(3)}-ft beam exceeds ordinary 20-ft lumber; provide a supported splice or engineered member detail.`);
+    a.parts.push(part);
+    return part;
+  });
   for(const post of deck.postLocations){
     const p={x:post.x,y:post.y},w=actualPostWidthFt(deck.postSize),baseZ=0;
     const shape=oneSidedPostFootprints(post,w),topZ=Math.max(baseZ+.01,joistBottom),seatZ=Math.max(baseZ,Math.min(topZ,beamBottom));
@@ -133,10 +127,12 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
   }
   if(deck.postLocations.length)a.notes.push('Post-to-beam connection detail is unresolved; final post end/notch cuts and drilling require the approved job detail.');
   const framingById=new Map([...joistParts,...rimParts,...beamParts].map(p=>[p.id,p]));
+  const fastenerSchedule=deckFastenerSchedule(tier.values);
   for(const end of deck.hardware.joistEnds){
     const parts=[end.joistId,...end.rimIds].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});
     addConnection(a,tier,end.id,'joist-end',parts,point3(end.point,(joistBottom+top)/2),
-      [{name:`${deck.joistSize} ${end.angled?'angled ':''}joist hanger`,quantity:1,unit:'ea'}],'deckHardwareGeometry.ts');
+      [{name:`${deck.joistSize} ${end.angled?'angled ':''}joist hanger`,quantity:1,unit:'ea'},
+       ...(end.angled?[]:fastenerSchedule.nailsFor(deck.joistSize)).map(n=>({name:n.name,quantity:n.quantity,unit:'ea',spec:fastenerSchedule.model+' / '+n.face+' / '+fastenerSchedule.reference}))],'deckHardwareGeometry.ts');
   }
   for(const contact of deck.hardware.beamContacts){
     const parts=[contact.joistId,...contact.beamPlyIds].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});
@@ -164,7 +160,7 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
   for(const connection of deck.finishSupport.connections){
     const parts=connection.partIds.flatMap(id=>{const p=supportParts.get(`${tier.id}-${id}`);return p?[p]:[];});
     addConnection(a,tier,connection.id,connection.kind,parts,point3(connection.point,top+connection.elevationOffsetFt),
-      [{name:FINISH_SUPPORT_SCREW_NAME,quantity:connection.screws,unit:'ea',spec:'Two per modeled attachment; exterior-grade screw specification and embedment require the approved job detail.'}],
+      [{name:FINISH_SUPPORT_SCREW_NAME,quantity:connection.screws,unit:'ea',spec:fastenerSchedule.flatSpec||'Two per modeled attachment; exterior-grade screw specification and embedment require the approved job detail.'}],
       connection.kind==='flat-nailer-direct'?'deckFinishSupportDirect.ts':'deckFinishSupportCarriers.ts',['Shared actual contact; two-screw ordering allowance. No nail substitution or unevidenced drilling pattern is specified.']);
   }
 }
@@ -295,15 +291,17 @@ function addStairs(a:ConstructionAssembly,tier:ConstructionTier){
 function addRailing(a:ConstructionAssembly,tier:ConstructionTier,options:ConstructionAssemblyOptions){
   const plan=planConstructionRailing(tier.deck,tier.values,tier.heightFt,{project:options.project,lowerTier:tier.id==='L'});
   const {style,postWidthFt,guardHeightFt:height,topWidthFt,topThicknessFt,wooden,metallic,drink,infill}=plan;
+  if(plan.levels.some(run=>run.supports?.some(Boolean)))a.issues.push("Verify proposed rail-to-cover-column connections and actual support anchorage before installation or purchasing.");
   const sourceRail=source('constructionRailing.ts / railingLayout.ts / stairRailVisualGeometry.ts',
     'Shared selected-system post stations, bay cuts and visual section envelopes',[
       'Rail profiles/infill sections are representative until confirmed against selected manufacturer fabrication drawings.',
       'Rail lengths are measured between actual post faces. Posts and kit subcomponents are not extra purchasable panel kits.'],style.sourcePage);
   const postMap=new Map<string,ConstructionPart>();
   const p3=(p:readonly number[]):ConstructionPoint3=>({x:p[0],y:p[2],z:p[1]});
-  const addPost=(id:string,assemblyId:string,point:readonly number[],bottom:number,top:number,vertices?:ConstructionPoint3[])=>{
+  const addPost=(id:string,assemblyId:string,point:readonly number[],bottom:number,top:number,vertices?:ConstructionPoint3[],support?:NonNullable<DeckModel['coverGuardColumns']>[number]|null)=>{
     const key=railPointKey(point);let existing=postMap.get(key);if(existing)return existing;
     const p={x:point[0],y:point[2]};
+    if(support){existing=partFor(tier,support.id,'rail-post',assemblyId,'Existing roof column (guard attachment proposal)',rect(p,support.widthFt),p,p,bottom,top,support.widthFt,top-bottom,source('renaissanceCoverWallLayout.ts','Actual roof-column position; guard connection not approved',['Existing cover component, not a new guard post or order quantity. Confirm anchor and bracket.']),{existingCoverSupport:true,purchaseRole:'assembly',geometryStatus:'representative',dressed:{widthIn:support.widthFt*12,depthIn:support.widthFt*12},axis:{from:point3(p,bottom),to:point3(p,top)},stockReference:'Existing roof column reference only'});a.parts.push(existing);postMap.set(key,existing);return existing;}
     existing=partFor(tier,id,'rail-post',assemblyId,style.label,rect(p,postWidthFt),p,p,bottom,top,postWidthFt,top-bottom,sourceRail,
       {nominalSize:`${style.postWidthIn}×${style.postWidthIn}-in selected post`,purchaseRole:'kit-component',
         dressed:{widthIn:postWidthFt*12,depthIn:postWidthFt*12},
@@ -323,7 +321,7 @@ function addRailing(a:ConstructionAssembly,tier:ConstructionTier,options:Constru
       {axis:{from,to},dressed:{widthIn:width*12,depthIn:depth*12},purchaseRole:'kit-component',geometryStatus:'representative',stockReference:'Selected railing panel kit'});
     a.parts.push(part);
     if(kind==='rail'&&posts.length)for(const [i,post]of posts.entries())addConnection(a,tier,`${id}-END${i+1}`,'rail-to-post',[part,post],i===0?from:to,
-      [{name:'Selected rail bracket',quantity:1,unit:'ea'}],'constructionRailing.ts');
+      [{name:post.existingCoverSupport?'Proposed rail-to-cover-column connection (hardware unresolved)':'Selected rail bracket',quantity:1,unit:'ea'}],'constructionRailing.ts');
     return part;
   };
   const addInfill=(id:string,assemblyId:string,from:ConstructionPoint3,to:ConstructionPoint3,isStair:boolean,
@@ -359,7 +357,7 @@ function addRailing(a:ConstructionAssembly,tier:ConstructionTier,options:Constru
   };
   for(const [index,bay]of plan.levelBays.entries()){
     const id=`RL${index+1}`,from=p3(bay.clearFrom),to=p3(bay.clearTo);
-    const posts=bay.posts.map((p,i)=>addPost(`${id}-P${i+1}`,id,p,tier.heightFt,tier.heightFt+height+.0285));
+    const posts=bay.posts.map((p,i)=>addPost(`${id}-P${i+1}`,id,p,tier.heightFt,tier.heightFt+height+.0285,undefined,bay.supports[i]));
     const upper=drink?height+.0285-topThicknessFt/2:height-.13;
     addRail(`${id}-TOP`,id,'rail',{...from,z:from.z+upper},{...to,z:to.z+upper},topWidthFt,topThicknessFt,posts);
     addRail(`${id}-BOT`,id,'rail',{...from,z:from.z+.28},{...to,z:to.z+.28},wooden?3.5/12:.13,wooden?1.5/12:.11,posts);

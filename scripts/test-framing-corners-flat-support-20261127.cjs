@@ -97,7 +97,7 @@ function verify(v,{square=false,mesh=false,name}={}){
    assert.ok(c.point.z>=part.zBottom-1e-7&&c.point.z<=part.zTop+1e-7,`${c.id} actual beam-ply elevation`);}
  }
  if(square&&deck.pictureFrameCount<=2){
-  const pf=p.pieces.filter(x=>x.kind==='picture-frame');assert.ok(pf.every(x=>Math.abs(x.widthFt*12-8.25)<1e-7),'Parallel PF fills8.25in first bay');
+  const pf=p.pieces.filter(x=>x.kind==='picture-frame');assert.ok(pf.every(x=>x.nominalSize===deck.joistSize&&Math.abs(x.widthFt-x.stockWidthFt)<1e-7),'Parallel picture-frame backing fits matching full dressed stock in the first bay');
  }
  // Parallel frame faces inside the rim footprint are fully backed, including
  // every course and its mitered corners. Intentional outside overhang is excluded.

@@ -1,8 +1,15 @@
+import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
+import {WoodRoofControls} from './WoodRoofControls';
+import {planStudioWoodRoof} from '../lib/studioWoodRoof';
+import {AddressParcelLookup} from './AddressParcelLookup';
+import {ClientPresentation} from './ClientPresentation';
+import {PropertySitePlan} from './PropertySitePlan';
 import {HouseContextControls} from './HouseContextControls';
-import { hasScreenWalls,hasSunroomWalls } from '../lib/enclosurePerimeter';
+import {PhotoHouseBuilder} from './PhotoHouseBuilder';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
-import { lazy, Suspense, useEffect, useMemo, useState, type ChangeEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { EstimatorLeadPicker } from './EstimatorLeadPicker';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { DeckDesigner } from './DeckDesigner';
 import { ConsultationTechnicalSettings } from './ConsultationTechnicalSettings';
 import { buildDeckModel, buildLowerTierDeckModel } from '../lib/deckModel';
@@ -11,20 +18,22 @@ import { loadConsultations, saveConsultations, makeConsultationProject, updateCo
   type PhotoCalibration } from '../lib/consultationProject';
 import { saveHousePhoto, readHousePhoto, deleteHousePhoto } from '../lib/consultationPhoto';
 import { createEstimateHandoff, parseEstimateResponse, makeAcceptedScope, downloadJson, selectedPricedTier } from '../lib/estimatingBridge';
+import { StaffLibrary } from './StaffLibrary';
 import { ConsultationCloudPanel } from './ConsultationCloudPanel';
 import { ConsultationFinishDock } from './ConsultationFinishDock';
 import { ConsultationDetailsPanel, type ConsultationDetailSection } from './ConsultationDetailsPanel';
 import { openConsultationInTakeoff } from '../lib/consultationTakeoffBridge';
-import { finishDockDetailSection } from '../lib/consultationFinishDock';
+import { finishDockDetailSection,selectStudioWoodRoof } from '../lib/consultationFinishDock';
+import { WorkspaceIcon } from './WorkspaceIcon';
 import './ConsultationWorkbench.css';
 
 const Live3D=lazy(()=>import('./Consultation3D').then((module)=>({default:module.Consultation3D})));
 type Step='photo'|'layout'|'options'|'render';
 const STEPS:{id:Step;name:string;hint:string}[]=[
-  {id:'photo',name:'1 · Property',hint:'Customer & site reference'},
-  {id:'layout',name:'2 · Draw the design',hint:'Shape, stairs & outdoor areas'},
-  {id:'options',name:'3 · Choose finishes',hint:'Explore materials in live 3D'},
-  {id:'render',name:'4 · Review & export',hint:'Present, drawings & material list'},
+  {id:'photo',name:'Property',hint:'Customer & site reference'},
+  {id:'layout',name:'Draw the design',hint:'Shape, stairs & outdoor areas'},
+  {id:'options',name:'Choose finishes',hint:'Explore materials in live 3D'},
+  {id:'render',name:'Review & export',hint:'Present, drawings & material list'},
 ];
 function savePreview(photoUrl:string|null,calibration:PhotoCalibration){
   const webgl=document.querySelector<HTMLCanvasElement>('.consultation-3d-frame canvas');
@@ -77,35 +86,50 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const [notice,setNotice]=useState('');
   const [overlay,setOverlay]=useState(false);
   const [lightingPreview,setLightingPreview]=useState(false);
-  const [expandedView,setExpandedView]=useState(false);
+  const [viewFraction,setViewFraction]=useState(1);
   const [fitRequest,setFitRequest]=useState(0);
-  const [inspectorSection,setInspectorSection]=useState<ConsultationDetailSection|null>(null);
+  const [roomDraft,setRoomDraft]=useState<Partial<ConsultationProject>|null>(null);
+  const liveProject=useMemo(()=>roomDraft?{...project,...roomDraft}:project,[project,roomDraft]);
+  const saveRoom=()=>{
+    if (!roomDraft) return;
+    onChange(roomDraft);
+    setRoomDraft(null);
+  };
+  const stageRoom=(patch:Partial<ConsultationProject>)=>setRoomDraft(current=>({...current,...patch}));
+  const [requestedSection,setInspectorSection]=useState<ConsultationDetailSection|null>(null);
+  const woodRoomOpen=(requestedSection==='screen'||requestedSection==='sunroom')&&liveProject.coverFamily==='none'&&
+    (liveProject.values.woodRoofEnabled===true||liveProject.values.woodRoofEnabled==='true');
+  const room=liveProject.values.woodEnclosure;
+  const inspectorSection=woodRoomOpen&&(room==='screen'||room==='sunroom')?room:requestedSection;
+  const activeRoom=inspectorSection==='screen'||inspectorSection==='sunroom';
+  const designing=step==='options'||step==='render';
   const [detailsFocusRequest,setDetailsFocusRequest]=useState(0);
   useEffect(()=>{
     if(!inspectorSection||!detailsFocusRequest)return;
     const frame=window.requestAnimationFrame(()=>{
       const panel=document.getElementById('studio-detail-options');
-      panel?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
       panel?.focus({preventScroll:true});
     });
     return ()=>window.cancelAnimationFrame(frame);
   },[inspectorSection,detailsFocusRequest]);
   const [layoutMode,setLayoutMode]=useState<'points'|'stairs'|'railing'|'concrete'>('points');
   const [renderBusy,setRenderBusy]=useState(false);
-  const [viewportHeight,setViewportHeight]=useState(500);
+  const [presenting,setPresenting]=useState(false);
+  const [viewportHeight,setViewportHeight]=useState(236);
   const [bridgeError,setBridgeError]=useState('');
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
   const lowerModel=useMemo(()=>buildLowerTierDeckModel(project.values),[project.values]);
+  const woodReview=useMemo(()=>step==='render'?planStudioWoodRoof(project):null,[step,project.values,project.coverFamily]);
   const totalDeckArea=model.area+(lowerModel?.area??0);
   const totalStairs=model.stairCount+(lowerModel?.stairCount??0);
   const handoff=useMemo(()=>createEstimateHandoff(project),[project]);
   const currentTier=selectedPricedTier(project);
   useEffect(()=>{
-    const resize=()=>setViewportHeight(Math.max(window.innerWidth<700?280:360,
-      Math.min(expandedView?1000:700,window.innerHeight-(expandedView?180:410))));
+    const resize=()=>setViewportHeight(Math.round((window.innerWidth < 640 ? 198 :
+      window.innerWidth < 1100 ? 186 : 290)*viewFraction));
     resize();window.addEventListener('resize',resize);
     return ()=>window.removeEventListener('resize',resize);
-  },[expandedView]);
+  },[viewFraction]);
   useEffect(()=>{
     let alive=true,activeUrl:string|null=null;
     readHousePhoto(project.id).then((blob)=>{
@@ -128,7 +152,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     setPhotoError('');setNotice('');
     try{
       const saved=await saveHousePhoto(project.id,file);
-      onChange({photoPresent:true});setPhotoVersion((n)=>n+1);
+      onChange({photoPresent:true,values:{...project.values,housePhotoFacade:'',housePhotoModel:''}});setPhotoVersion((n)=>n+1);
       setNotice('Photo saved privately on this browser ('+(saved.bytes/1024/1024).toFixed(1)+' MB).');
     }catch(error){setPhotoError(error instanceof Error?error.message:String(error));}
     event.target.value='';
@@ -150,19 +174,34 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     catch(error){setNotice(error instanceof Error?error.message:String(error));}
     finally{setRenderBusy(false);}
   };
-  const changeStep=(next:Step)=>{setStep(next);window.scrollTo({top:0,behavior:'smooth'});};
+  const changeStep=(next:Step)=>{
+    saveRoom();setStep(next);window.scrollTo({top:0,behavior:'instant'});
+  };
   const openPlans=()=>{
-    try{navigate(openConsultationInTakeoff(project).href);}
+    try{const current=roomDraft?updateConsultation(project,roomDraft):project;saveRoom();navigate(openConsultationInTakeoff(current).href);}
     catch(error){setNotice(error instanceof Error?error.message:'Could not open the Takeoff copy. Keep this design open and try again.');}
   };
   const editLayout=(mode:'points'|'stairs'|'railing'|'concrete')=>{
     setLayoutMode(mode);changeStep('layout');
   };
   const requestDetails=(section:string)=>{
+    saveRoom();
+    if(section==='wood'){
+      const patch=selectStudioWoodRoof(liveProject);
+      if(patch.values)onChange(patch);
+      setInspectorSection('wood');return;
+    }
+    if(section==='view-screen'||section==='view-sunroom'){
+      setInspectorSection(section==='view-screen'?'screen':'sunroom');
+      return;
+    }
+    if(section==='privacy'){setInspectorSection('privacy');setDetailsFocusRequest(value=>value+1);return;}
+    if(section==='notes'){setInspectorSection('notes');return;}
     if(section==='screen'||section==='sunroom'){
-      const action=enclosureQuickAction(project,section);
+      const action=enclosureQuickAction(liveProject,section);
       if(Object.keys(action.patch).length)onChange(action.patch);
-      setInspectorSection(action.section);setNotice(action.message);
+      setInspectorSection(section);
+      setNotice('');
       setDetailsFocusRequest(value=>value+1);return;
     }
     if(section==='concrete'){editLayout('concrete');return;}
@@ -172,10 +211,29 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     setInspectorSection(finishDockDetailSection(project,section));
     setDetailsFocusRequest(value=>value+1);
   };
+  const stageNav=<nav className="consultation-step-nav workspace-tabs" aria-label="Sales consultation stages">
+    {STEPS.map(s=><button type="button" key={s.id} aria-current={step===s.id?'step':undefined}
+      className={step===s.id?'active':''} onClick={event=>{
+        event.currentTarget.closest('details')?.removeAttribute('open');changeStep(s.id);
+      }}>{s.name}</button>)}
+  </nav>;
+  const projectMenu=<details className="studio-project-menu" onKeyDown={event=>{
+    if(event.key==='Escape'){
+      event.currentTarget.open=false;
+      event.currentTarget.querySelector('summary')?.focus();
+    }
+  }}>
+    <summary>Project</summary>
+    <div className="workspace-popover">
+      <strong>{project.client.name||project.title}</strong>
+      {stageNav}
+      <button type="button" onClick={openPlans}>Plans &amp; materials</button>
+      <button type="button" onClick={()=>{saveRoom();navigate('/consultation');}}>All consultations</button>
+    </div>
+  </details>;
   return <div className="consultation-studio">
-    <div className="consultation-titlebar">
+    {!designing&&<><div className="consultation-titlebar">
       <div>
-        <p className="eyebrow">Design studio</p>
         <h2>{project.client.name?project.client.name+"'s outdoor living design":project.title}</h2>
         <p className="muted">{project.client.address||'Explore your outdoor living design together.'}</p>
       </div>
@@ -184,15 +242,9 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
         <span className={saveError?'studio-save-error':'studio-save-status'} role="status">{saveError?'Save needs attention':'Saved on this device'} · Rev {project.revision}</span>
         <button type="button" className="ghost-btn small-btn" onClick={openPlans}>Plans & materials</button>
       </div>
-    </div>
-    <nav className="consultation-step-nav" aria-label="Sales consultation stages">
-      {STEPS.map((s)=><button type="button" key={s.id} aria-current={step===s.id?'step':undefined}
-        className={step===s.id?'active':''} onClick={()=>changeStep(s.id)}>
-        <strong>{s.name}</strong><small>{s.hint}</small>
-      </button>)}
-    </nav>
+    </div>{stageNav}</>}
     {step==='photo'&&<section className="consultation-panel">
-      <div className="consultation-panel-copy"><p className="eyebrow">Step 1 / Property</p><h3>Start with the client's actual home</h3>
+      <div className="consultation-panel-copy"><h3>Client & property</h3>
         <p>Add the customer's details and an optional property photo. You can start drawing at any time.</p></div>
       <div className="consultation-photo-grid">
         <div className="consultation-photo-drop">
@@ -204,13 +256,15 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <input type="file" accept="image/png,image/jpeg,image/webp" onChange={onPhoto}/>
           </label>
           {!!photoUrl&&<button type="button" className="ghost-btn small-btn" onClick={async()=>{
-            await deleteHousePhoto(project.id);onChange({photoPresent:false});setPhotoVersion((n)=>n+1);setNotice('Local property photo cleared.');
+            await deleteHousePhoto(project.id);onChange({photoPresent:false,values:{...project.values,housePhotoFacade:''}});setPhotoVersion((n)=>n+1);setNotice('Local property photo cleared.');
           }}>Remove saved photo</button>}
           {photoError&&<p role="alert">{photoError}</p>}
         </div>
         <div className="consultation-form">
+          <EstimatorLeadPicker key={project.id} linked={!!project.ghlContactId} onSelect={({id,...client})=>onChange({ghlContactId:id,client})}/>
           <label>Customer name<input value={project.client.name} onChange={(e)=>setClient('name',e.target.value)} placeholder="Homeowner's name"/></label>
           <label>Property address<input value={project.client.address} onChange={(e)=>setClient('address',e.target.value)} placeholder="Project location"/></label>
+          <AddressParcelLookup address={project.client.address} stored={project.values.propertySitePlan} onFound={site=>setValue('propertySitePlan',JSON.stringify(site))}/>
           <div className="consultation-form-two">
             <label>Phone<input value={project.client.phone} onChange={(e)=>setClient('phone',e.target.value)} placeholder="Phone"/></label>
             <label>Email<input type="email" value={project.client.email} onChange={(e)=>setClient('email',e.target.value)} placeholder="Email"/></label>
@@ -223,9 +277,19 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           <p className="studio-field-help">Add screens, a sunroom, concrete areas and lighting as you develop the design. Photos are saved on this device; private cloud sync is available under Save & sync.</p>
         </div>
       </div>
+      {photoUrl&&<PhotoHouseBuilder key={photoUrl} url={photoUrl} model={model} stored={project.values.housePhotoModel}
+       onSave={house=>setValue('housePhotoModel',JSON.stringify(house))} onView={()=>{
+         setOverlay(false);setFitRequest(current=>current+1);changeStep('options');
+         setNotice('House added to the design and drawing.');
+       }}/>}
+      {!!project.values.housePhotoModel&&<button type="button" className="ghost-btn small-btn" onClick={()=>{
+       if(window.confirm('Remove the photo-built house from this design? Your property photo will be kept.')){
+        setValue('housePhotoModel','');setPhotoVersion(n=>n+1);
+       }
+      }}>Remove photo-built house from design</button>}
     </section>}
     {step==='layout'&&<section className="consultation-panel">
-      <div className="consultation-panel-copy"><p className="eyebrow">Step 2 / Footprint</p>
+      <div className="consultation-panel-copy">
         <h3>Draw the deck together</h3>
         <p>Start with the footprint. Then place stairs, choose railing sides and draw concrete areas. Select a dimension to adjust it.</p>
       </div>
@@ -241,53 +305,49 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           onChange={(e)=>setValue('multiTierEnabled',e.target.checked)}/>Add lower deck tier</label>
       </div>
       <DeckDesigner values={project.values} onValuesChange={updateValues} allowSiteConcrete requestedMode={layoutMode}/>
-      <HouseContextControls model={model} values={project.values} onChange={values=>onChange({values})}/>
+      <PropertySitePlan project={project} onChange={onChange}/>
+      <HouseContextControls photoUrl={photoUrl} model={model} values={project.values} onChange={values=>onChange({values})}/>
       <ConsultationTechnicalSettings values={project.values} onValuesChange={updateValues}/>
       <p className="consultation-engineering-note">Dimensioned geometry is reused in the 3D scene and material estimator. Structural sizes and foundations require field verification before ordering.</p>
     </section>}
-    {(step==='options'||step==='render')&&<section className="studio-live-section" aria-label="Live design workbench">
-      <div className="studio-workbench-intro">
-        <div><p className="eyebrow">{step==='options'?'Step 3 / Live materials':'Step 4 / Review & export'}</p>
-          <h3>{step==='options'?'See every choice come together':'Your outdoor living design'}</h3>
-          <p>{step==='options'?'Choose a part below the model, then browse its finishes. Rotate or zoom to see the details.':'Review the design together, save a concept image, then open the plans and material list.'}</p>
-        </div>
-        <button type="button" className="ghost-btn small-btn" onClick={()=>editLayout('points')}>Edit layout</button>
-      </div>
-      <div className={'studio-workbench'+(inspectorSection?' studio-workbench--with-inspector':'')}>
+    {designing&&<section className="studio-live-section" aria-label="Live design workbench">
+      <div className="studio-workbench">
         <div className="studio-scene-column">
-          <div className="studio-view-toolbar">
-            <div className="studio-segmented" role="group" aria-label="Design view">
-              <button type="button" aria-pressed={!overlay} onClick={()=>setOverlay(false)}>Interactive 3D</button>
-              <button type="button" aria-pressed={overlay} onClick={()=>setOverlay(true)} disabled={!photoUrl}
-                title={!photoUrl?'Add a property photo in step 1':'Align the design with the property photo'}>House photo</button>
+          <div className="studio-preview-stage">
+            <Suspense fallback={<div className="consultation-3d-loading">Loading your 3D design…</div>}>
+              <Live3D project={liveProject} photoUrl={photoUrl} photoMode={overlay}
+                viewportHeight={viewportHeight} lightingPreview={lightingPreview} fitRequest={fitRequest}/>
+            </Suspense>
+            <div className="studio-preview-modes" role="group" aria-label="Scene view">
+              <button type="button" title="Day" aria-pressed={!overlay&&!lightingPreview}
+                onClick={()=>{setOverlay(false);setLightingPreview(false);}}><span className="workspace-sr-only">Day</span></button>
+              <button type="button" title="Evening" aria-pressed={!overlay&&lightingPreview}
+                onClick={()=>{setOverlay(false);setLightingPreview(true);}}><span className="workspace-sr-only">Evening</span></button>
+              {photoUrl&&<button type="button" title="House photo" aria-pressed={overlay}
+                onClick={()=>setOverlay(true)}><span className="workspace-sr-only">House photo</span></button>}
             </div>
-            <div className="studio-segmented" role="group" aria-label="Scene lighting">
-              <button type="button" aria-pressed={!lightingPreview} onClick={()=>setLightingPreview(false)}>Day</button>
-              <button type="button" aria-pressed={lightingPreview} onClick={()=>setLightingPreview(true)}>Evening</button>
-            </div>
-            <div className="studio-view-actions">
-              <button type="button" className="ghost-btn small-btn" aria-expanded={!!inspectorSection}
-                onClick={()=>setInspectorSection(current=>current?null:'deck')}>Detailed options</button>
-              {hasScreenWalls(project)&&<button type="button" className="ghost-btn small-btn"
-                onClick={()=>{setInspectorSection('cover');setDetailsFocusRequest(value=>value+1);}}>Edit screen room walls</button>}
-              {hasSunroomWalls(project)&&<button type="button" className="ghost-btn small-btn"
-                onClick={()=>{setInspectorSection('sunroom');setDetailsFocusRequest(value=>value+1);}}>Edit sunroom walls</button>}
+            <div className="studio-preview-tools">
+              <details className="studio-view-menu">
+                <summary className="workspace-icon-button" aria-label="View options"><WorkspaceIcon name="more"/></summary>
+                <div className="workspace-popover">
               <button type="button" className="ghost-btn small-btn" onClick={()=>setFitRequest(current=>current+1)}>Fit design</button>
-              <button type="button" className="ghost-btn small-btn" aria-pressed={expandedView}
-                onClick={()=>setExpandedView(current=>!current)}>{expandedView?'Standard size':'Expand view'}</button>
+              <label className="studio-view-size">View height<input type="range" min="1" max="2.5" step=".1" value={viewFraction} onChange={event=>setViewFraction(Number(event.target.value))}/></label>
               <button type="button" className="secondary-btn small-btn" disabled={renderBusy} onClick={preview}>
                 {renderBusy?'Saving…':'Save image'}</button>
+                </div>
+              </details>
+              <button type="button" className="workspace-icon-button" aria-label="Expand preview"
+                onClick={()=>setPresenting(true)}><WorkspaceIcon name="expand"/></button>
             </div>
           </div>
-          <Suspense fallback={<div className="consultation-3d-loading">Loading your 3D design…</div>}>
-            <Live3D project={project} photoUrl={photoUrl} photoMode={overlay}
-              viewportHeight={viewportHeight} lightingPreview={lightingPreview} fitRequest={fitRequest}/>
-          </Suspense>
-          <ConsultationFinishDock project={project} onChange={onChange} onRequestDetails={requestDetails}/>
+          <ConsultationFinishDock project={liveProject} onChange={onChange} onRequestDetails={requestDetails}
+            projectMenu={projectMenu} onEditLayout={()=>editLayout('points')}
+            onShowFinishes={()=>{saveRoom();setInspectorSection(null);}}
+            detailSection={inspectorSection}
+            details={inspectorSection&&<ConsultationDetailsPanel key={inspectorSection} photoUrl={photoUrl} project={liveProject}
+              onChange={activeRoom?stageRoom:onChange} roomSave={activeRoom?{dirty:!!roomDraft,save:saveRoom}:undefined}
+              section={inspectorSection} onEditLayout={editLayout}/>}/>
         </div>
-        {inspectorSection&&<ConsultationDetailsPanel project={project} onChange={onChange}
-          section={inspectorSection} onSectionChange={setInspectorSection}
-          onClose={()=>setInspectorSection(null)} onEditLayout={editLayout}/>}
       </div>
       {overlay&&<div className="consultation-calibration">
         <p className="muted">Align the preliminary 3D perspective by hand. Use the 3D viewport to orbit the design, then move and scale it on the home photograph.</p>
@@ -301,6 +361,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             onChange={(e)=>setCalibration(key,Number(e.target.value))}/></label>)}
       </div>}
       {step==='render'&&<div className="studio-plan-access">
+        <button type="button" className="primary-btn" onClick={()=>setPresenting(true)}>Present design</button>
         <div><h4>Plans, quantities & exports</h4>
           <p>Open this revision in Takeoff to review framing and installation drawings, the concrete site plan and the full material order. Your consultation stays saved.</p></div>
         <button type="button" className="secondary-btn" onClick={openPlans}>Open plans & exports →</button>
@@ -316,6 +377,15 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           </tr>)}</tbody>
         </table></div>
       </details>}
+      {step==='render'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')&&
+        <details className="studio-material-review">
+          <summary>Wood engineering settings</summary>
+          <WoodRoofControls values={woodReview?.values??project.values} model={woodReview?.model}
+            onValuesChange={updateValues} studio studioView="engineering"/>
+          {!!woodReview?.issues.length&&<details><summary>Construction and ordering checks</summary>
+            <ul>{woodReview.issues.map(issue=><li key={issue}>{issue}</li>)}</ul>
+          </details>}
+        </details>}
       {step==='render'&&<details className="studio-estimator-exchange">
         <summary><span>Pricing & scope exchange</span><small>Consultant tools · external estimator</small></summary>
       <div className="consultation-handoff">
@@ -360,18 +430,22 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       </div>
       </details>}
     </section>}
+    {presenting&&<ClientPresentation project={liveProject} photoUrl={photoUrl}
+      initialEvening={lightingPreview} onClose={()=>setPresenting(false)}/>}
     {saveError&&<div className="studio-storage-alert" role="alert">{saveError}</div>}
     {notice&&<div className="consultation-notice" role="status">{notice}</div>}
-    <footer className="consultation-footer">
+    {!activeRoom&&<footer className="consultation-footer">
       <button type="button" className="ghost-btn" disabled={step==='photo'} onClick={()=>changeStep(STEPS[Math.max(0,STEPS.findIndex(s=>s.id===step)-1)].id)}>Previous</button>
       <span>{STEPS.findIndex(s=>s.id===step)+1} / 4 · {totalDeckArea.toFixed(1)} sq ft</span>
       {step!=='render'&&<button type="button" className="secondary-btn" onClick={()=>changeStep(STEPS[Math.min(3,STEPS.findIndex(s=>s.id===step)+1)].id)}>Continue →</button>}
-    </footer>
+    </footer>}
   </div>;
 }
 export function ConsultationStudio(){
-  const {projectId}=useParams<{projectId:string}>();
+  const {projectId,estimatorDesignId}=useParams<{projectId:string;estimatorDesignId:string}>();
   const navigate=useNavigate();
+  const location=useLocation();
+  const syncPanel=useRef<HTMLDetailsElement>(null);
   const [projects,setProjects]=useState<ConsultationProject[]>(loadConsultations);
   const [search,setSearch]=useState('');
   const [saveError,setSaveError]=useState('');
@@ -379,10 +453,26 @@ export function ConsultationStudio(){
     try{saveConsultations(projects);setSaveError('');}
     catch{setSaveError('This browser could not save your latest changes. Keep this page open and use Save & sync or export the design before leaving.');}
   },[projects]);
+  useEffect(()=>{
+    const panel=syncPanel.current;
+    if(location.hash==='#studio-sync'&&panel){
+      panel.open=true;
+      panel.querySelector('summary')?.focus({preventScroll:true});
+      panel.scrollIntoView({block:'nearest',behavior:'instant'});
+    }
+  },[location.hash,location.key]);
   const project=projects.find((p)=>p.id===projectId);
-  const create=()=>{
-    const id=crypto.randomUUID();
-    setProjects((current)=>[makeConsultationProject(id),...current]);
+  const [creating,setCreating]=useState(false);
+  const [createError,setCreateError]=useState('');
+  const create=async()=>{
+    if(creating)return;
+    setCreating(true);setCreateError('');
+    let defaults;
+    try { defaults=await companyConstructionDefaults(); }
+    catch {setCreateError('Could not load your company standards. Check the staff connection and try again.');setCreating(false);return;}
+    const id=crypto.randomUUID(),draft=makeConsultationProject(id,defaults?.preferences);
+    setProjects(current=>[draft,...current]);
+    setCreating(false);
     const quoteId=new URLSearchParams(window.location.search).get('quoteId');
     const linked=quoteId&&/^[0-9a-f-]{36}$/i.test(quoteId)?'?quoteId='+encodeURIComponent(quoteId):'';
     navigate('/consultation/'+id+linked);
@@ -391,18 +481,10 @@ export function ConsultationStudio(){
     if(!projectId)return;
     setProjects((current)=>current.map((p)=>p.id===projectId?updateConsultation(p,changes):p));
   };
-  return <div className={'consultations-shell studio-workspace'+(project?' studio-workspace--editing':'')}>
-    <div className={project?'studio-workspace-strip':'consultations-banner'}>
-      {project?<button type="button" className="ghost-btn small-btn" onClick={()=>navigate('/consultation')}>← All consultations</button>:
-      <div><p className="eyebrow">S&S / CLIENT PRESENTATIONS</p><h2>Sales Consultation Studio</h2>
-        <p className="muted">Draw together. Explore finishes. Turn the design into plans and a material list.</p></div>}
-      <div className="consultations-banner-actions">
-        <button type="button" className="ghost-btn small-btn" onClick={create}>+ New consultation</button>
-      </div>
-    </div>
-    <details className="studio-save-sync">
-      <summary>Save & sync <span>Private cloud projects and property photos</span></summary>
-    <ConsultationCloudPanel project={project??null} onOpen={(remote)=>{
+  const openRemote=(remote:ConsultationProject)=>{
+      const prior=projects.find(p=>p.id===remote.id);
+      if(prior&&(prior.revision!==remote.revision||prior.updatedAt!==remote.updatedAt)&&
+        !window.confirm('Replace the design draft on this device with the saved cloud revision?'))return false;
       // Opening a cloud revision replaces only that matching local record.
       // A photo that was already saved in this browser is kept unchanged.
       setProjects(current=>{
@@ -411,23 +493,45 @@ export function ConsultationStudio(){
           ...current.filter(p=>p.id!==remote.id)];
       });
       navigate('/consultation/'+remote.id);
-    }} onPhotoRestored={(id)=>{
+      return true;
+  };
+  const photoRestored=(id:string)=>{
       setProjects(current=>current.map(p=>p.id===id?
-        updateConsultation(p,{photoPresent:true}):p));
-    }}/>
+        updateConsultation(p,{photoPresent:true,values:{...p.values,housePhotoFacade:''}}):p));
+  };
+  const query=search.trim().toLowerCase();
+  const matchingProjects=projects.filter(p=>[p.client.name,p.client.address,p.title].some(value=>value?.toLowerCase().includes(query)));
+  if(estimatorDesignId)return <div className="consultations-shell">
+    <ConsultationCloudPanel key={estimatorDesignId} project={null} estimatorDesignId={estimatorDesignId} onOpen={openRemote} onPhotoRestored={photoRestored}/>
+  </div>;
+  return <div className={'consultations-shell studio-workspace'+(project?' studio-workspace--editing':'')}>
+    {!project&&<div className="consultations-banner">
+      <h2>Sales Consultation Studio</h2>
+      <div className="consultations-banner-actions">
+        <button type="button" className="primary-btn small-btn" disabled={creating} onClick={create}>+ New consultation</button>
+      </div>
+    </div>}
+    {createError&&<p role="alert">{createError}</p>}
+    <details className="studio-save-sync" id="studio-sync" ref={syncPanel}>
+      <summary>Save & sync <span>Private cloud projects and property photos</span></summary>
+      <StaffLibrary project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
+      <ConsultationCloudPanel project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
     </details>
     {project?<ConsultationEditor key={project.id} project={project} onChange={update} saveError={saveError}/>:
       <section className="consultation-list">
         <div className="consultation-list-heading">
           <h3>Saved consultations</h3>
-          <input type="search" aria-label="Search consultations" placeholder="Search customer or address" value={search} onChange={(e)=>setSearch(e.target.value)}/>
+          {projects.length>0&&<input type="search" aria-label="Search consultations" placeholder="Search customer or address" value={search} onChange={(e)=>setSearch(e.target.value)}/>}
         </div>
         {projects.length===0&&<div className="consultation-empty">
           <strong>No consultations created yet</strong>
           <p>Start a new project to upload the house photo, draw a deck, configure products and preview it in 3D.</p>
-          <button type="button" className="secondary-btn" onClick={create}>Start first consultation</button>
         </div>}
-        {projects.filter((p)=>(p.client.name+' '+p.client.address+' '+p.title).toLowerCase().includes(search.toLowerCase())).map((p)=>
+        {projects.length>0&&matchingProjects.length===0&&<div className="consultation-empty" role="status">
+          <strong>No consultations match your search</strong>
+          <button type="button" className="ghost-btn" onClick={()=>setSearch('')}>Clear search</button>
+        </div>}
+        {matchingProjects.map((p)=>
           <button type="button" key={p.id} className="consultation-project-row" onClick={()=>navigate('/consultation/'+p.id)}>
             <strong>{p.client.name||p.title}</strong>
             <span>{p.client.address||'Property address not entered'}</span>

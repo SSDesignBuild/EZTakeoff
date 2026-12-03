@@ -1,0 +1,15 @@
+.client-presentation{box-sizing:border-box;width:min(94vw,1600px);max-width:100%;max-height:96dvh;overflow:auto;margin:auto;padding:0;border:1px solid #ac9b74;border-radius:12px;background:#15352e;color:#fbf6e8}
+.client-presentation::backdrop{background:rgb(10 23 21 / .82)}
+.client-presentation header,.client-presentation footer{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;padding:.85rem clamp(1rem,3vw,2.2rem)}
+.client-presentation header{justify-content:space-between}
+.client-presentation header p{margin:0;color:#dbc797;font-size:.73rem;letter-spacing:.15em}
+.client-presentation header h2{margin:.25rem 0;color:inherit;font:500 clamp(1.3rem,3vw,2.35rem)/1.15 Georgia,serif}
+.client-presentation button{min-height:44px;padding:.55rem .95rem;border:1px solid #adab92;border-radius:5px;background:transparent;color:inherit}
+.client-presentation button:focus-visible{outline:3px solid #e9ca8c;outline-offset:2px}
+.client-presentation button[aria-pressed=true]{background:#eee5cf;color:#15352e}
+.client-presentation button:disabled{opacity:.6}
+.client-presentation footer [role=group]{display:flex;gap:.25rem}
+.client-presentation footer small{margin-inline-start:auto;color:#e0dfcd}
+.client-presentation .consultation-3d-frame{border-radius:0}
+.client-presentation .consultation-render-stamp,.client-presentation .consultation-render-specs{display:none}
+@media(max-width:600px){.client-presentation{width:100%;max-height:100dvh;border-radius:0}.client-presentation header,.client-presentation footer{padding:.65rem}.client-presentation footer small{width:100%;margin:0}.client-presentation button{padding:.45rem .65rem}}

@@ -8,6 +8,8 @@ export type RailPlanPoint = [number,number];
 export interface LevelRailRun {
  id:string;edgeIndex:number;from:RailPoint;to:RailPoint;
  lengthFt:number;posts:RailPoint[];
+ /** Existing cover supports, parallel to posts; no additional guard kit. */
+ supports?: (NonNullable<DeckModel['coverGuardColumns']>[number]|null)[];
 }
 export interface DrinkRailPiece {
  id:string;kind:'level'|'stair'|'landing';edgeIndex:number;
@@ -22,6 +24,12 @@ const unit=(a:RailPlanPoint):RailPlanPoint=>{const l=len(a)||1;return [a[0]/l,a[
 const xz=(p:RailPoint):RailPlanPoint=>[p[0],p[2]];
 const distance=(a:RailPoint,b:RailPoint)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 export const railPointKey=(p:readonly number[])=>p.map(n=>Math.round(n*100000)).join('/');
+export const IRE_PANEL_LENGTH_FT={6:69.43/12,8:91.31/12} as const;
+export const railingStockLimit=(values:Record<string,string|number|boolean>):6|8=>Number(values.railingMaxPanelFt)===6?6:8;
+export function railingBayLimit(values:Record<string,string|number|boolean>,usesPanelKits:boolean){
+ if(railingStockLimit(values)===6)return values.railingSystem==='timbertech-ire'?IRE_PANEL_LENGTH_FT[6]:6;
+ return usesPanelKits?7.1:6;
+}
 /** Keep the existing rendered base skirt and cap completely on the finish surface. */
 export function railingSurfaceInsetFt(postWidthFt:number,topWidthFt=0){
  return Math.max((postWidthFt+.06)*Math.SQRT2/2,topWidthFt/2)+.5/12;
@@ -60,10 +68,26 @@ export function planLevelRailingRuns(model:DeckModel,center:readonly [number,num
  postWidthFt:number,topWidthFt:number,maxBayFt=7.1,
  coverage:DeckRailCoverage[]=model.railCoverage,extraOpenings:StairsOrGateOpening[]=[]):LevelRailRun[]{
  const inset=railingSurfaceInsetFt(postWidthFt,topWidthFt);
+ // Retain the level landing end when an enclosure moves the first stair
+ // post downhill. The actual stair run shares it only when both feet align.
  const stairs=planStairRailingRuns(model,center,deckHeightFt,postWidthFt,maxBayFt,inset);
  const stairCuts=model.stairPlacements.filter(s=>s.edgeIndex!==null)
   .map(s=>({edgeIndex:s.edgeIndex!,startFt:s.offset,endFt:s.offset+s.width}));
- const spans=subtractRailingOpenings(coverage,[...stairCuts,...extraOpenings]);
+ const openings=[...stairCuts,...extraOpenings];
+ const spans=subtractRailingOpenings(coverage,openings);
+ const fullClearEdge=(edgeIndex:number)=>{
+  const edge=model.edgeSegments.find(e=>e.index===edgeIndex);
+  return !!edge&&!openings.some(o=>o.edgeIndex===edgeIndex)&&spans.some(s=>s.edgeIndex===edgeIndex&&s.start<1e-6&&Math.abs(s.end-edge.length)<1e-6);
+ };
+ // A gate or stair protects its own terminal posts. Farther along the
+ // same edge a measured deck corner can still join its cover column.
+ const cornerClear=(vertex:number)=>[vertex,(vertex+model.points.length-1)%model.points.length].every(index=>{
+  const edge=model.edgeSegments.find(e=>e.index===index);
+  if(!edge)return false;
+  const atStart=index===vertex;
+  if(openings.some(o=>o.edgeIndex===index&&(atStart?o.startFt<1:edge.length-o.endFt<1)))return false;
+  return !spans.some(s=>s.edgeIndex===index&&(atStart?s.start<1e-6:edge.length-s.end<1e-6)&&s.end-s.start<1);
+ });
  return spans.flatMap((span,index)=>{
   const a=railingEdgePoint(model,span.edgeIndex,span.start,center,inset);
   const b=railingEdgePoint(model,span.edgeIndex,span.end,center,inset);if(!a||!b)return [];
@@ -81,6 +105,24 @@ export function planLevelRailingRuns(model:DeckModel,center:readonly [number,num
   };
   const from=pointAt(span.start,a),to=pointAt(span.end,b),lengthFt=distance(from,to);
   if(lengthFt<.08)return [];
+  if(model.coverGuardColumns?.length){
+   const dx=to[0]-from[0],dz=to[2]-from[2],L=Math.hypot(dx,dz),ux=dx/L,uz=dz/L;
+   type Column=NonNullable<DeckModel['coverGuardColumns']>[number];
+   type Anchor={point:RailPoint;support:Column|null;station:number};
+   const maxOffset=.5; // limit the actual displacement from an existing guard line to six inches
+   const candidates=model.coverGuardColumns.map(support=>{const point:RailPoint=[support.x-center[0],deckHeightFt,support.y-center[1]];const qx=point[0]-from[0],qz=point[2]-from[2];return {point,support,station:qx*ux+qz*uz,normal:Math.abs(qx*uz-qz*ux)};}).filter(q=>q.normal<=maxOffset&&q.station>=-maxOffset&&q.station<=L+maxOffset);
+   const near=(p:RailPoint)=>candidates.filter(q=>distance(q.point,p)<=maxOffset).sort((a,b)=>distance(a.point,p)-distance(b.point,p))[0];
+   const first=span.start<1e-6&&cornerClear(span.edgeIndex)?near(from):undefined;
+   const last=edge.length-span.end<1e-6&&cornerClear((span.edgeIndex+1)%model.points.length)?near(to):undefined;
+   const interior=fullClearEdge(span.edgeIndex)?candidates.filter(q=>q!==first&&q!==last&&q.station>1.5&&q.station<L-1.5).sort((a,b)=>a.station-b.station):[];
+   const anchors:Anchor[]=[first??{point:from,support:null,station:0},...interior,last??{point:to,support:null,station:L}];
+   if(anchors.some(a=>a.support)&&anchors.every((a,i)=>i===0||a.station-anchors[i-1].station>=1)){
+    const posts:RailPoint[]=[],supports:(Column|null)[]=[];
+    for(let i=0;i<anchors.length-1;i++){const A=anchors[i],B=anchors[i+1],n=Math.max(1,Math.ceil(distance(A.point,B.point)/maxBayFt));for(let j=0;j<n;j++){const t=j/n;posts.push([A.point[0]+(B.point[0]-A.point[0])*t,deckHeightFt,A.point[2]+(B.point[2]-A.point[2])*t]);supports.push(j===0?A.support:null);}}
+    posts.push(anchors[anchors.length-1].point);supports.push(anchors[anchors.length-1].support);
+    return [{id:'level-'+span.edgeIndex+'-'+index,edgeIndex:span.edgeIndex,from:posts[0],to:posts[posts.length-1],lengthFt:posts.slice(1).reduce((n,p,i)=>n+distance(posts[i],p),0),posts,supports}];
+   }
+  }
   const count=Math.max(1,Math.ceil(lengthFt/maxBayFt));
   return [{id:'level-'+span.edgeIndex+'-'+index,edgeIndex:span.edgeIndex,from,to,lengthFt,
    posts:Array.from({length:count+1},(_,i)=>[

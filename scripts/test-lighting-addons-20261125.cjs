@@ -255,8 +255,10 @@ for(const family of ['Moderno','Contempo','Classico'])for(const roofStyle of ['s
  }
  for(const c of cans){
   assert.ok(fans.every(f=>Math.hypot(f.position[0]-c.position[0],f.position[2]-c.position[2])>f.sizeFt[0]/2+.29),'Can lights avoid fan sweep');
-  if(family==='Classico')assert.ok(cover.plan.projectionTrussStationsFt.every(x=>Math.abs(cover.xMid+x-c.position[0])>4/24+2/24+.039),
-   'Recessed cans do not pass through actual Classico trusses');
+  if(family==='Classico'){
+   const stations=cover.plan.gable?cover.plan.gableTrussStationsFt.map(z=>z+cover.theoreticalBack-cover.plan.rearOverhangFt):cover.plan.projectionTrussStationsFt.map(x=>x+cover.xMid);
+   assert.ok(stations.every(station=>Math.abs(station-c.position[cover.plan.gable?2:0])>4/24+2/24+.039), 'Recessed cans clear actual ridge-to-eave or studio projection trusses');
+  }
   if(roofStyle==='studio'){
    const angle=Math.atan(cover.plan.pitchInPerFt/12);
    const expected=cover.plan.backTopFt-(c.position[2]-cover.theoreticalBack)*Math.tan(angle)-3/24/Math.cos(angle);
@@ -267,8 +269,9 @@ for(const family of ['Moderno','Contempo','Classico'])for(const roofStyle of ['s
 const lowRoof=planLightingAddons(mutate(base,{patioFanCount:1},{coverFamily:'Moderno',coverHeightFt:7}));
 assert.equal(lowRoof.placedCounts.fan,0);assert.ok(lowRoof.issues.some(s=>s.includes('7-foot blade height')));
 const tightCover=mutate(base,{patioFanCount:2},{coverFamily:'Classico',coverHeightFt:9});
-const standardMount=planLightingAddons(tightCover),lowProfileMount=planLightingAddons(mutate(tightCover,{patioFanMount:'low-profile'}));
-assert.equal(standardMount.placedCounts.fan,0,'12-inch generic drop cannot violate 7-foot clearance');
+const standardMount=planLightingAddons(mutate(tightCover,{patioFanMount:'standard'})),lowProfileMount=planLightingAddons(mutate(tightCover,{patioFanMount:'low-profile'}));
+assert.ok(standardMount.fixtures.filter(f=>f.category==='fan').every(f=>f.sizeFt[1]===1&&f.position[1]-1-.04>=4+.0625+7),
+ 'Explicit 12-inch drops retain seven feet of blade clearance, including sites shifted along a support');
 assert.equal(lowProfileMount.placedCounts.fan,2,'Saved low-profile generic mount fits a lower Classico ceiling');
 assert.ok(lowProfileMount.fixtures.filter(f=>f.category==='fan').every(f=>f.sizeFt[1]===8/12&&f.mountStyle==='low-profile'));
 assert.ok(lowProfileMount.materials.filter(m=>m.category==='Patio fans').every(m=>m.notes.includes('8-inch visualization drop')));
@@ -276,7 +279,7 @@ const missingCover=planLightingAddons(mutate(base,{patioFanCount:2,patioCanLight
 assert.equal(missingCover.placedCounts.fan+missingCover.placedCounts['can-light'],0);
 assert.equal(missingCover.requestedCounts.fan,2,'Changing cover preserves the saved request for later restoration');
 assert.ok(missingCover.issues.some(s=>s.includes('solid Moderno')));
-const savedOverhead=mutate(base,{patioFanCount:1,patioCanLightCount:4,patioFanLayout:'rear',
+const savedOverhead=mutate(base,{coverGuardReuse:false,patioFanCount:1,patioCanLightCount:4,patioFanLayout:'rear',
  patioFanFinish:'white',patioFanMount:'low-profile',patioCanLightLayout:'perimeter',patioCanLightFinish:'black'},
  {coverFamily:'Moderno',coverHeightFt:10});
 const savedOverheadPlan=planLightingAddons(savedOverhead);

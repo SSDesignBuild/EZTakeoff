@@ -7,3 +7,11 @@ export const SKIRT_GATE_HARDWARE={
 export const skirtGateProductSpec=(item:keyof typeof SKIRT_GATE_HARDWARE)=>{
  const p=SKIRT_GATE_HARDWARE[item];return `${p.name} · model ${p.model} · ${p.url}`;
 };
+
+/** Keep hinges close to the top/bottom rails; a third is centered. These
+ * are nominal installation setout stations, not verified drilling patterns. */
+export function skirtGateHingeStations(bottomFt:number,topFt:number,count:number){
+ const h=topFt-bottomFt;if(!Number.isFinite(h)||h<=0||![2,3].includes(count))return [];
+ const inset=Math.min(.5,h/4);
+ return count===3?[bottomFt+inset,(bottomFt+topFt)/2,topFt-inset]:[bottomFt+inset,topFt-inset];
+}

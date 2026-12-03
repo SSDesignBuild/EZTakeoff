@@ -1,0 +1,27 @@
+import {clientReviewEnabled} from '../lib/clientReviewFeature';
+import {useState} from 'react';
+import {reviewRpc as ownerReviewRpc,type StaffDesign} from '../lib/staffLibrary';
+import {makeReviewToken,hashReviewToken,reviewOptions,omittedReviewScope,reviewLinkActivity,REVIEW_LABELS,type ReviewLinkRow} from '../lib/clientReview';
+export function ClientReviewPanel({record,onAccepted}:{record:StaffDesign;onAccepted:()=>Promise<void>}){
+ const [days,setDays]=useState(14),[editable,setEditable]=useState(true),[rows,setRows]=useState<ReviewLinkRow[]>([]),[url,setUrl]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loaded,setLoaded]=useState(false);
+ const omissions=omittedReviewScope(record.design_json);
+ const refresh=async()=>{setRows(await ownerReviewRpc<ReviewLinkRow[]>('sns_review_list',{p_design:record.id}));setLoaded(true);};
+ const act=async(f:()=>Promise<void>)=>{setBusy(true);setError('');try{await f();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
+ return <section className="consultation-option-card"><h4>Client design review</h4>
+ {omissions.length>0&&<details><summary>Saved design details available in the local presentation</summary><ul>{omissions.map(group=><li key={group}>{group}</li>)}</ul></details>}
+ {!clientReviewEnabled()?<p role="status">For an in-person review, open Review &amp; export and choose Present design. Shared links will become available once every supported layout has passed the client review checks.</p>:<><div className="consultation-quick-inputs"><label>Link valid for (days)<input type="number" min={1} max={30} value={days} onChange={e=>setDays(Number(e.target.value))}/></label><label><input type="checkbox" checked={editable} onChange={e=>setEditable(e.target.checked)}/> Allow finish proposals</label></div><p>Saved design revision {record.current_revision}. Guests can propose the listed finish changes. S&amp;S records the first open, first visible 3D frame and most recent submission for each link.</p>
+ <button type="button" className="secondary-btn" disabled={busy||omissions.length>0||days<1||days>30||!Number.isInteger(days)} onClick={()=>act(async()=>{const token=makeReviewToken(),hash=await hashReviewToken(token);await ownerReviewRpc('sns_review_create',{p_design:record.id,p_revision:record.current_revision,p_token_hash:hash,p_days:days,p_editable:editable,p_options:reviewOptions(record.design_json)});setUrl(location.origin+'/review#'+token);await refresh();})}>Create expiring link</button> <button type="button" className="ghost-btn" disabled={busy} onClick={()=>act(refresh)}>Refresh activity</button>{url&&<div><label>Copy link now (not recoverable after leaving)<input readOnly value={url} onFocus={e=>e.target.select()}/></label><button type="button" className="ghost-btn" onClick={()=>act(async()=>navigator.clipboard.writeText(url))}>Copy link</button></div>}
+ {loaded&&!rows.length&&<p role="status">No review links for this design.</p>}
+ {rows.length>0&&<p>Showing {rows.length} review {rows.length===1?'link':'links'}. {rows.filter(r=>r.opened_at).length} opened · {rows.filter(r=>r.viewed_at).length} displayed 3D · {rows.filter(r=>r.submitted_at).length} received a proposal.</p>}
+ {rows.map(r=>{const {status,changed,canAccept}=reviewLinkActivity(r,record.current_revision);return <article key={r.id} style={{borderTop:'1px solid var(--border, #ccd1d5)',padding:'12px 0'}}>
+  <strong>Revision {r.revision} · {status}</strong><p>Expires {new Date(r.expires_at).toLocaleString()}</p>
+  <dl><dt>First opened</dt><dd>{r.opened_at?new Date(r.opened_at).toLocaleString():'Awaiting open'}</dd>
+  <dt>First visible 3D frame</dt><dd>{r.viewed_at?new Date(r.viewed_at).toLocaleString():'Awaiting render'}</dd>
+  <dt>Latest finish proposal</dt><dd>{r.submitted_at?new Date(r.submitted_at).toLocaleString():'Awaiting submission'}</dd></dl>
+  {changed.map(k=><p key={k}>{REVIEW_LABELS[k]} · {r.proposal[k]}</p>)}
+  {r.submitted_at&&!changed.length&&<p>The latest submission restores the original finishes.</p>}
+  {r.submitted_at&&r.revision!==record.current_revision&&<p>This proposal belongs to an earlier revision.</p>}
+  {canAccept&&<button type="button" disabled={busy} onClick={()=>act(async()=>{await ownerReviewRpc('sns_review_accept',{p_link:r.id,p_version:r.proposal_version});await onAccepted();await refresh();})}>Accept proposal as new revision</button>}
+  {status==='Active'&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={()=>act(async()=>{await ownerReviewRpc('sns_review_revoke',{p_link:r.id});await refresh();})}>Revoke link</button>}</article>;})}{error&&<p role="alert">{error}</p>}</>}
+ </section>;
+}

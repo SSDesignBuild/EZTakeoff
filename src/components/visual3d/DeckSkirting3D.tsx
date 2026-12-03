@@ -1,5 +1,5 @@
 import { FinishPhotoMaterial } from './EveningSurfaceMaterial';
-import { SKIRT_GATE_HARDWARE } from '../../lib/skirtingGateHardware';
+import { SKIRT_GATE_HARDWARE,skirtGateHingeStations } from '../../lib/skirtingGateHardware';
 import { useEffect,useMemo } from 'react';
 import * as THREE from 'three';
 import type { DeckModel } from '../../lib/deckModel';
@@ -55,7 +55,7 @@ function GateHardware({connection,parts,center}:{connection:ConstructionConnecti
  const steel='#242527',inch=1/12;
  const hingeLength=SKIRT_GATE_HARDWARE.hinge.lengthIn*inch,slideLength=SKIRT_GATE_HARDWARE.slide.lengthIn*inch,caneLength=SKIRT_GATE_HARDWARE.cane.lengthIn*inch;
  return <group name="placed-hinged-skirting-access-gate-hardware-concept">
-   {Array.from({length:count},(_,i)=><group key={i} position={at(0,bottom+(upper-bottom)*(i+1)/(count+1))} rotation={[0,yaw,0]}>
+   {skirtGateHingeStations(bottom,upper,count).map((station,i)=><group key={i} position={at(0,station)} rotation={[0,yaw,0]}>
      {/* Nominal 3.5-in T-strap silhouette; other dimensions and holes illustrative. */}
      <Block position={[-.065,0,0]} size={[.12,.23,.012]} color={steel} metalness={.35}/>
      <Block position={[hingeLength/2,0,0]} size={[hingeLength,.075,.012]} color={steel} metalness={.35}/>

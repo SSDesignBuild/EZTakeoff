@@ -116,10 +116,13 @@ assert.ok(screensOnly.screenAreaFt2>kick.screenAreaFt2);
 assert.equal(dolce.showDolceStandardIntermediateRail(false,'integrated-kick'),false);
 const screenSource=classicoSource.slice(classicoSource.indexOf('function DolceScreenRun('),
  classicoSource.indexOf('type DolceTreatment='));
-assert.ok(screenSource.includes('screenBottomOffsetFt:treatment===\'integrated-kick\'?2:0'));
+const kickStyle=dolce.dolceScreenStyleSetout(kick.lengthFt,false,'integrated-kick');
+assert.equal(kickStyle.kickHeightFt,2);
+assert.equal(kickStyle.railHeightFt,kickStyle.kickHeightFt);
+assert.ok(screenSource.includes('screenBottomOffsetFt:style.kickHeightFt'));
 assert.ok(screenSource.includes('profile.screenContour.forEach'));
 assert.ok(screenSource.includes('dolce-screen-mesh-stops-at-chair-rail-above-kick'));
-assert.ok(screenSource.includes('height={bottom+2}'));
+assert.ok(screenSource.includes('height={bottom+style.railHeightFt}'));
 assert.ok(!screenSource.includes('profile.contour.forEach'));
 const {buildDeckModel}=load('src/lib/deckModel');
 const {SERVICES}=load('src/data/services');

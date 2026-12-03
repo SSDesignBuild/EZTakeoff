@@ -2,13 +2,13 @@ import {cadScheduleText} from './cadScheduleText';
 import {planWoodRoof,woodScheduleKey,type WoodValues,type WoodSolid,type WoodPoint,type WoodRoofPlan} from './woodRoofModel';
 import {CAD_SHEET_WIDTH,CAD_SHEET_HEIGHT,dimension,text,rect,wrapped,poly,line,cadFeet,type CadLayer,type CadPoint,type ConstructionDrawingSet,type ConstructionSheet} from './constructionCadScene';
 import {readWoodLayers} from './woodRoofLayers';
-import {woodRunEntry} from './woodRoofCoordination';
-import {screenRunPieces,screenDoorPercentForRun,screenEndReceivers} from './screenWallScope';
-import {wallUprights} from './enclosurePerimeter';
-import {planDolceScreenProfile} from './renaissanceDetailGeometry';
+import {woodRunEntry,type WoodGableOpening} from './woodRoofCoordination';
+import {screenRunPieces,screenEntriesForRun,screenEndReceivers} from './screenWallScope';
+import {wallChairRail,wallTreatment,wallUprights} from './enclosurePerimeter';
+import {dolceScreenStyleSetout,planDolceScreenProfile} from './renaissanceDetailGeometry';
 import {eliteWallSections} from './eliteSunroomStudio';
-import {sunroomMainTopFt,sunroomUprightOffsetsExcludingDoor,sunroomUprightVerticalExtent,sunroomWindowOpenings,sunroomKickHeightFt} from './sunroomSectionGeometry';
-const layer=(p:WoodSolid):CadLayer=>p.kind==='footing'?'FOOTINGS':p.kind==='sheathing'||p.kind==='roof-cover'||p.kind==='roof-panel'?'DECKING':p.kind==='purlin'||p.kind==='roof-blocking'?'FINISH_SUPPORT':p.kind==='post'?'POSTS':p.kind==='beam'||p.kind==='ridge'?'BEAMS':p.kind==='rafter'?'JOISTS':p.kind==='gable-detail'?'RIMS':'OUTLINE';
+import {sunroomMainTopFt,sunroomUprightMembers,sunroomWindowOpenings,sunroomKickHeightFt} from './sunroomSectionGeometry';
+const layer=(p:WoodSolid):CadLayer=>p.kind==='footing'?'FOOTINGS':p.kind==='sheathing'||p.kind==='roof-cover'||p.kind==='roof-panel'?'DECKING':p.kind==='purlin'||p.kind==='roof-blocking'?'FINISH_SUPPORT':(p.kind==='post'||p.kind==='king-post')?'POSTS':p.kind==='beam'||p.kind==='ridge'||p.kind==='transfer-beam'?'BEAMS':p.kind==='rafter'?'JOISTS':p.kind==='gable-detail'?'RIMS':'OUTLINE';
 const scales=[12,16,24,32,48,64,96,128,192];
 function sheet(id:string,title:string,scale:number):ConstructionSheet{
  const s:ConstructionSheet={id,title,scale,width:CAD_SHEET_WIDTH,height:CAD_SHEET_HEIGHT,entities:[]};
@@ -19,12 +19,12 @@ function sheet(id:string,title:string,scale:number):ConstructionSheet{
 }
 const chooseScale=(w:number,h:number)=>scales.find(n=>864*w/n<=1030&&864*h/n<=490)??384;
 export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPlan,contextIssues:string[]=[]):ConstructionDrawingSet{
- const m=model??planWoodRoof(values),sheets:ConstructionSheet[]=[];const parts=m.parts.filter(p=>['post','beam','ridge','rafter','ledger','roof-blocking','purlin','gable-detail','existing-bearing','brace','rake-backing','ceiling-backing'].includes(p.kind));const issues=[...new Set([...m.issues,...contextIssues])];
+ const m=model??planWoodRoof(values),sheets:ConstructionSheet[]=[];const parts=m.parts.filter(p=>['post','beam','ridge','transfer-beam','king-post','rafter','ledger','roof-blocking','purlin','gable-infill','gable-detail','existing-bearing','brace','rake-backing','ceiling-backing'].includes(p.kind));const issues=[...new Set([...m.issues,...contextIssues])];
  const nails=m.sheathingFasteners.length?m.sheathingFasteners:m.proposedSheathingFasteners;const proposedNails=!m.sheathingFasteners.length&&nails.length>0;
  const project=(v:WoodPoint,axis:'plan'|'front'|'side'):CadPoint=>axis==='plan'?{x:v[0],y:v[2]}:axis==='front'?{x:v[0],y:-v[1]}:{x:v[2],y:-v[1]};
- function draw(id:string,title:string,axis:'plan'|'front'|'side',selected:WoodSolid[],withFootprint=false){
+ function draw(id:string,title:string,axis:'plan'|'front'|'side',selected:WoodSolid[],withFootprint=false,openings:WoodGableOpening[]=[]){
   if(!selected.length)return;let loX=Infinity,hiX=-Infinity,loY=Infinity,hiY=-Infinity;
-  for(const solid of selected)for(const v of solid.vertices){const p=project(v,axis);loX=Math.min(loX,p.x);hiX=Math.max(hiX,p.x);loY=Math.min(loY,p.y);hiY=Math.max(hiY,p.y);}
+  for(const outline of [...selected.map(solid=>solid.vertices),...openings.map(opening=>opening.outline)])for(const v of outline){const p=project(v,axis);loX=Math.min(loX,p.x);hiX=Math.max(hiX,p.x);loY=Math.min(loY,p.y);hiY=Math.max(hiY,p.y);}
   const scale=chooseScale(hiX-loX,hiY-loY),f=864/scale;
   const s=sheet(id,title,scale),map=(p:CadPoint):CadPoint=>({x:90+(p.x-loX)*f,y:125+(p.y-loY)*f});
   // Project every actual solid edge, deduplicating coincident projected edges
@@ -34,7 +34,38 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
    for(const nail of nails)s.entities.push({type:'circle',center:map(project(nail.at,'plan')),radius:.85,layer:'HARDWARE',sourceConnectionId:nail.id,sourcePartId:nail.panelId,graphicRole:'connection-location'});
    text(s,40,100,`${nails.length} individual stations | 3/8 in panel-edge inset | ${proposedNails?'Proposed fastening schedule':'supplied current schedule'}`,10);
   }
+  if(id==='W-01'){
+   const details=[
+    {kind:'rafter-bearing',mark:'R',label:'Rafter bearing ties / connectors',sku:m.config.rafterSku,radius:2.2},
+    {kind:'beam-post',mark:'B',label:'Beam/post connectors',sku:m.config.beamPostSku,radius:3.4},
+    {kind:'post-base',mark:'P',label:'Post bases',sku:m.config.postBaseSku,radius:4.5},
+    {kind:'existing-bearing',mark:'E',label:'Existing bearing connections',sku:String(values.woodReceiverHardwareSku??''),radius:3.8},
+    {kind:'transfer-bearing',mark:'T',label:'Reviewed transfer bearings',sku:'',radius:3.8},
+   ];
+   const recorded=m.config.scheduleKey===woodScheduleKey(values)||
+    String(values.woodProposalScheduleKey??'')===woodScheduleKey(values);
+   const summary=details.flatMap(detail=>{
+    const contacts=m.contacts.filter(contact=>contact.kind===detail.kind);
+    for(const contact of contacts){
+     const center=map(project(contact.at,'plan'));
+     s.entities.push({type:'circle',center,radius:detail.radius,layer:'HARDWARE',
+      sourceConnectionId:contact.id,graphicRole:'connection-location'});
+     if(detail.mark!=='R')text(s,center.x+5,center.y-5,detail.mark,6,'TAGS',true);
+    }
+    return contacts.length?[detail.mark+' '+detail.label+' ('+contacts.length+')'+
+      (recorded&&detail.sku?' '+detail.sku:'')]:[];
+   });
+   wrapped(s,40,642,summary.join('  |  '),1130,8,9);
+  }
   if(withFootprint&&axis==='plan'){for(const roof of m.faces)poly(s,roof.corners.map(v=>map(project(v,axis))),'HIDDEN',true);}
+  for(const opening of openings){
+   const outline=opening.outline.map(v=>map(project(v,axis)));
+   if(opening.infill==='open'||opening.infill==='follow-wall')poly(s,outline,'HIDDEN',true);
+   const center=outline.reduce((sum,point)=>({x:sum.x+point.x/outline.length,y:sum.y+point.y/outline.length}),{x:0,y:0});
+   const label=opening.id.split(':').slice(1).join(' ').replace(/-/g,' ').toUpperCase();
+   const finish=opening.infill==='fixed-glazing'?'fixed window':opening.infill.replace(/-/g,' ');
+   text(s,center.x,center.y,`${label} / ${finish}`,8,'TAGS',true,'center');
+  }
   dimension(s,map({x:loX,y:hiY}),map({x:hiX,y:hiY}),22);dimension(s,map({x:loX,y:loY}),map({x:loX,y:hiY}),22);
   if(selected.length===1&&selected[0].kind==='rafter'){
    const r=selected[0],bearings=m.contacts.filter(c=>c.kind==='rafter-bearing'&&c.partIds.includes(r.id));
@@ -46,7 +77,10 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
   }
   if(selected.some(p=>p.kind==='post')&&axis==='plan'){const xs=[...new Set(selected.filter(p=>p.kind==='post').map(p=>Math.round(p.vertices.reduce((n,v)=>n+v[0],0)/p.vertices.length*1e6)/1e6))].sort((a,b)=>a-b);for(let i=1;i<xs.length;i++)dimension(s,map({x:xs[i-1],y:hiY}),map({x:xs[i],y:hiY}),44);}
   text(s,40,663,`Pitch ${m.config.pitch}:12 | ${m.config.postSize} posts | ${m.config.beamPlies}-ply ${m.config.beamSize} | ${m.config.rafterSize} at max ${m.config.spacingIn} in OC`,10);
-  text(s,40,681,id==='W-SH2'?'Dot = one proposed nail location. See W-SH1 for panel IDs and cuts. Plan dimensions are horizontal; spacing uses the actual sloped roof surface.':'Projected solid edges, including obscured members. Plan roof layers show effective coverage boundaries, not supplier seam/fastening details.',9);
+  text(s,40,681,id==='W-SH2'?'Dot = one proposed nail location. See W-SH1 for panel IDs and cuts. Plan dimensions are horizontal; spacing uses the actual sloped roof surface.':
+    id==='W-01'?'Small circles mark rafter bearings. See W-HS for scheduled ties or hangers and fasteners, and W-HC for individual stations.':
+    openings.length?'Dashed lines indicate open bays or an opening continuing the adjoining wall. See W-Q for individual panel areas.':
+    'Projected solid edges, including obscured members. Plan roof layers show effective coverage boundaries, not supplier seam/fastening details.',9);
   s.views=[{id:id+'-projection',projection:axis==='plan'?'plan':'elevation',axis:axis==='side'?'y':'x',modelOrigin:{x:loX,y:axis==='plan'?loY:-loY},originPaper:{x:90,y:125},pointsPerFt:f,partIds:selected.map(p=>p.id),connectionIds:[...m.contacts.filter(c=>selected.some(p=>c.partIds.includes(p.id))).map(c=>c.id),...(id==='W-SH2'?nails.map(n=>n.id):[])]}];sheets.push(s);
  }
  if(!parts.length&&m.footprint.length>=4){const c=m.config,scale=chooseScale(c.width,c.depth*1.12),f=864/scale,s=sheet('W-A0','Requested attachment / survey setout',scale),at=(x:number,z:number)=>({x:90+(x-c.x)*f,y:130+(z-c.z)*f});poly(s,m.footprint.map(([x,z])=>at(x,z)),'HIDDEN',true);dimension(s,at(c.x,c.z+c.depth),at(c.x+c.width,c.z+c.depth),26);dimension(s,at(c.x,c.z),at(c.x,c.z+c.depth),25);text(s,90,103,`REQUESTED ${c.shape.toUpperCase()} / ${c.mount.toUpperCase()} / ${c.pitch}:12`,11,'TAGS',true);line(s,at(c.x,c.z),at(c.x+c.width,c.z),'CENTER');text(s,90,639,'Dashed rectangle = requested scope; receiving structure not specified.',10,'NOTES',true);wrapped(s,90,659,'Survey existing structural receiving face, roof and bearing elevations, roof members, backing and load path before completing the connection geometry. No substitute framing or quantities.',1090,8.5,11);sheets.push(s);}
@@ -57,8 +91,14 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
  if(nails.length)draw('W-SH2',proposedNails?'Sheathing fastening station plan - proposed schedule':'Sheathing fastening station plan - supplied schedule','plan',select(['sheathing']));
  draw('W-R1','Roof covering setout','plan',select(['roof-panel','roof-cover','polycarbonate']),true);
  draw('W-C1','Ceiling and soffit board setout','plan',select(['ceiling','ceiling-backing','soffit']));
- const finishes=select(['post','beam','ridge','rafter','fascia','gutter','downspout','post-wrap','beam-wrap','ceiling','soffit']);
+ const finishes=select(['post','beam','ridge','transfer-beam','king-post','rafter','fascia','gutter','gutter-cap','downspout','post-wrap','beam-wrap','ceiling','soffit']);
  if(finishes.length>parts.length||m.config.fascia||m.config.gutter||m.config.ceiling!=='none'||m.config.postWrap!=='none'||m.config.beamWrap!=='none'||m.config.soffit){draw('W-T1','Trim and finish elevation','front',finishes);draw('W-T2','Trim and finish side elevation','side',finishes);}
+ for(const [end,axis,suffix] of [['front','front','F'],['rear','front','B'],['left','side','L'],['right','side','R']] as const){
+  const panels=select(['gable-infill']).filter(p=>p.id.startsWith('WI-'+end.toUpperCase()+'-'));
+  if(!panels.length)continue;
+  const features=select(['gable-detail']).filter(p=>p.id.startsWith('WG-'+end.toUpperCase()+'-'));
+  draw('W-U'+suffix,`${end[0].toUpperCase()+end.slice(1)} upper opening infill`,axis,[...features,...panels],false,m.coordination.gableOpenings.filter(opening=>opening.end===end));
+ }
   const rafters=parts.filter(p=>p.kind==='rafter'),axis=m.config.shape==='gable'?'front':'side';
  const first=rafters[0];if(first)draw('W-04','Rafter bearing cut profile',axis,[first]);
  if(m.config.shape==='gable'&&rafters[1])draw('W-05','Opposite rafter bearing cut profile',axis,[rafters[1]]);
@@ -76,11 +116,31 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
   const centerline=(id:string,a:CadPoint,b:CadPoint,layer:CadLayer='RIMS')=>{coordinationIds.push(id);s.entities.push({type:'line',a,b,layer,sourcePartId:id,graphicRole:'part-outline'});};
   outline(prefix,[at(0,0),at(L,0),at(L,h1),at(0,h0)],'OUTLINE');
   const entry=woodRunEntry(r,q);
+  let openings=entry?[entry]:[];
   if(q.screenRuns.includes(r)){
-   const layout=screenRunPieces(r,r.bottomY,false,wallUprights(q.project,r.id),screenDoorPercentForRun(q.project,r,q.screenRuns));
+   const layout=screenRunPieces(r,r.bottomY,false,wallUprights(q.project,r.id),screenEntriesForRun(q.project,r,q.screenRuns));
    const station=(p:[number,number])=>Math.hypot(p[0]-r.from[0],p[1]-r.from[1]);
+   openings=layout.entries.map(o=>({start:o.startFt,end:o.endFt,height:80/12}));
    for(const j of screenEndReceivers(r,r.bottomY)){const x=station(j.point),w=1/24;frame(prefix+'-RECEIVER-'+j.id,x-w,x+w,0,j.height);}
-   for(const [i,p] of layout.pieces.entries()){const a=station(p.from),b=station(p.to),id=prefix+'-P'+(i+1);outline(id,[at(a,0),at(b,0),at(b,p.topTo-r.bottomY),at(a,p.topFrom-r.bottomY)]);const profile=planDolceScreenProfile({...p,bottomFt:r.bottomY,topFromFt:p.topFrom,topToFt:p.topTo,openView:false,interiorUprights:p.uprights,screenBottomOffsetFt:0});profile?.mullions.slice(1,-1).forEach((u,j)=>{const x=a+u.alongFt;frame(id+'-U'+(j+1),x-1/12,x+1/12,0,head(x-1/12),head(x+1/12));});}
+   const treatment=wallTreatment(q.project,r.id);
+   const chairRail=wallChairRail(q.project,r.id);
+   for(const [i,p] of layout.pieces.entries()){
+    const a=station(p.from),b=station(p.to),id=prefix+'-P'+(i+1);
+    const style=dolceScreenStyleSetout(b-a,false,treatment,chairRail);
+    outline(id,[at(a,0),at(b,0),at(b,p.topTo-r.bottomY),at(a,p.topFrom-r.bottomY)]);
+    const profile=planDolceScreenProfile({...p,bottomFt:r.bottomY,topFromFt:p.topFrom,topToFt:p.topTo,openView:false,
+      interiorUprights:p.uprights,screenBottomOffsetFt:style.kickHeightFt});
+    profile?.mullions.slice(1,-1).forEach((u,j)=>{
+     const x=a+u.alongFt;
+     frame(id+'-U'+(j+1),x-1/12,x+1/12,0,head(x-1/12),head(x+1/12));
+    });
+    if(style.kickHeightFt)frame(id+'-KICK',a,b,0,style.kickHeightFt);
+    if(style.railHeightFt)frame(id+'-RAIL',a,b,style.railHeightFt-.06,style.railHeightFt+.06);
+    for(const [j,position] of style.picketStationsFt.entries()){
+     const x=a+position;
+     frame(id+'-PICKET-'+(j+1),x-.0275,x+.0275,.11,2.99);
+    }
+   }
    layout.jambs.forEach((j,i)=>{const x=station(j.point);centerline(prefix+'-DOOR-JAMB-'+(i+1),at(x,0),at(x,j.height));});
   }else{
    const section=eliteWallSections(q.project,r)[0];if(section){
@@ -88,11 +148,11 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
     const band=(y:number)=>{if(entry&&y<entry.height-1e-7){if(entry.start>1e-7)line(s,at(0,y),at(entry.start,y),'RIMS',1.1);if(entry.end<L-1e-7)line(s,at(entry.end,y),at(L,y),'RIMS',1.1);}else line(s,at(0,y),at(L,y),'RIMS',1.1);};
     if(kick>0)band(kick);
     if(headY<H-1e-7)band(headY);
-    for(const [i,x] of sunroomUprightOffsetsExcludingDoor(section).entries()){const u=sunroomUprightVerticalExtent(section,x);centerline(prefix+'-U'+(i+1),at(x,u.bottomFt),at(x,u.topFt));}
+    for(const [i,u] of sunroomUprightMembers(section).entries()){centerline(prefix+'-U'+(i+1),at(u.stationFt,u.bottomFt),at(u.stationFt,u.topFt));}
     for(const [i,w] of sunroomWindowOpenings(section).entries()){const id=prefix+'-GLAZING-'+(i+1);outline(id,[at(w.start,w.bottomFt),at(w.end,w.bottomFt),at(w.end,w.topRightFt),at(w.start,w.topLeftFt)],'OUTLINE');const left=at(w.start,w.bottomFt),right=at(w.end,w.topRightFt);if(right.x-left.x>46&&left.y-right.y>18)text(s,(left.x+right.x)/2,(left.y+right.y)/2,w.zone+' '+(i+1),7,'TAGS',false,'center');}
    }
   }
-  if(entry){outline(prefix+'-DOOR',[at(entry.start,0),at(entry.end,0),at(entry.end,entry.height),at(entry.start,entry.height)],'STAIRS');const label=at((entry.start+entry.end)/2,entry.height/2);text(s,label.x,label.y,'ENTRY',9,'TAGS',true,'center');text(s,label.x,label.y+13,cadFeet(entry.height*12)+' clear head',7,'TAGS',false,'center');dimension(s,at(entry.start,0),at(entry.end,0),20);dimension(s,at(0,0),at(entry.start,0),20);}
+  for(const [i,entry] of openings.entries()){if(Math.abs(entry.end-entry.start-6)<.001)line(s,at((entry.start+entry.end)/2,0),at((entry.start+entry.end)/2,entry.height),'STAIRS');outline(prefix+'-DOOR'+(i?i+1:''),[at(entry.start,0),at(entry.end,0),at(entry.end,entry.height),at(entry.start,entry.height)],'STAIRS');const label=at((entry.start+entry.end)/2,entry.height/2);text(s,label.x,label.y,'ENTRY',9,'TAGS',true,'center');text(s,label.x,label.y+13,cadFeet(entry.height*12)+' clear head',7,'TAGS',false,'center');dimension(s,at(entry.start,0),at(entry.end,0),20);dimension(s,at(0,0),at(entry.start,0),20);}
   dimension(s,at(0,0),at(L,0),45);dimension(s,at(0,0),at(0,h0),-32);dimension(s,at(L,0),at(L,h1),32);
   text(s,45,94,`Start X ${cadFeet(r.from[0]*12)} / Y ${cadFeet(r.from[1]*12)} | floor Z ${cadFeet(r.bottomY*12)}`,10);
   text(s,45,681,'Clear opening and modeled members; verify proprietary receiver, window order sizes, anchors, guard and entry details.',9);
@@ -129,7 +189,8 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
   table('W-RE','Roof edge and trim schedule',['EDGE / ROLE','TRUE LENGTH','PLAN CATCHMENT','TRIM / STOCK','CUT / LAP / DETAIL'],[180,140,165,256,395],es.map(e=>[e.id+' / '+e.role,cadFeet(e.lengthFt*12),e.tributaryPlanSqFt?e.tributaryPlanSqFt.toFixed(2)+' sq ft':'—',e.sku?`${e.sku}; ${e.stockPieces??'—'} pieces${e.stockFt?' / '+e.stockFt+' ft stock':''}`:'Product to specify',[e.lapFt!==undefined?`${(e.lapFt*12).toFixed(2)} in lap`:'',e.cutsFt?'Cuts '+e.cutsFt.map(x=>cadFeet(x*12)).join(', '):'',e.closurePieces?`${e.closurePieces} ${e.closureKind} closures`: '',e.detail].filter(Boolean).join(' | ')]),'Lengths follow the modeled roof edge; catchment is horizontal projection for each low eave. Trim detail/source in project status register.');
  }
  if(m.drainage.length){
-  draw('W-D1','Gutter and downspout setout','plan',select(['gutter','downspout','post']),true);draw('W-D2','Gutter and downspout elevation','front',select(['gutter','downspout','post']));draw('W-D3','Gutter and downspout side elevation','side',select(['gutter','downspout','post']));
+  const drainageParts=select(['gutter','gutter-cap','downspout','downspout-strap','post']);
+  draw('W-D1','Gutter and downspout setout','plan',drainageParts,true);draw('W-D2','Gutter and downspout elevation','front',drainageParts);draw('W-D3','Gutter and downspout side elevation','side',drainageParts);
   table('W-DR','Downspout station and discharge schedule',['ROUTE / SUPPORT','OUTLET X / Y / Z (FT)','DISCHARGE X / Y / Z (FT)','VERTICAL / OFFSET / EXT.','ELBOWS'],[230,245,245,286,130],m.drainage.map(r=>[r.id+' / '+r.supportPostId,r.outlet.map(x=>x.toFixed(3)).join(' / '),r.discharge.map(x=>x.toFixed(3)).join(' / '),cadFeet(r.verticalFt*12)+' / '+cadFeet(r.upperOffsetFt*12)+' / '+cadFeet(r.extensionFt*12),String(r.elbowCount)]),'Coordinates follow model datum. Net straight lengths; fitting sockets and supplier stock are separate.');
  }
  if(m.contacts.length){

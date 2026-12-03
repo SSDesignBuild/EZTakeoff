@@ -1,3 +1,4 @@
+import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
 import { lazy,Suspense,useEffect,useMemo,useState,type Dispatch,type SetStateAction } from 'react';
 import { Link,useParams,useSearchParams } from 'react-router-dom';
 import { FieldRenderer } from '../components/FieldRenderer';
@@ -6,13 +7,17 @@ import { MaterialTable } from '../components/MaterialTable';
 import { MetricCard } from '../components/MetricCard';
 import { DeckWorkspaceFlow } from '../components/DeckWorkspaceFlow';
 import { SectionEditor } from '../components/SectionEditor';
-import { SunroomSectionEditor } from '../components/SunroomSectionEditor';
+import { SunroomProjectSettings, SunroomSectionEditor } from '../components/SunroomSectionEditor';
 import { WoodenStructureEditor } from '../components/WoodenStructureEditor';
-import { getServiceBySlug,type ServiceDefinition } from '../data/services';
+import { getServiceBySlug,type ServiceDefinition,type ServiceField } from '../data/services';
+import { RoomIcon, RoomSettingsCarousel, RoomSettingsGroup, type RoomIconName } from '../components/RoomConfiguration';
+import { TakeoffPreview } from '../components/TakeoffPreview';
+import { TakeoffServiceTabs } from '../components/TakeoffServiceTabs';
 import { useLocalProjectState } from '../hooks/useLocalProjectState';
 import { calculateEstimate } from '../lib/estimate';
 import { readConsultationTakeoff,saveConsultationTakeoffValues,consultationTakeoffEstimate,
   consultationTakeoffReturnHref,type ConsultationTakeoffSnapshot } from '../lib/consultationTakeoffBridge';
+import './TakeoffWorkspace.css';
 
 const WoodRoofReview=lazy(()=>import('../components/WoodRoofReview').then(m=>({default:m.WoodRoofReview})));
 
@@ -28,7 +33,25 @@ export function ServiceWorkspacePage() {
 }
 
 function LocalServiceWorkspace({service}:{service:ServiceDefinition}){
-  const { values, setValues } = useLocalProjectState(service);
+  const [needsDefaults] = useState(() => ['decks','wooden-structures'].includes(service.slug) && !window.localStorage.getItem('sns-takeoff:'+service.slug));
+  const [defaults,setDefaults]=useState<Values|null|undefined>(needsDefaults?undefined:null);
+  const [error,setError]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    if(!needsDefaults)return;
+    let current=true;
+    companyConstructionDefaults()
+      .then(result=>{if(current)setDefaults(result?.preferences??null);})
+      .catch(()=>{if(current)setError(true);});
+    return ()=>{current=false;};
+  },[attempt,needsDefaults]);
+  if(defaults===undefined)return <section className="content-card" aria-live="polite">{error?
+    <><p>Could not load company settings for this job.</p><button onClick={()=>{setError(false);setAttempt(n=>n+1);}}>Try again</button></>:
+    <p>Loading construction settings…</p>}</section>;
+  return <ReadyLocalServiceWorkspace service={service} defaults={defaults??undefined}/>;
+}
+function ReadyLocalServiceWorkspace({service,defaults}:{service:ServiceDefinition;defaults?:Values}){
+  const { values, setValues } = useLocalProjectState(service,defaults);
   return <ServiceWorkspaceContent service={service} values={values} setValues={setValues}/>;
 }
 
@@ -52,8 +75,31 @@ function StudioTakeoffWorkspace({service,copyId}:{service:ServiceDefinition;copy
   </>;
 }
 
+const settings: {title:string; icon:RoomIconName; keys:string[]}[] = [
+  {title:'Dimensions', icon:'measure', keys:['width','projection','postHeight','overallHeight','attachmentHeight','lowSideHeight','roofPitch','frontOverhang','projectionOverhang','eaveOverhang','gableOverhang']},
+  {title:'Structure', icon:'layers', keys:['structureType','roofType','buildMode','supportLayout','postCount','beamType','postType','extraBeamCount','supportBeamPostCount','joistSpacing','screenUnderneath']},
+  {title:'Roof panels', icon:'panel', keys:['panelWidth','panelThickness','metalGauge','foamDensity','fanBeamCount']},
+  {title:'System', icon:'sliders', keys:['roomSystem','receiverSize','screenType']},
+  {title:'Colors', icon:'palette', keys:['framingColor','panelColor','screenColor','windowColor','panColor']},
+  {title:'Attachments', icon:'link', keys:['attachmentType','attachmentSide','postAttachmentPoint','houseAttachmentMaterial','attachedCondition']},
+];
+const organizedFieldKeys = new Set(settings.flatMap(group => group.keys));
+function groupSummary(fields: ServiceField[], values: Values) {
+  return fields.flatMap(field => {
+    const value = values[field.key];
+    if (field.type === 'select') return field.options?.find(option => option.value === String(value))?.label ?? [];
+    if (field.type === 'number' && value !== '' && Number.isFinite(Number(value))) {
+      const unit = field.label.match(/\((ft|in)\)/)?.[1];
+      return unit ? String(value) + ' ' + unit : [];
+    }
+    if (field.type === 'boolean' && value === true) return field.label;
+    return [];
+  }).slice(0,2).join(' · ');
+}
+
 function ServiceWorkspaceContent({service,values,setValues,snapshot}:{service:ServiceDefinition;
   values:Values;setValues:Dispatch<SetStateAction<Values>>;snapshot?:ConsultationTakeoffSnapshot}){
+  const [previewSection,setPreviewSection]=useState(0);
   const estimate = useMemo(() => snapshot?consultationTakeoffEstimate(snapshot,values):
     calculateEstimate(service.slug, values), [service.slug, values,snapshot]);
   const visibleFields = service.fields.filter((field) => {
@@ -96,30 +142,59 @@ function ServiceWorkspaceContent({service,values,setValues,snapshot}:{service:Se
         returnHref:consultationTakeoffReturnHref(snapshot),coverFamily:snapshot.project.coverFamily}:undefined}/>
   );
 
-  if(service.slug==='wooden-structures'&&(values.woodRoofEnabled===true||values.woodRoofEnabled==='true'))return <div className="page-stack"><button type="button" className="ghost-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:false}))}>Return to existing wood estimate</button><Suspense fallback={<p>Loading wood roof review...</p>}><WoodRoofReview values={values} onValuesChange={setValues}/></Suspense></div>;
+  if(service.slug==='wooden-structures'&&(values.woodRoofEnabled===true||values.woodRoofEnabled==='true'))return <div className="page-stack service-workspace takeoff-workspace">
+    <Suspense fallback={<p role="status">Loading wood roof review…</p>}>
+      <WoodRoofReview values={values} onValuesChange={setValues}/>
+    </Suspense>
+    <footer className="takeoff-actions">
+      <button type="button" className="secondary-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:false}))}>Return to wood estimate</button>
+      <a href="#wood-roof-materials" className="primary-btn">Review materials</a>
+    </footer>
+  </div>;
+  const screenRoom=service.slug==='screen-rooms'||service.slug==='renaissance-screen-rooms';
+  const sunroom=service.slug==='sunrooms';
+  const room=screenRoom||sunroom;
+  const groupCards=settings.map(({ title, icon, keys }) => ({
+    title, icon, fields: visibleFields.filter(field => keys.includes(field.key)),
+  })).filter(group => group.fields.length);
+  const additionalFields=visibleFields.filter(field => !organizedFieldKeys.has(field.key));
   return (
-    <div className="page-stack">
-      {(service.slug === 'screen-rooms' || service.slug === 'renaissance-screen-rooms') && (
-        <SectionEditor renaissance={service.slug === 'renaissance-screen-rooms'} values={values} onValuesChange={setValues} />
-      )}
-      {service.slug === 'sunrooms' && <SunroomSectionEditor values={values} onValuesChange={setValues} />}
-      {service.slug === 'wooden-structures' && <><button type="button" className="secondary-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:true}))}>Open new wood roof dimensional review</button><WoodenStructureEditor values={values} onValuesChange={setValues}/></>}
-
-      <section className="workspace-grid compact-workspace-grid single-column-workspace">
-        <article className="content-card project-config-card full-width-card">
-          <div className="section-heading">
-            <p className="eyebrow">Inputs</p>
-            <h3>Project configuration</h3>
+    <div className={'page-stack service-workspace takeoff-workspace' + (room ? ' takeoff-room-workspace' : '')}>
+      <TakeoffPreview id="service-layout-export">
+        {expanded => <LayoutPreview serviceSlug={service.slug} values={values} onValuesChange={setValues}
+          previewSectionIndex={room&&!expanded?previewSection:undefined}/>}
+      </TakeoffPreview>
+      <TakeoffServiceTabs/>
+      <div id="takeoff-settings" className="takeoff-configuration">
+        {screenRoom && <SectionEditor renaissance={service.slug === 'renaissance-screen-rooms'} values={values}
+          onValuesChange={setValues} onSectionSelect={setPreviewSection}/>}
+        {sunroom && <SunroomSectionEditor values={values} onValuesChange={setValues} onSectionSelect={setPreviewSection}
+          projectGroups={<SunroomProjectSettings values={values}
+            onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}/>}/>}
+        {!sunroom && <section className="service-settings" aria-labelledby="project-settings-heading">
+          <div className="takeoff-heading">
+            <RoomIcon name="enclosure"/>
+            <div><h2 id="project-settings-heading">{screenRoom?'Room defaults':service.label}</h2></div>
           </div>
-          <div className="form-grid organized-config-grid">
-            {visibleFields.map((field) => (
-              <FieldRenderer key={field.key} field={field} value={values[field.key]} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} />
-            ))}
-          </div>
-        </article>
-
-        <div className="workspace-right-col full-width-card" id="service-export-root">
-          <LayoutPreview serviceSlug={service.slug} values={values} onValuesChange={setValues} />
+          <RoomSettingsCarousel label={service.label + " settings"}>
+            {groupCards.map(({ title, icon, fields }) =>
+              <RoomSettingsGroup key={title} title={title} icon={icon} summary={groupSummary(fields, values)}>
+                {fields.map(field => <FieldRenderer key={field.key} field={field} value={values[field.key]}
+                  onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}/>)}
+              </RoomSettingsGroup>
+            )}
+            {!!additionalFields.length && <RoomSettingsGroup title="Job details" icon="basics" wide advanced>
+              {additionalFields.map(field => <FieldRenderer key={field.key} field={field} value={values[field.key]}
+                onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}/>)}
+            </RoomSettingsGroup>}
+          </RoomSettingsCarousel>
+        </section>}
+        {service.slug === 'wooden-structures' && <>
+          <button type="button" className="secondary-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:true}))}>Open wood roof dimensional review</button>
+          <WoodenStructureEditor values={values} onValuesChange={setValues}/>
+        </>}
+      </div>
+      <section className="workspace-right-col" id="service-export-root" aria-label="Takeoff results">
           <div className="metrics-grid">
             {estimate.summary.map((metric) => <MetricCard key={metric.label} label={metric.label} value={metric.value} />)}
           </div>
@@ -135,8 +210,11 @@ function ServiceWorkspaceContent({service,values,setValues,snapshot}:{service:Se
               </ul>
             </article>
           )}
-        </div>
       </section>
+      <footer className="takeoff-actions">
+        <a href="#takeoff-settings" className="secondary-btn"><RoomIcon name="sliders"/>Settings</a>
+        <a href="#service-export-root" className="primary-btn"><RoomIcon name="layers"/>Review materials</a>
+      </footer>
     </div>
   );
 }

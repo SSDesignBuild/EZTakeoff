@@ -54,11 +54,21 @@ for (const [name, values, project] of cases) {
   const drawing = buildProjectConstructionDrawingSet(values, materials, { project, computedItems: materials, revision: 'R4-QA' });
   assert.equal(JSON.stringify({ values, materials, project }), before, `${name}: drawing changed saved input/order`);
   assert.equal(drawing.documentMode, 'crew');
-  if (name !== 'many-stairs') assert.ok(drawing.sheets.length <= 7, `${name}: default crew set expanded into registers`);
-  if (name !== 'many-stairs') assert.equal(new Set(drawing.sheets.map(s => s.purpose)).size, drawing.sheets.length, 'One sheet per applicable purpose');
-  const expected = ['overview', 'decking', 'framing', 'elevation', 'footings', ...(assembly.parts.some(p => p.kind === 'stair-stringer') ? ['stairs'] : []), ...(assembly.parts.some(p => ['rail-post', 'rail', 'gate', 'picket', 'glass', 'cable', 'drink-rail'].includes(p.kind)) ? ['railing'] : [])];
-  assert.deepEqual([...new Set(drawing.sheets.map(s => s.purpose))], expected);
+  if (name !== 'many-stairs') assert.ok(drawing.sheets.length <= (project ? 10 : 7), `${name}: default crew set expanded into registers`);
+  if (name !== 'many-stairs') {
+    const physicalPurposes = drawing.sheets.map(s => s.purpose).filter(p => p !== 'cover');
+    assert.equal(new Set(physicalPurposes).size, physicalPurposes.length, 'One sheet per physical drawing purpose');
+  }
+  const expected = ['overview', ...(project ? ['cover'] : []), 'decking', 'framing', 'elevation', 'footings', ...(assembly.parts.some(p => p.kind === 'stair-stringer') ? ['stairs'] : []), ...(assembly.parts.some(p => ['rail-post', 'rail', 'gate', 'picket', 'glass', 'cable', 'drink-rail'].includes(p.kind)) ? ['railing'] : [])];
+  assert.deepEqual([...new Set(drawing.sheets.map(s => s.purpose))].sort(), expected.sort());
   if (name === 'sample') assert.equal(drawing.sheets.length, 7);
+  if (name === 'sample') {
+    const proposedSupportLines = drawing.sheets.flatMap(s => s.entities).filter(e => e.layer === 'PROPOSED' && e.sourcePartId);
+    assert.ok(proposedSupportLines.length > 0, 'Studio intermediate stair support is visible on the crew drawing set');
+    assert.ok(drawing.sheets.filter(s => ['overview', 'framing', 'elevation', 'stairs'].includes(s.purpose)).some(s =>
+      s.entities.some(e => e.layer === 'PROPOSED')), 'Support beam reaches an applicable overall, framing, elevation or stair view');
+  }
+  if (name === 'enclosure') assert.equal(drawing.sheets.filter(s => s.purpose === 'cover').length, 3, 'Crew planbook includes cover overview and elevations');
   assert.ok(!drawing.sheets.some(s => /REGISTER|INDEX|MATRIX|SCHEDULE|ELITE.*WALL/i.test(s.title)), 'No default appendix or enclosure booklet');
   assert.ok(assembly.parts.every(p => drawing.assemblyPartIds.includes(p.id)));
   assert.deepEqual(drawing.assemblyConnectionIds, assembly.connections.map(c => c.id));

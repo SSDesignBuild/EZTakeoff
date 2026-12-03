@@ -46,6 +46,20 @@ assert.equal(resolveBoardDimensions('Unknown supplied board').authority, 'generi
 assert.equal(resolveBoardDimensions('TimberTech Legacy', {faceIn: 5.4}).authority, 'configured');
 assert.equal(resolveFasciaDimensions('Trex Enhance').thicknessIn, .56);
 const assembly = buildConstructionAssembly(values);
+const assignments=calculateEstimate('decks',{...values,pictureFrameCount:3,breakerBoardCount:2}).materials
+  .filter(row=>row.category==='Framing'||row.name.endsWith('deck finish stock'))
+  .flatMap(row=>row.cutPlan?.boards.flatMap(board=>board.cuts)??[]);
+const assignmentCad=buildConstructionAssembly({...values,pictureFrameCount:3,breakerBoardCount:2});
+const measured=assignmentCad.parts.filter(part=>['joist','beam','rim','field-board','picture-frame','breaker'].includes(part.kind));
+assert.deepEqual(assignments.map(cut=>cut.id).sort(),measured.map(part=>part.id).sort());
+for(const cut of assignments)assert.ok(Math.abs(measured.find(part=>part.id===cut.id).cutLengthFt-cut.lengthFt)<1e-8);
+for(const location of ['Main deck field decking','picture frame A','picture frame B','picture frame C','breaker A','breaker B',
+ 'Main deck joist','Main deck beam ply','Left (E4) band board','Right (E2) band board','Rear (E1) band board','Front (E3) band board']){
+  assert.ok(assignments.some(cut=>cut.location.includes(location)),location);
+}
+const oldKey='estimate:Decking::TimberTech Legacy - Ashwood deck finish stock::16 ft stock::boards::Ashwood::old cut label';
+const restored=calculateEstimate('decks',{...values,materialQuantityOverrides:JSON.stringify({[oldKey]:100})}).materials;
+assert.equal(restored.find(row=>row.name==='TimberTech Legacy - Ashwood deck finish stock'&&row.stockRecommendation==='16 ft stock').layoutLabel,'old cut label');
 const csv = constructionAssemblyCsv(assembly);
 assert.equal((csv.match(/^"PART",/gm) || []).length, assembly.parts.length);
 assert.equal((csv.match(/^"CONNECTION",/gm) || []).length, assembly.connections.reduce((n, c) => n + Math.max(1, c.hardware.length), 0));

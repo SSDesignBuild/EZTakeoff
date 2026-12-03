@@ -6,7 +6,7 @@ const js=ts.transpileModule(fs.readFileSync(path.join(root,'src/lib/renaissanceD
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020},
 }).outputText;
 new Function('module','exports',js)(mod,mod.exports);
-const {planDolceScreenProfile,roofLineAtX,showDolceStandardIntermediateRail}=mod.exports;
+const {planDolceScreenProfile,roofLineAtX,showDolceStandardIntermediateRail,dolceScreenStyleSetout}=mod.exports;
 // Explicit matrix regression for the user-reported Dolce Standard + pickets.
 assert.equal(showDolceStandardIntermediateRail(false,'integrated-picket'),false,
   'Standard integrated pickets must not receive a second upper/intermediate rail');
@@ -52,9 +52,12 @@ assert.equal(roofLineAtX({...gable,xFt:0,gable:false,rear:false}),9);
 const render=fs.readFileSync(path.join(root,'src/components/visual3d/RenaissanceCover3D.tsx'),'utf8');
 const extrude=fs.readFileSync(path.join(root,'src/components/visual3d/RenaissanceExtrusions.tsx'),'utf8');
 assert.ok(render.includes('planDolceScreenProfile'));
-assert.ok(render.includes('showDolceStandardIntermediateRail(openView,treatment)'));
+assert.equal(dolceScreenStyleSetout(8,false,'integrated-picket').railHeightFt,3);
+assert.equal(dolceScreenStyleSetout(8,false,'screens-only',false).railHeightFt,0);
+assert.equal(dolceScreenStyleSetout(8,true,'screens-only',true).railHeightFt,2.3);
+assert.ok(render.includes('dolceScreenStyleSetout(Math.hypot(dx,dz),openView,treatment,chairRail)'));
 assert.ok(render.includes('integrated-Dolce-guard-picket-panel'));
-assert.ok(render.includes('height={bottom+3.0}'));
+assert.ok(render.includes('height={bottom+style.railHeightFt}'));
 assert.ok(render.includes('height={bottom+.065}'), 'Common bottom rail must remain');
 assert.ok(render.includes('shapeGeometry args={[shape]}'));
 assert.ok(render.includes('planRenaissanceCoverWalls') &&

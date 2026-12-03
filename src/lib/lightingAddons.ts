@@ -1,15 +1,14 @@
-import {fixtureCustomPosition,studioFanBeamLayout} from './studioOverheadLayout';
-import {resolveBoardDimensions} from './deckProductDimensions';
+import {fixtureCustomPosition,PATIO_FAN_DIAMETERS_IN,readPatioFanDiameterIn,studioRoofPanelLayout,type PatioFanDiameterIn} from './studioOverheadLayout';
 import {buildDeckModel,buildLowerTierDeckModel,type DeckModel} from './deckModel';
 import type {ConsultationProject} from './consultationProject';
 import type {MaterialItem} from './types';
 import {getRailVisualProduct,getDeckVisualProduct,getCoverVisualProduct,type RailVisualProduct} from '../data/visualCatalog';
 import {lightingProducts,getLightingProduct,GENERIC_FAN_PLACEMENT_REFERENCE,type LightingCategory,type AddonCategory,type LightingProduct} from '../data/lightingCatalog';
-import {planLevelRailingRuns,railingSurfaceInsetFt,railPointKey,resolveDrinkRailMaterial} from './railingLayout';
-import {planStairRailingRuns,stairFlightFrame,type StairRailClearanceWall} from './stairRailVisualGeometry';
+import {railPointKey} from './railingLayout';
+import {planConstructionRailing} from './constructionRailing';
+import {stairFlightFrame,type StairRailClearanceWall} from './stairRailVisualGeometry';
 import {planConstructionStair} from './constructionStairs';
 import {stairEnclosureClearanceWalls} from './stairEnclosureClearance';
-import {parseDeckGates} from './deckGates';
 import {resolveFasciaMaterial} from './deckTrimSelection';
 import {surfaceStrips} from './visualGeometry';
 import {planRenaissanceCoverWalls,visibleEnclosureRailModel} from './renaissanceCoverWallLayout';
@@ -18,6 +17,7 @@ import {RENAISSANCE_INSULATED_ROOF,RENAISSANCE_TRUSS} from './renaissanceManufac
 
 type Values=ConsultationProject['values'];
 type V2=readonly [number,number];
+type PatioFanMount='standard'|'low-profile';
 export type LightingPoint=[number,number,number];
 export type LightingTier='main'|'lower';
 export interface LightingSettings {
@@ -25,7 +25,7 @@ export interface LightingSettings {
   lightingPostPattern:'all'|'alternating';lightingPostCapPattern:'all'|'alternating';
   lightingStairFixture:string;lightingStairPattern:'all'|'alternating';lightingStairPerRiser:1|2;
   lightingDeckFixture:string;lightingDeckSpacingFt:number;lightingTier:'all'|LightingTier;
-  patioFanCount:number;patioFanLayout:'centered'|'front'|'rear';patioFanFinish:'black'|'white';patioFanMount:'standard'|'low-profile';patioFanAttachment:'truss'|'panel';patioFanLight:boolean;
+  patioFanCount:number;patioFanDiameterIn:PatioFanDiameterIn|'auto';patioFanLayout:'centered'|'front'|'rear';patioFanFinish:'black'|'white';patioFanMount:PatioFanMount|'auto';patioFanAttachment:'truss'|'panel';patioFanLight:boolean;
   patioCanLightCount:number;patioCanLightLayout:'grid'|'perimeter';patioCanLightFinish:'black'|'white';
 }
 export interface LightingOption {id:string;label:string;enabled:boolean;reason?:string}
@@ -35,7 +35,8 @@ export interface LightingFixture {
   mounting:'post-face'|'post-top'|'riser-face'|'board-centerline'|'ceiling';
   geometryFidelity:'published-envelope'|'mounting-symbol'|'generic-concept';
   sourceUrl?:string;postKey?:string;flightIndex?:number;riserIndex?:number;
-  mountStyle?:'standard'|'low-profile';
+  mountStyle?:PatioFanMount;
+  panelSupport?:{pieceIndex:number;plane:'single'|'left'|'right'};
   /** The saved integrated-light option belongs to this fan, not a second fixture. */
   hasLight?:boolean;
 }
@@ -112,9 +113,10 @@ export function readLightingSettings(values:Values):LightingSettings {
     lightingDeckFixture:fixtureId(values.lightingDeckFixture),lightingDeckSpacingFt:limit(values.lightingDeckSpacingFt,6,2,12),
     lightingTier:values.lightingTier==='main'||values.lightingTier==='lower'?values.lightingTier:'all',
     patioFanCount:Math.round(limit(values.patioFanCount,0,0,4)),
+    patioFanDiameterIn:readPatioFanDiameterIn(values.patioFanDiameterIn),
     patioFanLayout:values.patioFanLayout==='front'||values.patioFanLayout==='rear'?values.patioFanLayout:'centered',
     patioFanFinish:values.patioFanFinish==='white'?'white':'black',
-    patioFanMount:values.patioFanMount==='low-profile'?'low-profile':'standard',
+    patioFanMount:values.patioFanMount==='low-profile'||values.patioFanMount==='standard'?values.patioFanMount:'auto',
     patioFanAttachment:values.patioFanAttachment==='panel'?'panel':'truss',
     patioFanLight:values.patioFanLight===true||values.patioFanLight==='true',
     patioCanLightCount:Math.round(limit(values.patioCanLightCount,0,0,24)),
@@ -209,18 +211,8 @@ interface RailStation {point:LightingPoint;key:string;normal:V2;baseY:number;pos
 /** Exact same run, opening, inset and post station authorities as the rail meshes. */
 export function lightingRailStations(model:DeckModel,values:Values,center:V2,deckHeight:number,screenIntegrated=false,
  enclosureWalls:readonly StairRailClearanceWall[]=[]):RailStation[]{
-  const style=railStyle(values),postWidth=style.postWidthIn/12,metal=style.family==='metal';
-  const topWidth=style.geometry.includes('drink')?resolveBoardDimensions(resolveDrinkRailMaterial(values)).faceIn/12:style.topWidthIn/12;
-  const inset=railingSurfaceInsetFt(postWidth,topWidth);
-  const openings=parseDeckGates(values.deckGateEntries).flatMap(gate=>{
-    const edge=model.edgeSegments.find(e=>e.index===gate.edgeIndex);if(!edge)return [];
-    const stair=gate.placement==='stairs'?model.stairPlacements.find(p=>p.edgeIndex===edge.index):undefined;
-    const width=Math.min(edge.length,Math.max(.5,stair?.width??gate.widthFt));
-    const start=Math.min(Math.max(0,edge.length-width),Math.max(0,stair?.offset??gate.offsetFt??0));
-    return [{edgeIndex:edge.index,startFt:start,endFt:start+width}];
-  });
-  const levels=screenIntegrated?[]:planLevelRailingRuns(model,center,deckHeight,postWidth,topWidth,metal?7.1:6,model.railCoverage,openings);
-  const stairs=planStairRailingRuns(model,center,deckHeight,postWidth,metal?7.1:6,inset,enclosureWalls);
+  const {postWidthFt:postWidth,levels,stairs}=planConstructionRailing(model,values,deckHeight,
+    {center,enclosureWalls,omitLevel:screenIntegrated});
   const winding=model.points.reduce((s,p,i)=>{const n=model.points[(i+1)%model.points.length];return s+p.x*n.y-n.x*p.y;},0)>=0?1:-1;
   const stations=new Map<string,RailStation>();
   const add=(point:LightingPoint,normal:V2,baseY:number)=>{
@@ -232,7 +224,7 @@ export function lightingRailStations(model:DeckModel,values:Values,center:V2,dec
   };
   levels.forEach(run=>{
     const dx=run.to[0]-run.from[0],dz=run.to[2]-run.from[2],len=Math.hypot(dx,dz);
-    run.posts.forEach(p=>add(p,[-dz/len*winding,dx/len*winding],deckHeight));
+    run.posts.forEach((p,i)=>{if(!run.supports?.[i])add(p,[-dz/len*winding,dx/len*winding],deckHeight);});
   });
   stairs.forEach(run=>{
     const frame=stairFlightFrame(model,model.stairPlacements[run.placementIndex],center);if(!frame)return;
@@ -280,6 +272,86 @@ function containsDisc(point:V2,radius:number,polygon:readonly V2[]):boolean {
     .every(p=>inPolygon(p,polygon));
 }
 export interface CeilingLightBounds {left:number;right:number;rear:number;front:number}
+interface PatioFanSupport {
+  station:number;
+  panelSupport?:LightingFixture['panelSupport'];
+}
+interface PatioFanSite {
+  point:V2;
+  panelSupport?:LightingFixture['panelSupport'];
+}
+interface PatioFanTarget {
+  point:V2;
+  across:readonly [number,number];
+  along:readonly [number,number];
+}
+function fitPatioFanSites(count:number,bounds:CeilingLightBounds,layout:LightingSettings['patioFanLayout'],
+  fanDiameterFt:number,gable:boolean,supports:readonly PatioFanSupport[],manual:readonly (V2|null)[],
+  canPlace:(site:PatioFanSite)=>boolean):PatioFanSite[]{
+  const {left,right,rear,front}=bounds;
+  if(!count||right<left||front<rear)return [];
+  const acrossMid=(left+right)/2,alongMid=(rear+front)/2;
+  const separation=fanDiameterFt+.1;
+  const bias=layout==='front'?.75:layout==='rear'?.25:.5;
+  const sample=(min:number,max:number,wanted:number,split:number,spread:boolean)=>{
+    if(!spread)return wanted>=min&&wanted<=max?[wanted]:[];
+    const steps=Math.max(1,Math.ceil((max-min)*4));
+    return [...new Set([wanted,split-separation/2,split+separation/2,...Array.from({length:steps+1},(_,i)=>min+(max-min)*i/steps)])]
+      .filter(n=>n>=min&&n<=max);
+  };
+  const candidates=(target:PatioFanTarget,spread:boolean):PatioFanSite[]=>{
+    const [x,z]=target.point;
+    const samples=gable?sample(...target.across,x,acrossMid,spread):sample(...target.along,z,alongMid,spread);
+    return supports.flatMap(({station,panelSupport})=>{
+      const [min,max]=gable?target.along:target.across;
+      if(station<min||station>max)return [];
+      return samples.map(coordinate=>({point:gable?[coordinate,station]:[station,coordinate],panelSupport} as PatioFanSite));
+    }).filter(canPlace).sort((a,b)=>Math.hypot(a.point[0]-x,a.point[1]-z)-Math.hypot(b.point[0]-x,b.point[1]-z));
+  };
+  const compatible=(site:PatioFanSite,placed:PatioFanSite[])=>placed.every(other=>
+    Math.hypot(other.point[0]-site.point[0],other.point[1]-site.point[1])+1e-8>=separation&&
+    (!site.panelSupport||site.panelSupport.pieceIndex!==other.panelSupport?.pieceIndex||site.panelSupport.plane!==other.panelSupport?.plane));
+  const targets=(rows:number[],splitRows:boolean)=>rows.flatMap((inRow,row)=>
+    Array.from({length:inRow},(_,col):PatioFanTarget=>{
+      const x=inRow===1?acrossMid:left+(right-left)*col/(inRow-1);
+      const z=rows.length===1?rear+(front-rear)*bias:rear+(front-rear)*row/(rows.length-1);
+      return {point:[x,z],
+        across:splitRows&&inRow===2?(col===0?[left,acrossMid]:[acrossMid,right]):[left,right],
+        along:splitRows&&rows.length===2?(row===0?[rear,alongMid]:[alongMid,front]):[rear,front]};
+    }));
+  const profiles:Record<number,number[][]>={1:[[1]],2:right-left>=front-rear?[[2],[1,1]]:[[1,1],[2]],
+    3:[[3],[2,1],[1,2],[1,1,1]],4:[[2,2],[4],[1,1,1,1]]};
+  if(manual.some(Boolean)){
+    const placed:PatioFanSite[]=[];
+    targets(profiles[count][0],false).forEach((target,index)=>{
+      const point=manual[index];
+      const site=candidates(point?{...target,point}:target,!point).find(site=>compatible(site,placed));
+      if(site)placed.push(site);
+    });
+    return placed;
+  }
+  for(let total=count;total>0;total--){
+    for(const spread of [false,true])for(const rows of profiles[total]){
+      if(!spread&&((Math.max(...rows)-1)*separation>right-left+1e-8||
+        (rows.length>2&&(rows.length-1)*separation>front-rear+1e-8)))continue;
+      if(spread&&rows.length!==2&&total>2)continue;
+      const choices=targets(rows,rows.length===2).map(target=>candidates(target,spread));
+      const placed:PatioFanSite[]=[];
+      const search=(i:number):boolean=>{
+        if(i===choices.length)return true;
+        for(const site of choices[i]){
+          if(!compatible(site,placed))continue;
+          placed.push(site);
+          if(search(i+1))return true;
+          placed.pop();
+        }
+        return false;
+      };
+      if(search(0))return placed;
+    }
+  }
+  return [];
+}
 /** Plan complete, centred rows before testing obstructions. Moving a mirrored
  * pair together keeps a fan or truss from leaving a ragged partial grid.
  * Three cans begin as a centred row; four begin as a two-by-two rectangle.
@@ -374,7 +446,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
   const main=buildDeckModel(values),lower=buildLowerTierDeckModel(values);
   const tiers:Array<{model:DeckModel;tier:LightingTier;height:number;integrated:boolean}>=[
     {model:visibleEnclosureRailModel(main,project,height(values)),tier:'main',height:height(values),integrated:false},
-    ...(lower?[{model:lower,tier:'lower' as const,height:height(values,true),integrated:false}]:[]),
+    ...(lower?[{model:visibleEnclosureRailModel(lower,project,height(values,true),true),tier:'lower' as const,height:height(values,true),integrated:false}]:[]),
   ];
   const selected=(id:string,category:LightingCategory):LightingProduct|null=>{
     if(id==='none')return null;
@@ -501,60 +573,55 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
        soffit(x,z)-(trussFan?RENAISSANCE_TRUSS.outsideHeightIn/12:0);
       const rotationAt=(x:number):LightingPoint=>plan.gable?[0,0,-Math.sign(x-xMid)*gableSlope]:[studioSlope,0,0];
       const footprint=main.points.map(p=>[p.x-center[0],p.y-center[1]] as V2);
-      const trusses=plan.projectionTrussStationsFt.map(x=>x+xMid);
-      const fanDiameter=52/12,fanRadius=fanDiameter/2,fanSites:V2[]=[];
-      const fanPanelPlan=!trussFan?studioFanBeamLayout(plan.gable?plan.roofProjectionFt:plan.roofWidthFt,settings.patioFanCount):null;
-      const roofLeft=xMid-plan.roofWidthFt/2,usedPanels=new Set<string>();
+      const trusses=plan.gable?plan.gableTrussStationsFt.map(z=>z+roofBack):plan.projectionTrussStationsFt.map(x=>x+xMid);
+      const clearTrusses=(x:number,z:number,clearFt:number)=>trusses.every(t=>Math.abs(t-(plan.gable?z:x))>clearFt);
+      const fanPanelPlan=!trussFan?studioRoofPanelLayout(project,plan.gable?plan.roofProjectionFt:plan.roofWidthFt,settings.patioFanCount,cover):null;
+      const roofLeft=xMid-plan.roofWidthFt/2;
       if(!trussFan&&settings.patioFanCount&&(!fanPanelPlan||!fanPanelPlan.supported))issues.push('Panel-mounted fan needs an approved modular fan-beam layout; non-6-inch modular widths require supplier layout review.');
-      const fanDrop=settings.patioFanMount==='low-profile'?8/12:1;
-      // ENERGY STAR's general placement guidance supplies the 18-inch
-      // wall and 7-foot floor minimums. Final fixture instructions govern.
-      // The usable rectangle is already 6 inches inside the cover walls.
-      const fanMargin=fanRadius+1;
-      const maxCols=Math.floor((usableW-2+.25)/(fanDiameter+.25));
-      const maxRows=Math.floor((usableD-2+.25)/(fanDiameter+.25));
-      if(settings.patioFanCount&&maxCols>0&&maxRows>0){
-        let cols=Math.min(maxCols,Math.max(1,Math.ceil(Math.sqrt(settings.patioFanCount*usableW/Math.max(1,usableD)))));
-        if(Math.ceil(settings.patioFanCount/cols)>maxRows)cols=Math.min(maxCols,Math.ceil(settings.patioFanCount/maxRows));
-        const rows=Math.min(maxRows,Math.ceil(settings.patioFanCount/cols));
-        for(let row=0;row<rows;row++){
-          const inRow=Math.min(cols,settings.patioFanCount-row*cols);
-          const bias=settings.patioFanLayout==='front'?.75:settings.patioFanLayout==='rear'?.25:.5;
-          const baseZ=rows===1?rear+fanMargin+(usableD-fanMargin*2)*bias:
-            rear+fanMargin+(usableD-fanMargin*2)*row/(rows-1);
-          for(let col=0;col<inRow;col++){
-            const custom=fixtureCustomPosition(values,'patioFan',row*cols+col);
-            const z=custom?rear+usableD*custom[1]:baseZ;
-            const desired=custom?left+usableW*custom[0]:inRow===1?(left+right)/2:left+fanMargin+(usableW-fanMargin*2)*col/(inRow-1);
-            // Gable panels run from ridge to eave; their 2/4-ft modules
-            // are indexed along projection, separately on the two roof halves.
-            const desiredX=plan.gable&&Math.abs(desired-xMid)<.1?xMid+plan.roofWidthFt/4:desired;
-            const slots=trussFan?trusses.map(x=>({x,z,pieceIndex:-1,key:'',stationIn:0})):plan.gable?(fanPanelPlan?.slots??[]).flatMap(slot=>[-1,1].map(sign=>{
-              const x=sign<0?Math.min(desiredX,xMid-.3):Math.max(desiredX,xMid+.3);
-              return {x,z:roofBack+slot.centerIn/12,pieceIndex:slot.pieceIndex,key:sign+':'+slot.pieceIndex,stationIn:slot.centerIn};
-            })):(fanPanelPlan?.slots??[]).map(slot=>({x:roofLeft+slot.centerIn/12,z,pieceIndex:slot.pieceIndex,key:String(slot.pieceIndex),stationIn:slot.centerIn}));
-            const choices=[...slots].sort((a,b)=>Math.hypot(a.x-desiredX,a.z-z)-Math.hypot(b.x-desiredX,b.z-z));
-            const chosen=choices.find(({x,z:zz,key})=>!usedPanels.has(key)&&x-fanRadius>=left+1-1e-8&&x+fanRadius<=right-1+1e-8&&zz-fanRadius>=rear+1-1e-8&&zz+fanRadius<=front-1+1e-8&&containsDisc([x,zz],fanRadius,footprint)&&
-              (!isClassico||trussFan||trusses.every(t=>Math.abs(t-x)>RENAISSANCE_TRUSS.outsideWidthIn/24+.15))&&
-              fanBase(x,zz)-fanDrop-.04>=height(values)+.0625+7&&fanSites.every(p=>Math.hypot(p[0]-x,p[1]-zz)>fanDiameter+.1));
-            if(chosen){fanSites.push([chosen.x,chosen.z]);if(chosen.pieceIndex>=0){usedPanels.add(chosen.key);const piece=fanPanelPlan!.pieces[chosen.pieceIndex],length=plan.gable?Math.hypot(plan.roofWidthFt/2,plan.ridgeTopFt-plan.backTopFt):Math.hypot(plan.roofProjectionFt,rearY-frontY);
-              fanBeamMaterials.push({name:piece.panelWidth+' ft fan-beam insulated roof panel',category:'Roof system - fan-beam allowance',quantity:1,unit:'ea',stockRecommendation:length.toFixed(3)+' ft sloped factory length; confirm actual end cuts',notes:(plan.gable?(chosen.x<xMid?'Left':'Right')+' roof half, ':'')+'roof module '+(chosen.pieceIndex+1)+'; beam station '+chosen.stationIn.toFixed(2)+' in from '+(plan.gable?'rear':'left')+' roof edge. Replace corresponding regular panel; not an additional full roof panel. Verify panel specification and fan-rated mounting.'});}}
-
-
-          }
-        }
+      const supports:PatioFanSupport[]=trussFan?trusses.map(station=>({station})):
+        (fanPanelPlan?.slots??[]).flatMap(slot=>(plan.gable?['left','right'] as const:['single'] as const)
+          .map(plane=>({station:(plan.gable?roofBack:roofLeft)+slot.centerIn/12,panelSupport:{pieceIndex:slot.pieceIndex,plane}})));
+      const manual=Array.from({length:settings.patioFanCount},(_,i)=>{
+        const position=fixtureCustomPosition(values,'patioFan',i);
+        return position?[left+usableW*position[0],rear+usableD*position[1]] as V2:null;
+      });
+      const diameters=settings.patioFanDiameterIn==='auto'?PATIO_FAN_DIAMETERS_IN:[settings.patioFanDiameterIn];
+      const mounts:readonly PatioFanMount[]=settings.patioFanMount==='auto'?['standard','low-profile']:[settings.patioFanMount];
+      let diameterIn=diameters[0],mountStyle=mounts[0],fanDrop=1,fanLayout:PatioFanSite[]=[];
+      findFit:for(const diameter of diameters)for(const mount of mounts){
+        const drop=mount==='low-profile'?8/12:1;
+        const radius=diameter/24;
+        // These bounds already sit six inches inside the walls. Add another
+        // foot beyond each blade tip and keep blades seven feet above the deck.
+        const margin=radius+1;
+        const sites=fitPatioFanSites(settings.patioFanCount,{left:left+margin,right:right-margin,rear:rear+margin,front:front-margin},
+          settings.patioFanLayout,diameter/12,plan.gable,supports,manual,({point:[x,z],panelSupport})=>
+            (!plan.gable||(Math.abs(x-xMid)>=.3&&(!panelSupport||panelSupport.plane===(x<xMid?'left':'right'))))&&
+            containsDisc([x,z],radius,footprint)&&(!isClassico||trussFan||clearTrusses(x,z,RENAISSANCE_TRUSS.outsideWidthIn/24+.15))&&
+            fanBase(x,z)-drop-.04>=height(values)+.0625+7);
+        if(sites.length>fanLayout.length){diameterIn=diameter;mountStyle=mount;fanDrop=drop;fanLayout=sites;}
+        if(fanLayout.length===settings.patioFanCount)break findFit;
       }
-      fanSites.forEach(([x,z],i)=>{
+      const fanDiameter=diameterIn/12,fanRadius=fanDiameter/2,fanSites=fanLayout.map(site=>site.point);
+      fanLayout.forEach(({point:[x,z],panelSupport},i)=>{
         const y=fanBase(x,z);
-        fixtures.push({id:'main-patio-fan-'+i,category:'fan',productId:settings.patioFanLight?'generic-patio-fan-52-with-light':'generic-patio-fan-52',
-          label:'Generic 52-inch outdoor patio fan'+(settings.patioFanLight?' with integrated light':'')+(trussFan?' · truss mount (verify support)':''),tier:'main',position:[x,y,z],rotation:rotationAt(x),
+        fixtures.push({id:'main-patio-fan-'+i,category:'fan',productId:'generic-patio-fan-'+diameterIn+(settings.patioFanLight?'-with-light':''),
+          label:'Generic '+diameterIn+'-inch outdoor patio fan'+(settings.patioFanLight?' with integrated light':'')+(trussFan?' ? truss mount (verify support)':''),tier:'main',position:[x,y,z],rotation:rotationAt(x),
           sizeFt:[fanDiameter,fanDrop,fanDiameter],finish:settings.patioFanFinish,mounting:'ceiling',
-          mountStyle:settings.patioFanMount,hasLight:settings.patioFanLight,geometryFidelity:'generic-concept'});
+          mountStyle,hasLight:settings.patioFanLight,geometryFidelity:'generic-concept',panelSupport});
+        if(panelSupport&&fanPanelPlan){
+          const piece=fanPanelPlan.pieces[panelSupport.pieceIndex];
+          const length=plan.gable?Math.hypot(plan.roofWidthFt/2,plan.ridgeTopFt-plan.backTopFt):Math.hypot(plan.roofProjectionFt,rearY-frontY);
+          const stationIn=12*(plan.gable?z-roofBack:x-roofLeft);
+          fanBeamMaterials.push({name:piece.panelWidth+' ft fan-beam insulated roof panel',category:'Roof system - fan-beam allowance',quantity:1,unit:'ea',
+            stockRecommendation:length.toFixed(3)+' ft sloped factory length; confirm actual end cuts',
+            notes:(plan.gable?(panelSupport.plane==='left'?'Left':'Right')+' roof half, ':'')+'roof module '+(panelSupport.pieceIndex+1)+'; beam station '+stationIn.toFixed(2)+' in from '+(plan.gable?'rear':'left')+' roof edge. Replace corresponding regular panel; not an additional full roof panel. Verify panel specification and fan-rated mounting.'});
+        }
       });
       const count=availability.canLights?settings.patioCanLightCount:0,canRadius=4/24;
       if(!availability.canLights&&settings.patioCanLightCount)issues.push(availability.reason??'Recessed cans unavailable on this roof.');
       const canPlace=(p:V2)=>containsDisc(p,canRadius,footprint)&&fanSites.every(f=>Math.hypot(f[0]-p[0],f[1]-p[1])>=fanRadius+.3)&&
-        (!isClassico||trusses.every(x=>Math.abs(x-p[0])>=canRadius+RENAISSANCE_TRUSS.outsideWidthIn/24+.04))&&
+        (!isClassico||clearTrusses(p[0],p[1],canRadius+RENAISSANCE_TRUSS.outsideWidthIn/24+.04))&&
         (!fanPanelPlan||fanSites.every(f=>plan.gable?(Math.sign(f[0]-xMid)!==Math.sign(p[0]-xMid)||Math.abs(f[1]-p[1])>=canRadius+.15):Math.abs(f[0]-p[0])>=canRadius+.15));
       const automatic=planCanLightStations(count,settings.patioCanLightLayout,{left,right,rear,front},canPlace);
       const lightSites:V2[]=[];
@@ -566,7 +633,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       lightSites.forEach(([x,z],i)=>fixtures.push({id:'main-can-light-'+i,category:'can-light',productId:'generic-recessed-can-4',
         label:'Generic 4-inch recessed patio can light',tier:'main',position:[x,soffit(x,z),z],rotation:rotationAt(x),
         sizeFt:[4/12,.08,4/12],finish:settings.patioCanLightFinish,mounting:'ceiling',geometryFidelity:'generic-concept'}));
-      if(fanSites.length<settings.patioFanCount)issues.push('The current cover fits '+fanSites.length+' of '+settings.patioFanCount+' selected 52-inch fan(s) with 7-foot blade height and 18-inch wall clearance; adjust count, cover height or layout.');
+      if(fanSites.length<settings.patioFanCount)issues.push('The current cover fits '+fanSites.length+' of '+settings.patioFanCount+' selected '+(settings.patioFanDiameterIn==='auto'?'outdoor':settings.patioFanDiameterIn+'-inch')+' fan(s) with 7-foot blade height and 18-inch wall clearance. Adjust count, blade diameter, mounting style, cover height or layout.');
       if(lightSites.length<count)issues.push('The current ceiling layout fits '+lightSites.length+' of '+count+' selected recessed light(s) clear of fans and trusses.');
     }
   }

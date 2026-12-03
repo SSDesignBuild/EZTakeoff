@@ -3,7 +3,7 @@ import type { ScreenDoorWall } from '../../lib/pcaScreenDoorGeometry';
 import { Block } from './Primitives';
 import { RenaissanceShadeTube } from './RenaissanceExtrusions';
 import {
-  planPrivacyTubeCourses,planWoodSlatPrivacy,
+  planRenaissancePrivacyInfill,planWoodSlatPrivacy,
   PRIVACY_RECEIVER_OUTSIDE_IN,PRIVACY_RECEIVER_DEPTH_IN,PRIVACY_RECEIVER_WALL_IN,
   PRIVACY_SPACER_HEIGHT_IN,PRIVACY_SPACER_DEPTH_IN,type PrivacyWallClearGapIn,
 } from '../../lib/renaissancePrivacyWallGeometry';
@@ -15,19 +15,16 @@ export function RenaissancePrivacyWall3D({id,from,to,bottom,topFrom,topTo,gapIn,
   gapIn:PrivacyWallClearGapIn;color:string;
 }){
   const dx=to[0]-from[0],dz=to[1]-from[1];
-  const length=Math.hypot(dx,dz);
   // Upper horizontal tube must remain below BOTH ends of a sloping soffit.
   // Do not fill an unapproved triangular roof-to-wall opening with fake tubes.
-  const clearTop=Math.min(topFrom,topTo)-.15;
-  const height=Math.max(0,clearTop-bottom);
-  const tubes=planPrivacyTubeCourses(height,gapIn);
-  if(length<1||!tubes.length)return null;
+  const infill=planRenaissancePrivacyInfill({from,to,bottom,topFrom,topTo},gapIn);
+  if(!infill)return null;
+  const {length,height,courses:tubes,setback}=infill;
   const ux=dx/length,uz=dz/length;
   const angle=-Math.atan2(dz,dx);
   const receiverWidth=PRIVACY_RECEIVER_OUTSIDE_IN/12;
   const receiverDepth=PRIVACY_RECEIVER_DEPTH_IN/12;
   const wall=PRIVACY_RECEIVER_WALL_IN/12;
-  const setback=Math.max(.105,receiverDepth+.02);
   const at=(distance:number):P2=>[from[0]+ux*distance,from[1]+uz*distance];
   const receivers=[{p:from,inward:1},{p:to,inward:-1}];
   return <group name={'renaissance-privacy-wall-'+id+'-'+gapIn+'in-clear-gap'}>

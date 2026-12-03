@@ -1,19 +1,22 @@
 import { useMemo, useState } from 'react';
 import { buildDeckModel, buildLowerTierDeckModel } from '../lib/deckModel';
 import { buildTimberTechIRE } from '../lib/deckRailing';
-import { constructionDeckRailModel } from '../lib/constructionRailing';
+import { planConstructionRailing } from '../lib/constructionRailing';
 import type { ConsultationProject } from '../lib/consultationProject';
 
 type Inputs = Record<string, string | number | boolean>;
 const ft=(n:number)=>n.toFixed(2).replace(/\.00$/,'')+' ft';
 function RailingTierElevation({values,lower=false,project}: {values:Inputs;lower?:boolean;project?:ConsultationProject}) {
   const [current,setCurrent]=useState(0);
-  const model=useMemo(()=>{
-    const raw=lower?buildLowerTierDeckModel(values):buildDeckModel(values);
-    return raw?constructionDeckRailModel(raw,project,lower):null;
+  const plan=useMemo(()=>{
+    const model=lower?buildLowerTierDeckModel(values):buildDeckModel(values);
+    if(!model)return null;
+    const height=Math.max(.35,Math.min(26,Number((lower?values.lowerDeckHeight:values.deckHeight)??5)));
+    const tierValues={...values,deckHeight:height};
+    return buildTimberTechIRE(model,tierValues,lower?'Lower tier':'Main deck',
+      planConstructionRailing(model,tierValues,height,{project,lowerTier:lower}));
   },[lower,values,project]);
-  const plan=useMemo(()=>model?buildTimberTechIRE(model,values,lower?'Lower tier':'Main deck'):null,[model,values,lower]);
-  if(!model||!plan||!plan.enabled)return null;
+  if(!plan?.enabled)return null;
   const selected=plan.panels[Math.min(current,plan.panels.length-1)];
   const profile=plan.profile;
   const col=plan.color==='white'?'#d1d5db':plan.color==='dark-bronze'?'#604936':'#111827';
@@ -58,14 +61,14 @@ function RailingTierElevation({values,lower=false,project}: {values:Inputs;lower
           ? <g><rect x={left-25} y={topY-10} width={width+50} height={12} rx={1} fill="#967759" stroke={col} strokeWidth={3}/><line x1={left} y1={topY+8} x2={right} y2={topY+8} stroke={col} strokeWidth={7}/></g>
           : <rect x={left-8} y={topY-topExtension} width={railWidth+16} height={topExtension+8} rx={profile==='classic'?5:2} stroke={col} strokeWidth={2} fill={col}/>}
         {[left,right].map((x,i)=><g key={i}>
-          <rect x={x-12} y={leftCapTop} width={24} height={188-leftCapTop} fill={col}/>
-          {plan.postCap==='none'
+          <rect x={x-12} y={selected.coverSupports?.[i]?4:leftCapTop} width={24} height={selected.coverSupports?.[i]?184:188-leftCapTop} fill={col}/>
+          {plan.postCap==='none'||selected.coverSupports?.[i]
             ? null
             : plan.postCap==='standard'
               ? <rect x={x-15} y={leftCapTop-5} width={30} height={6} rx={2} fill={col}/>
               : <g><rect x={x-16} y={leftCapTop-11} width={32} height={11} rx={3} fill={col}/>
                 {plan.postCap!=='decorative'&&<circle cx={x} cy={leftCapTop-6} r={5} fill="#fbbf24" stroke="#92400e" strokeWidth={2}/>}</g>}
-          <text x={x} y={211} fontSize={12} fill="#374151" textAnchor="middle">{i===0?'START POST':'END POST'}</text>
+          <text x={x} y={211} fontSize={12} fill="#374151" textAnchor="middle">{selected.coverSupports?.[i]?`COVER COLUMN ${selected.coverSupports[i]}`:i===0?'START POST':'END POST'}</text>
         </g>)}
         <text x={350} y={225} fontSize={11} fill="#4b5563" textAnchor="middle">{selected.label+' · '+selected.stockFt+' ft nominal panel, '+h+' in finished height'}</text>
       </svg>;

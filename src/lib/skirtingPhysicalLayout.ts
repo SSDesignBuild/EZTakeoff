@@ -45,7 +45,7 @@ export function skirtFastenerSummary(sides:SkirtSide[],orientation:'vertical'|'h
  }
  return {frameScrews,finishFasteners};
 }
-export function skirtFinishThicknessFt(options:SkirtPlan['options']):number{
+export function skirtFinishThicknessFt(options:Pick<SkirtPlan['options'],'material'>):number{
  return options.material==='kdat'?.75/12:1/12;
 }
 export function clipSkirtProfile(poly:SkirtProfilePoint[],a:number,b:number,c:number):SkirtProfilePoint[]{

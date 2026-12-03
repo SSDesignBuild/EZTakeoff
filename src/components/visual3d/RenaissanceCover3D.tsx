@@ -1,16 +1,17 @@
+import {planRenaissanceGableTrusses} from '../../lib/renaissanceGableGeometry';
 import { screenEndReceivers } from '../../lib/screenWallScope';
 import {studioRoofModules} from '../../lib/studioOverheadLayout';
 import { paintedMetalness } from './Primitives';
 import { wallTreatment,wallUprights,wallOpenView,wallChairRail,SCREEN_CORNER_WIDTH_FT,SCREEN_CORNER_DEPTH_FT } from '../../lib/enclosurePerimeter';
-import { privacyWallExtent } from '../../lib/renaissancePrivacyWallGeometry';
-import { screenDoorPercentForRun,screenRunPieces,screenWallClearanceOffset } from '../../lib/screenWallScope';
+import { offsetPrivacyWallRun,privacyWallExtent } from '../../lib/renaissancePrivacyWallGeometry';
+import { screenEntriesForRun,screenRunPieces,screenWallClearanceOffset } from '../../lib/screenWallScope';
 import type { DeckModel } from '../../lib/deckModel';
 import type { ConsultationProject } from '../../lib/consultationProject';
 import { getCoverVisualProduct, getCoverFinish } from '../../data/visualCatalog';
 import { planSideConnectedHeader,trussMountLiftFt } from '../../lib/renaissanceTrussConnections';
 import { Beam, Block, SlopedBeam, type P2 } from './Primitives';
 import * as THREE from 'three';
-import { planDolceScreenProfile, roofLineAtX, showDolceStandardIntermediateRail } from '../../lib/renaissanceDetailGeometry';
+import { dolceScreenStyleSetout, planDolceScreenProfile, roofLineAtX } from '../../lib/renaissanceDetailGeometry';
 import { planDolceGableInfill } from '../../lib/renaissanceRoofGeometry';
 import { planWrapAroundGutter } from '../../lib/renaissanceGutterGeometry';
 import { planRenaissanceDownspout,deckFrontExitZ } from '../../lib/renaissanceDownspoutRouting';
@@ -26,11 +27,11 @@ import { EliteAddARoomWall3D } from './EliteAddARoomWall3D';
 import { currentEliteSunroomSettings,eliteWallSections } from '../../lib/eliteSunroomStudio';
 import { RenaissancePanelMaterials } from './RenaissanceRoofMaterials3D';
 import {
-  inchToFoot,
-  RENAISSANCE_INSULATED_ROOF,RENAISSANCE_SHADE_TUBE,RENAISSANCE_TRUSS,
+  ariaShadeTubeStations,inchToFoot,
+  RENAISSANCE_INSULATED_ROOF,RENAISSANCE_TRUSS,
 } from '../../lib/renaissanceManufacturer';
 import {
-  RenaissancePost,RenaissanceHeader,RenaissanceGutter,RenaissanceTruss,RenaissanceShadeTube,
+  RenaissancePost,RenaissanceHeader,RenaissanceGutter,RenaissanceShadeTube,
   RenaissanceCurvedTrussEnd,RenaissanceContinuousProjectionTruss,RenaissanceReceivingChannel,RenaissanceDownspout,
 } from './RenaissanceExtrusions';
 
@@ -40,13 +41,14 @@ function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment=
   openView:boolean;finish:string;uprights?:number;chairRail?:boolean;
   treatment?:'integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
 }){
+  const dx=to[0]-from[0],dz=to[1]-from[1];
+  const style=dolceScreenStyleSetout(Math.hypot(dx,dz),openView,treatment,chairRail);
   const profile=planDolceScreenProfile({
     from,to,bottomFt:bottom,topFromFt:topFrom,topToFt:topTo,openView,
     interiorUprights:uprights,
-    screenBottomOffsetFt:treatment==='integrated-kick'?2:0,
+    screenBottomOffsetFt:style.kickHeightFt,
   });
   if(!profile)return null;
-  const dx=to[0]-from[0],dz=to[1]-from[1];
   const shape=new THREE.Shape();
   profile.screenContour.forEach((point,i)=>{
     if(i===0)shape.moveTo(point.alongFt,point.riseFt);
@@ -69,30 +71,23 @@ function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment=
       thickness={.12} depth={.10} color={finish}/>
     {/* Integrated Dolce pickets already have their own guardrail top; do not
         draw the extra Standard mid-rail across the upper picket field. */}
-    {(chairRail??showDolceStandardIntermediateRail(openView,treatment))&&!'integrated-kick integrated-picket'.includes(treatment)&&<Beam start={from} end={to}
-      height={bottom+2.3} thickness={.12} depth={.10} color={finish}/>}
+    {style.railHeightFt>0&&<Beam start={from} end={to}
+      height={bottom+style.railHeightFt} thickness={.12} depth={treatment==='integrated-picket'?.12:.10} color={finish}/>}
     {profile.mullions.slice(1,-1).map((m,i)=>{
       const t=m.alongFt/profile.lengthFt,x=from[0]+dx*t,z=from[1]+dz*t;
       return <group key={'Dolce-mullion-'+i} position={[x,bottom+m.heightFt/2,z]} rotation={[0,-Math.atan2(dz,dx),0]}><Block position={[0,0,0]} size={[2/12,m.heightFt,2.875/12]} color={finish}/></group>;
     })}
-    {treatment==='integrated-kick'&&<group name="integrated-Dolce-24in-aluminum-kick-panel">
-      <mesh position={[(from[0]+to[0])/2,bottom+1,(from[1]+to[1])/2]}
+    {style.kickHeightFt>0&&<group name="integrated-Dolce-24in-aluminum-kick-panel">
+      <mesh position={[(from[0]+to[0])/2,bottom+style.kickHeightFt/2,(from[1]+to[1])/2]}
         rotation={[0,-Math.atan2(dz,dx),0]}>
-        <planeGeometry args={[profile.lengthFt,2]}/>
+        <planeGeometry args={[profile.lengthFt,style.kickHeightFt]}/>
         <meshStandardMaterial color={finish} metalness={paintedMetalness(finish,.38)} roughness={.34}
           side={THREE.DoubleSide}/>
       </mesh>
-      {/* Chair rail is the actual top edge of the 24-in solid kick;
-          the upper screen contour begins at the identical elevation.
-          The mesh cannot z-fight through this opaque panel. */}
-      <Beam start={from} end={to} height={bottom+2}
-        thickness={.12} depth={.10} color={finish}/>
     </group>}
     {treatment==='integrated-picket'&&<group name="integrated-Dolce-guard-picket-panel">
-      <Beam start={from} end={to} height={bottom+3.0}
-        thickness={.12} depth={.12} color={finish}/>
-      {Array.from({length:Math.max(2,Math.ceil(profile.lengthFt/.43)-1)},(_,i)=>{
-        const t=(i+1)/Math.max(2,Math.ceil(profile.lengthFt/.43));
+      {style.picketStationsFt.map((station,i)=>{
+        const t=station/profile.lengthFt;
         return <Block key={'Dolce-integrated-picket-'+i}
           position={[from[0]+dx*t,bottom+1.55,from[1]+dz*t]}
           size={[.055,2.88,.055]} color={finish}/>;
@@ -103,14 +98,14 @@ function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment=
 
 type DolceTreatment='integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
 type ScreenDoorDetail={
-  enabled:boolean;wall:ScreenDoorWall;positionPercent:number;
+  enabled:boolean;wall:ScreenDoorWall;positionPercent:number;kind?:'single'|'french';
   model:PcaDoorModel;pet:PcaPetDoor;finish:string;hinge:'left'|'right';
   swing:'in'|'out';kickPlateIn:number;
 };
 export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish,treatment,
-  door,center,uprights=0,chairRail}:{id:ScreenDoorWall;from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
+  door,doors,center,uprights=0,chairRail}:{id:ScreenDoorWall;from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
   openView:boolean;finish:string;treatment:DolceTreatment;
-  door:ScreenDoorDetail;center:P2;uprights?:number;chairRail?:boolean;
+  door?:ScreenDoorDetail;doors?:ScreenDoorDetail[];center:P2;uprights?:number;chairRail?:boolean;
 }){
   const dx=to[0]-from[0],dz=to[1]-from[1],length=Math.hypot(dx,dz);
   if(length<.05)return null;
@@ -118,30 +113,31 @@ export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish
   const f:P2=[from[0]+displacement[0],from[1]+displacement[1]],t:P2=[to[0]+displacement[0],to[1]+displacement[1]];
   const along=(v:number):P2=>[f[0]+(t[0]-f[0])*v,f[1]+(t[1]-f[1])*v];
   const atTop=(v:number)=>topFrom+(topTo-topFrom)*v;
-  const layout=screenRunPieces({id,from:f,to:t,topFrom,topTo},bottom,openView,uprights,door.enabled&&door.wall===id?door.positionPercent:null);
+  const choices=doors??(door?.enabled&&door.wall===id?[door]:[]);
+  const layout=screenRunPieces({id,from:f,to:t,topFrom,topTo},bottom,openView,uprights,choices);
   const opening=layout.opening;
   const common={bottom,openView,finish,treatment,chairRail};
   const receivers=screenEndReceivers({id,from:f,to:t,topFrom,topTo},bottom).map(j=><group key={j.id} position={[j.point[0],bottom+j.height/2,j.point[1]]} rotation={[0,-Math.atan2(dz,dx),0]}><Block name="screen-side-receiver-1x2-7-8" position={[0,0,0]} size={[1/12,j.height,2.875/12]} color={finish}/></group>);
   if(!opening)return <group name={layout.doorBlocked?'PCA-door-height-blocked-by-cover-clearance':'screen-wall-'+id}>{receivers}{layout.pieces.map((piece,i)=><DolceScreenRun key={i} {...piece} {...common}/>)}</group>;
-  const a=opening.startFt/length,b=opening.endFt/length;
-  const start=along(a),end=along(b);
   const doorHeight=80/12;
   return <group name={'screen-wall-'+id+'-with-PCA-3068-door-cutout'}>
     {receivers}
     {layout.pieces.map((piece,i)=><DolceScreenRun key={i} {...piece} {...common}/>)}
-    {/* Independent screen support: a full-height upright on EACH door jamb.
-        The selected PCA door frame is not a structural screen-wall post. */}
-    {[start,end].map((point,i)=>{
-      const upper=atTop(i===0?a:b);
-      return <group key={'PCA-door-side-upright-'+i} position={[point[0],bottom+(upper-bottom)/2,point[1]]} rotation={[0,-Math.atan2(dz,dx),0]}><Block position={[0,0,0]} size={[2/12,upper-bottom,2.875/12]} color={finish} metalness={.35}/></group>;
+    {layout.entries.map(opening=>{
+      const door=choices[opening.index],a=opening.startFt/length,b=opening.endFt/length;
+      const start=along(a),end=along(b),middle=along((a+b)/2);
+      const french=door.kind==='french';
+      return <group key={opening.index} name={french?'french-screen-door-pair':'single-screen-door'}>
+        {[start,end].map((point,i)=>{
+          const upper=atTop(i===0?a:b);
+          return <group key={'PCA-door-side-upright-'+i} position={[point[0],bottom+(upper-bottom)/2,point[1]]} rotation={[0,-Math.atan2(dz,dx),0]}><Block position={[0,0,0]} size={[2/12,upper-bottom,2.875/12]} color={finish} metalness={.35}/></group>;
+        })}
+        <PcaScreenDoor3D {...door} from={start} to={french?middle:end} bottom={bottom} hinge={french?'left':door.hinge} pet={french&&door.hinge==='right'?'none':door.pet}/>
+        {french&&<PcaScreenDoor3D {...door} from={middle} to={end} bottom={bottom} hinge="right" pet={door.hinge==='right'?door.pet:'none'}/>}
+        {(Math.min(atTop(a),atTop(b))-bottom-doorHeight)>.14&&<DolceScreenRun from={start} to={end}
+          bottom={bottom+doorHeight} topFrom={atTop(a)} topTo={atTop(b)} openView={true} finish={finish} treatment="screens-only"/>}
+      </group>;
     })}
-    <PcaScreenDoor3D from={start} to={end} bottom={bottom}
-      finish={door.finish} model={door.model} pet={door.pet}
-      kickPlateIn={door.kickPlateIn} hinge={door.hinge} swing={door.swing}/>
-    {(Math.min(atTop(a),atTop(b))-bottom-doorHeight)>.14&&
-      <DolceScreenRun from={start} to={end}
-        bottom={bottom+doorHeight} topFrom={atTop(a)} topTo={atTop(b)}
-        openView={true} finish={finish} treatment="screens-only"/>}
   </group>;
 }
 
@@ -151,13 +147,13 @@ export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish
  * Field-cut screen triangulation / structural extrusions are provisional.
  */
 function DolceGableInfill({leftX,rightX,z,beamTopY,roofWidthFt,
-  ridgeRiseFt,panelThicknessFt,finish}:{
+  ridgeRiseFt,panelThicknessFt,headerDropFt,finish}:{
   leftX:number;rightX:number;z:number;beamTopY:number;
-  roofWidthFt:number;ridgeRiseFt:number;panelThicknessFt:number;finish:string;
+  roofWidthFt:number;ridgeRiseFt:number;panelThicknessFt:number;headerDropFt?:number;finish:string;
 }){
   const plan=planDolceGableInfill({
     frameWidthFt:rightX-leftX,roofWidthFt,ridgeRiseFt,
-    roofPanelThicknessFt:panelThicknessFt,
+    roofPanelThicknessFt:panelThicknessFt,headerDropFt,
   });
   if(!plan)return null;
   const shape=new THREE.Shape();
@@ -231,21 +227,24 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
   const isLattice=product.family==='lattice';
   const isLouvered=product.family==='louvered';
   const countRafters=plan.projectionTrussStationsFt.length;
-  // A 2-inch square Aria tube with a 4-inch CLEAR gap yields a 6-inch pitch.
-  // The coverage control varies only this aesthetic gap within a 2-6-in envelope.
-  const shadeGapIn=Math.max(2,Math.min(6,4+(65-(project.coverShadePercent??65))*.08));
-  const latticeCount=Math.max(2,Math.ceil((depth*12)/(RENAISSANCE_SHADE_TUBE.outsideWidthIn+shadeGapIn)));
   const louverCount=Math.max(4,Math.ceil(depth/.7));
   const roofPanelThicknessFt=inchToFoot(RENAISSANCE_INSULATED_ROOF.defaultThicknessIn);
   // Screens rise into the canopy soffit behind the structural header.
   // For translucent Fresco, leave space below the snap profile.
-  const studioPanels=studioRoofModules(project,width);
-  const gablePanels=studioRoofModules(project,depth);
+  const studioPanels=studioRoofModules(project,width,plan.gable?undefined:wallAnchors);
+  const gablePanels=studioRoofModules(project,depth,plan.gable?wallAnchors:undefined);
   const gutterRuns=planWrapAroundGutter({
     leftFt:left,rightFt:right,rearFt:roofBackEdge,frontFt:front,
     rearTopFt:shape==='gable'?eaveY:roofRearY,
     frontTopFt:shape==='gable'?eaveY:roofFrontY,
+    ...(shape==='gable'?{ridgeTopFt:eaveY+gableRise}:{}),
   });
+  const gableTrusses=planRenaissanceGableTrusses(plan,profile,xMid,roofBackEdge,frameLeft,frameRight);
+  const gableDrop=roofPanelThicknessFt/2*Math.hypot(1,gableRise/Math.max(.01,width/2));
+  const gableCrown=wallAnchors.frontHeaderCrownFt;
+  const ridgeHalf=inchToFoot(profile.headerDepthIn)/2;
+  const ridgeCrown=eaveY+gableRise-gableDrop-ridgeHalf*gableRise/(width/2);
+
   const deckSupportPosts=model.postLocations.map(post=>
     [post.x-center[0],post.y-center[1]] as P2);
   const selectedDownspouts=project.coverDownspoutPosts??(frontPosts.length>1?[0,frontPosts.length-1]:[0]);
@@ -257,7 +256,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     if(edge===null)return [];
     const deckOutsideZFt=edge+model.fasciaThicknessFt;
     const layout=planRenaissanceDownspout({
-      outlet:[post[0],roofFrontY-inchToFoot(1.5),front],
+      outlet:[post[0],roofFrontY+(plan.gable?gableRise*(1-Math.abs(post[0]-xMid)/(width/2)):0)-inchToFoot(1.5),front],
       coverPosts:[post],deckPosts:deckSupportPosts,
       coverPostWidthFt:inchToFoot(profile.postOutsideIn),deckPostWidthFt:actualPostWidthFt(model.postSize),
       deckHeightFt:deckHeight,groundFt:0,exitDirection:[0,1],deckOutsideZFt,
@@ -277,7 +276,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
       // Columns extend to the header CROWN. In the manufacturer post/beam
       // drawing the main header is side-clipped INTO each continuous post,
       // never perched above a truncated post.
-      const structuralHeaderCrownY=rear?roofBack:roofFront;
+      const structuralHeaderCrownY=plan.gable?gableCrown:rear?roofBack:roofFront;
       const topY=isSolid?renaissanceVisiblePostTopFt({
         xFt:x,zFt:z,headerCrownFt:structuralHeaderCrownY,
         roofRearZFt:roofBackEdge,roofFrontZFt:front,
@@ -329,13 +328,13 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     })}
     {frontHeaderSpans.map((span,i)=><RenaissanceHeader key={'front-side-clipped-header-'+i}
       start={[span.startFt,frameFront]} end={[span.endFt,frameFront]}
-      midY={roofFront-headerHeight/2} profile={profile} color={powder}
+      midY={(plan.gable?gableCrown:roofFront)-headerHeight/2} profile={profile} color={powder}
       capStart={i===0&&span.startFt<headerLeft+.01}
       capEnd={i===frontHeaderSpans.length-1&&span.endFt>headerRight-.01}/>) }
     {!attached&&rearHeaderSpans.map((span,i)=><RenaissanceHeader
       key={'rear-side-clipped-header-'+i}
       start={[span.startFt,back]} end={[span.endFt,back]}
-      midY={roofBack-headerHeight/2} profile={profile} color={powder}
+      midY={(plan.gable?gableCrown:roofBack)-headerHeight/2} profile={profile} color={powder}
       capStart={i===0&&span.startFt<headerLeft+.01}
       capEnd={i===rearHeaderSpans.length-1&&span.endFt>headerRight-.01}/> )}
     {/* 'wide-insert' keeps the SAME outside extrusion dimensions as Wide.
@@ -402,26 +401,26 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         fromX={left} toX={right} z={roofBackEdge}
         y={roofRearY} color={powder}/>}
     </group>}
-    {isSolid&&shape==='gable'&&
-      // The 14-ft Moderno HD reference includes a central ridge support,
-      // front tie beam, and two 7-ft sloping eaves.
-      <group name="gable-ridge-and-front-tie">
-        <RenaissanceTruss from={[left,eaveY-.42,frameFront]}
-          to={[right,eaveY-.42,frameFront]} color={powder}/>
-        <RenaissanceTruss from={[xMid,eaveY-.42,frameFront]}
-          to={[xMid,eaveY+gableRise,frameFront]} color={powder}/>
-        {[-1,1].map(sign=><RenaissanceTruss key={'gable-web-'+sign}
-          from={[xMid,eaveY+gableRise-.04,frameFront]}
-          to={[xMid+sign*width/2,eaveY,frameFront]} color={powder}/>)}
-      </group>}
+    {isSolid&&shape==='gable'&&<group name="gable-ridge-and-front-tie">
+      {/* A continuous ridge below the roof skin, with a proposed front king
+          post. The actual supplier ridge/eave connection schedule is open. */}
+      <RenaissanceHeader start={[xMid,roofBackEdge]} end={[xMid,front]} midY={ridgeCrown-headerHeight/2} profile={profile} color={powder}/>
+      <RenaissancePost x={xMid} z={frameFront} bottom={gableCrown} top={ridgeCrown-headerHeight} profile={profile} color={powder}/>
+      {product.family!=='full-trusses'&&[-1,1].map(sign=><RenaissanceContinuousProjectionTruss key={'gable-web-'+sign}
+        rear={[xMid+sign*ridgeHalf,ridgeCrown-inchToFoot(RENAISSANCE_TRUSS.outsideHeightIn)/2,frameFront]}
+        nose={[xMid+sign*width/2,gableCrown-inchToFoot(RENAISSANCE_TRUSS.outsideHeightIn)/2,frameFront]}
+        color={powder} endStyle="straight"/>) }
+    </group>}
+    {gableTrusses.map(t=><RenaissanceContinuousProjectionTruss key={t.id} rear={t.rear} nose={t.nose}
+      availableTailFt={t.availableTailFt} color={powder} endStyle={requestedAccentEnd==='curved'?'classico-s':'straight'}/>) }
     {/* Contempo: the source system is a solid roof with sculpted decorative
         truss ends at 2-ft visual stations; it is NOT a full truss pergola. */}
-    {product.family==='solid-truss-ends'&&trussEndFit.hasExposedTail&&
+    {product.family==='solid-truss-ends'&&trussEndFit.hasExposedTail&&shape==='studio'&&
       plan.projectionTrussStationsFt.map((station,i)=>{
         const x=xMid+station;
         const roofAtFront=roofLineAtX({
           xFt:x,midXFt:xMid,roofWidthFt:width,eaveFt:eaveY,
-          gableRiseFt:gableRise,gable:shape==='gable',
+          gableRiseFt:gableRise,gable:false,
           studioRearFt:roofRearY,studioFrontFt:roofFrontY,rear:false,
         });
         // Start the decorative tail at the OUTSIDE face of the front header.
@@ -430,25 +429,25 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         const visibleOverhang=trussEndFit.decorativeLengthFt;
         return <RenaissanceCurvedTrussEnd key={'contempo-end-'+i}
           x={x} frontZ={outsideFaceZ}
-          topY={roofAtFront-(shape==='studio'?(outsideFaceZ-frameFront)*plan.pitchInPerFt/12:0)-
+          topY={roofAtFront-((outsideFaceZ-frameFront)*plan.pitchInPerFt/12)-
             roofPanelThicknessFt/2}
-          pitchInPerFt={shape==='studio'?plan.pitchInPerFt:0}
+          pitchInPerFt={plan.pitchInPerFt}
           projectionFt={visibleOverhang} color={powder} endStyle={accentEnd}/>;
       })}
     {/* Classico: full-length projection trusses BELOW the insulated panels,
         with sculpted tails. They must run front-to-back at width stations,
         not left-to-right at arbitrary projection stations. */}
-    {product.family==='full-trusses'&&
+    {product.family==='full-trusses'&&shape==='studio'&&
       plan.projectionTrussStationsFt.map((station,i)=>{
         const x=xMid+station;
         const yBack=roofLineAtX({
           xFt:x,midXFt:xMid,roofWidthFt:width,eaveFt:eaveY,
-          gableRiseFt:gableRise,gable:shape==='gable',
+          gableRiseFt:gableRise,gable:false,
           studioRearFt:roofRearY,studioFrontFt:roofFrontY,rear:true,
         });
         const yFront=roofLineAtX({
           xFt:x,midXFt:xMid,roofWidthFt:width,eaveFt:eaveY,
-          gableRiseFt:gableRise,gable:shape==='gable',
+          gableRiseFt:gableRise,gable:false,
           studioRearFt:roofRearY,studioFrontFt:roofFrontY,rear:false,
         });
         const drop=inchToFoot(RENAISSANCE_INSULATED_ROOF.defaultThicknessIn)/2+
@@ -516,8 +515,8 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
             availableTailFt={exposedTrussTailFt} color={powder} endStyle={accentEnd==='curved'?'aria-scallop':'straight'}/>
         </group>;
       })}
-      {Array.from({length:latticeCount},(_,i)=>{
-        const station=roofBackEdge+depth*(i+.5)/latticeCount;
+      {ariaShadeTubeStations(depth,project.coverShadePercent).map((offset,i)=>{
+        const station=roofBackEdge+offset;
         return <RenaissanceShadeTube key={'aria-shade-tube-'+i}
           from={[left,roofY+1/12+trussLift,station]} to={[right,roofY+1/12+trussLift,station]}
           color={powder}/>;
@@ -541,26 +540,16 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         </mesh>)}
     </>}
     {wallAnchors.screenRuns.length>0&&<group name="Dolce-integrated-screen-room-with-actual-access">
-      {wallAnchors.screenRuns.map(wall=><DolceScreenWall key={'Dolce-wall-'+wall.id} {...wall}
-        bottom={deckHeight}
-        openView={wallOpenView(project,wall.id)}
-        finish={screenPowder} center={[xMid,zMid]}
-        treatment={wallTreatment(project,wall.id)}
-        chairRail={wallChairRail(project,wall.id)} uprights={wallUprights(project,wall.id)}
-        door={{
-          enabled:screenDoorPercentForRun(project,wall,wallAnchors.screenRuns)!==null,
-          wall:wall.id,
-          positionPercent:screenDoorPercentForRun(project,wall,wallAnchors.screenRuns)??50,
-          model:project.coverDoorModel??'A-100',
-          pet:project.coverDoorPet??'none',
-          finish:project.coverDoorFinish&&project.coverDoorFinish!=='match'
-            ?getCoverFinish(project.coverDoorFinish==='Clay'?'Sandstone':project.coverDoorFinish)
-            :screenPowder,
-          hinge:project.coverDoorHinge??'left',
-          swing:project.coverDoorSwing??'out',
-          kickPlateIn:effectivePcaKickPlateIn(project.coverDoorPet??'none',project.coverDoorKickPlateIn??8),
-        }}/>
-      )}
+      {wallAnchors.screenRuns.map(wall=>{
+        const entries=screenEntriesForRun(project,wall,wallAnchors.screenRuns);
+        return <DolceScreenWall key={'Dolce-wall-'+wall.id} {...wall}
+          bottom={deckHeight}
+          openView={wallOpenView(project,wall.id)}
+          finish={screenPowder} center={[xMid,zMid]}
+          treatment={wallTreatment(project,wall.id)}
+          chairRail={wallChairRail(project,wall.id)} uprights={wallUprights(project,wall.id)}
+          doors={entries.map(entry=>({...entry,enabled:true,finish:entry.finish==='match'?screenPowder:getCoverFinish(entry.finish==='Clay'?'Sandstone':entry.finish),kickPlateIn:effectivePcaKickPlateIn(entry.pet,entry.kickPlateIn)}))}/>
+      })}
     </group>}
 
     {/* Real Elite Add-A-Room 2/3-inch wall system. Unlike the older Lumino
@@ -576,15 +565,16 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     </group>)}
     {/* Privacy wall physically REPLACES screen mesh on the same edge. */}
     {coverWallRuns.filter(wall=>privacyGap(wall.id)>0).map(wall=>{
-      if(project.coverPrivacyMaterial?.[wall.id]==='wood-1x6')return <WoodSlatPrivacy3D key={'wood-privacy-'+wall.id} run={wall} deckY={deckHeight} gapIn={privacyGap(wall.id)} extent={project.coverPrivacyWallExtents?.[wall.id]} postSize={project.coverPrivacyWoodPostSize?.[wall.id]} bayFt={project.coverPrivacyWoodBayFt?.[wall.id]}/>;
-      const extent=privacyWallExtent(wall,deckHeight,project.coverPrivacyWallExtents?.[wall.id]);
+      const mounted=offsetPrivacyWallRun(wall,[xMid,zMid],project.coverPrivacyMount?.[wall.id]??'center',model);
+      if(project.coverPrivacyMaterial?.[wall.id]==='wood-1x6')return <WoodSlatPrivacy3D key={'wood-privacy-'+wall.id} run={mounted} deckY={deckHeight} gapIn={privacyGap(wall.id)} extent={project.coverPrivacyWallExtents?.[wall.id]} postSize={project.coverPrivacyWoodPostSize?.[wall.id]} bayFt={project.coverPrivacyWoodBayFt?.[wall.id]}/>;
+      const extent=privacyWallExtent(mounted,deckHeight,project.coverPrivacyWallExtents?.[wall.id]);
       return extent&&<RenaissancePrivacyWall3D key={'privacy-wall-'+wall.id}
         id={wall.id} {...extent} gapIn={privacyGap(wall.id)} color={powder}/>;
     })}
     {isSolid&&plan.gable&&!wallAnchors.irregular&&wallAnchors.screenRuns.some(w=>w.id==='front')&&
       <DolceGableInfill leftX={frameLeft} rightX={frameRight} z={frameFront}
-        beamTopY={eaveY} roofWidthFt={width} ridgeRiseFt={gableRise}
-        panelThicknessFt={roofPanelThicknessFt} finish={screenPowder}/>}
+        beamTopY={gableCrown} roofWidthFt={width} ridgeRiseFt={gableRise}
+        panelThicknessFt={roofPanelThicknessFt} headerDropFt={eaveY-gableCrown} finish={screenPowder}/>}
     {/* Solid-roof gutter is included above; Fresco uses its own snap channels. */}
   </group>;
 }

@@ -117,8 +117,8 @@ export interface SunroomSectionConfig {
   doorAboveSection: 'panel' | 'window' | 'none';
   doorPlacement: 'left' | 'center' | 'right' | 'custom';
   doorOffsetInches: number;
-  bottomAttach: 'wood' | 'metal' | 'concrete';
-  topAttach: 'wood' | 'metal' | 'concrete';
-  leftAttach: 'wood' | 'metal' | 'concrete';
-  rightAttach: 'wood' | 'metal' | 'concrete';
+  bottomAttach: 'wood' | 'metal' | 'concrete' | 'unverified';
+  topAttach: 'wood' | 'metal' | 'concrete' | 'unverified';
+  leftAttach: 'wood' | 'metal' | 'concrete' | 'unverified';
+  rightAttach: 'wood' | 'metal' | 'concrete' | 'unverified';
 }

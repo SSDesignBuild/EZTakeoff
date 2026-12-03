@@ -1,24 +1,29 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
 import {readHousePhoto,saveHousePhoto} from '../lib/consultationPhoto';
+import { EstimatorSignInForm } from './EstimatorSignInForm';
 import {
- cloudConfigured,currentCloudUser,signInEstimator,signOutEstimator,
- listEstimatorDesigns,saveEstimatorDesign,isValidQuoteId,
+ cloudConfigured,currentCloudUser,signOutEstimator,
+ listEstimatorDesigns,saveEstimatorDesign,isValidQuoteId,listContactQuotes,
  uploadEstimatorHousePhoto,downloadEstimatorHousePhoto,
  type CloudDesignRecord,
 } from '../lib/consultationCloud';
 
 type User={id:string;email?:string};
+const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 type Props={
  project:ConsultationProject|null;
- onOpen:(project:ConsultationProject)=>void;
+ estimatorDesignId?:string;
+ onOpen:(project:ConsultationProject)=>boolean;
  onPhotoRestored:(projectId:string)=>void;
 };
-export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
+export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimatorDesignId}:Props){
  const [user,setUser]=useState<User|null>(()=>currentCloudUser());
- const [email,setEmail]=useState('');
- const [password,setPassword]=useState('');
  const [quoteId,setQuoteId]=useState('');
+ const [contactQuotes,setContactQuotes]=useState<Awaited<ReturnType<typeof listContactQuotes>>>([]);
+ const [quoteStatus,setQuoteStatus]=useState('');
+ const [quoteRefresh,setQuoteRefresh]=useState(0);
+ const activeQuote=contactQuotes.find(row=>row.id===quoteId);
  const [items,setItems]=useState<CloudDesignRecord[]>([]);
  const [loadedVersions,setLoadedVersions]=useState<Record<string,number>>(()=>{
   try{
@@ -33,32 +38,48 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
+ useEffect(()=>{
+  const sessionChanged=()=>{
+   setUser(currentCloudUser());
+   setItems([]);
+   setLoadedVersions({});
+   setMessage('');
+   setError('');
+  };
+  window.addEventListener('estimator-session-changed',sessionChanged);
+  return ()=>window.removeEventListener('estimator-session-changed',sessionChanged);
+ },[]);
+ useEffect(()=>{
+  let active=true;
+  setContactQuotes([]);setQuoteStatus('');
+  if(user&&project?.ghlContactId){
+   setQuoteStatus('Loading your Estimator quotes…');
+   listContactQuotes(project.ghlContactId).then(rows=>{
+    if(active){setContactQuotes(rows);setQuoteStatus(rows.length?'':'No open quotes found for this lead.');}
+   }).catch(()=>{if(active)setQuoteStatus('Could not load quotes from Estimator.');});
+  }
+  return ()=>{active=false;};
+ },[user?.id,project?.ghlContactId,project?.id,quoteRefresh]);
  const reload=async()=>{
-  const rows=await listEstimatorDesigns();setItems(rows);
+  const rows=await listEstimatorDesigns(estimatorDesignId);setItems(rows);
   return rows;
  };
  useEffect(()=>{
   if(!user)return;
   let active=true;
-  listEstimatorDesigns().then(rows=>{if(active)setItems(rows);})
+  setItems([]);setMessage('');setError('');
+  listEstimatorDesigns(estimatorDesignId).then(rows=>{
+   if(active){setItems(rows);if(estimatorDesignId&&!rows.length)setMessage('This design is unavailable to this Estimator account.');}
+  })
    .catch(e=>{if(active)setError(e instanceof Error?e.message:String(e));});
   return ()=>{active=false;};
- },[user?.id]);
+ },[user?.id,estimatorDesignId]);
  useEffect(()=>{
   if(!project){setQuoteId('');return;}
   const current=items.find(item=>item.id===project.id);
   const fromEstimator=new URLSearchParams(window.location.search).get('quoteId')??'';
   setQuoteId(current?.quote_id??(isValidQuoteId(fromEstimator)?fromEstimator:''));
  },[project?.id,items]);
- const login=async(e:FormEvent)=>{
-  e.preventDefault();setBusy(true);setError('');setMessage('');
-  try{
-   const result=await signInEstimator(email,password);
-   setLoadedVersions({});setUser(result);setPassword('');
-   setMessage('Authenticated with your S&S Estimator account.');
-  }catch(e){setError(e instanceof Error?e.message:String(e));}
-  finally{setBusy(false);}
- };
  const open=(item:CloudDesignRecord)=>{
   if(!item.design_json||item.design_json.schemaVersion!==1||
     item.design_json.id!==item.id){
@@ -66,8 +87,10 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
   }
   // House image is deliberately NOT copied to cloud as JSON.
   // Keep local photos only if they already exist for this design ID.
-  setLoadedVersions(current=>({...current,[item.id]:item.current_revision}));
-  onOpen({...item.design_json,photoPresent:false,estimatingResponse:null});
+  if(!onOpen({...item.design_json,photoPresent:false,estimatingResponse:null}))return;
+  const versions={...loadedVersions,[item.id]:item.current_revision};
+  try{window.sessionStorage.setItem('sns-cloud-loaded-versions',JSON.stringify(versions));}catch{}
+  setLoadedVersions(versions);
   setMessage('Cloud revision '+item.current_revision+' loaded. House photo remains device-local.');
   setError('');
  };
@@ -137,30 +160,34 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
  return <section className="content-card" style={{padding:20,marginBottom:16}}>
   <div className="consultation-list-heading">
    <div><p className="eyebrow">S&S ESTIMATOR CLOUD</p>
-    <h3>Secure design library</h3>
-    <p className="muted">Cross-device saved designs use the Estimator account and quote permissions. Estimator remains the source of selling prices.</p></div>
+    <h3>{estimatorDesignId?'Open design from Estimator':'Secure design library'}</h3>
+    <p className="muted">{estimatorDesignId?'Use your Estimator account to open the saved Studio revision.':'Cross-device saved designs use the Estimator account and quote permissions. Estimator remains the source of selling prices.'}</p></div>
    {user&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={logout}>Sign out</button>}
   </div>
-  {!user?<form onSubmit={login} className="consultation-form">
-   <div className="consultation-form-two">
-    <label>Estimator account email<input type="email" required autoComplete="username" value={email}
-      onChange={e=>setEmail(e.target.value)} /></label>
-    <label>Password<input type="password" required autoComplete="current-password" value={password}
-      onChange={e=>setPassword(e.target.value)} /></label>
-   </div>
-   <button type="submit" className="secondary-btn" disabled={busy}>{busy?'Signing in…':'Sign in to Estimator cloud'}</button>
-  </form>:<>
+  {!user?<EstimatorSignInForm/>:<>
    <p className="muted">Signed in: {user.email??'Estimator team member'}</p>
    {project&&<div className="consultation-form" style={{maxWidth:720}}>
-    <label>Estimator quote ID (optional)
+    {project.ghlContactId?<><label>Estimator quote for this lead
+     <select value={quoteId} onChange={e=>setQuoteId(e.target.value)}>
+      <option value="" disabled={!!items.find(item=>item.id===project.id)?.quote_id}>Save design without adding a quote link</option>
+      {quoteId&&!contactQuotes.some(row=>row.id===quoteId)&&<option value={quoteId}>Existing quote link · {quoteId.slice(-8)}</option>}
+      {contactQuotes.map(row=><option key={row.id} value={row.id}>{row.status||'Quote'} · {new Date(row.created_at).toLocaleDateString()} · {row.id.slice(-8)}</option>)}
+     </select></label><button className="ghost-btn small-btn" type="button" onClick={()=>setQuoteRefresh(n=>n+1)}>Refresh Estimator quotes</button>
+     {quoteStatus&&<small role="status">{quoteStatus}</small>}
+     {activeQuote&&<div className="stored-estimator-price"><strong>Saved Estimator quote</strong>
+      {typeof activeQuote.cash_price==='number'&&<span>Cash price · {dollars.format(activeQuote.cash_price)}</span>}
+      {typeof activeQuote.financing_price==='number'&&<span>Financing price · {dollars.format(activeQuote.financing_price)}</span>}
+      <small>Updated in Estimator {new Date(activeQuote.updated_at).toLocaleString()}. Studio design edits require repricing.</small></div>}
+     </>:<label>Estimator quote ID (optional)
      <input type="text" value={quoteId} placeholder="Paste the quote UUID to link this design"
        onChange={e=>setQuoteId(e.target.value)} />
-    </label>
+    </label>}
     <p className="muted">Quote assignment is checked by database permissions. Saving never changes Estimator prices or overwrites previous design revisions.</p>
     <button className="secondary-btn" type="button" disabled={busy} onClick={save}>
       {busy?'Saving…':'Save this design to secure cloud'}
     </button>
     {items.some(item=>item.id===project.id)&&<div className="consultation-form-two" style={{marginTop:12}}>
+      <a className="ghost-btn" href={'/consultation/from-estimator/'+project.id}>Staff link to saved design</a>
       <button className="ghost-btn" type="button" disabled={busy||!project.photoPresent} onClick={uploadPhoto}>
         Upload home photo privately
       </button>
@@ -171,13 +198,13 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored}:Props){
    </div>}
    <div style={{marginTop:16}}>
     <div className="consultation-list-heading">
-     <h4>Team-accessible designs ({items.length})</h4>
+     <h4>{estimatorDesignId?'Saved design':'Team-accessible designs ('+items.length+')'}</h4>
      <button type="button" className="ghost-btn small-btn" disabled={busy}
       onClick={async()=>{setBusy(true);setError('');try{await reload();}
         catch(e){setError(e instanceof Error?e.message:String(e));}
         finally{setBusy(false);}}}>Refresh library</button>
     </div>
-    {items.length===0&&<p className="muted">No cloud designs visible to your Estimator account yet.</p>}
+    {items.length===0&&!estimatorDesignId&&<p className="muted">No cloud designs visible to your Estimator account yet.</p>}
     {items.map(item=><button type="button" key={item.id}
        className="consultation-project-row" onClick={()=>open(item)}>
       <strong>{item.design_json?.client?.name||item.design_json?.title||'Untitled design'}</strong>

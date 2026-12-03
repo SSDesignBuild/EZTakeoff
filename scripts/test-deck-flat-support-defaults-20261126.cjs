@@ -98,17 +98,21 @@ for(const boardRun of ['width','projection']){
   const single=verifySupport(singleModel);
   const double=verifySupport(buildDeckModel(values({boardRun,pictureFrameCount:2})));
   const triple=verifySupport(buildDeckModel(values({boardRun,pictureFrameCount:3})));
-  assert.ok(single.pieces.length>0&&single.pieces.every(p=>p.nominalSize==='2x10'));
-  near(Math.max(...single.pieces.map(p=>p.widthFt))*12,8.25,'Single-frame flat support fills the actual clear rim-to-first-joist bay');
-  near(Math.max(...double.pieces.map(p=>p.widthFt))*12,8.25,'Double-frame clear width before first joist');
-  assert.ok(double.pieces.some(p=>p.nominalSize==='2x10'),'Double picture frame orders wider flat lumber');
+  assert.ok(single.pieces.length>0&&single.pieces.every(p=>p.nominalSize==='2x8'));
+  near(Math.max(...single.pieces.map(p=>p.widthFt))*12,7.25,'Single-frame backing uses the selected full dressed 2x8');
+  near(Math.max(...double.pieces.map(p=>p.widthFt))*12,7.25,'Double frame uses the same full-width board in the first bay');
+  assert.ok(double.pieces.every(p=>p.nominalSize==='2x8'),'Double picture frame orders matching joist stock');
+  assert.equal(triple.pieces.length,double.pieces.length*2,'Triple frame adds a matching full board in the next clear bay on each side');
   assert.ok(triple.coveredAreaSqFt>double.coveredAreaSqFt);
   near(double.coveredAreaSqFt,single.coveredAreaSqFt,'One full outer bay supports both single and double picture-frame courses');
-  for(const [count,width,size] of [[1,10.5,'2x12'],[2,10.5,'2x12'],[3,10.5,'2x12']]){
+  for(const count of [1,2,3]){
     const breaker=verifySupport(buildDeckModel(values({boardRun,breakerBoardCount:count})));
-    near(Math.max(...breaker.pieces.map(p=>p.widthFt))*12,width,'Breaker support fills touched clear joist bays');
-    assert.ok(breaker.pieces.some(p=>p.nominalSize===size));
+    assert.equal(breaker.pieces.length,count,'Breaker backing occupies the necessary matching stock bays');
+    assert.ok(breaker.pieces.every(p=>p.nominalSize==='2x8'));
+    for(const piece of breaker.pieces)near(piece.widthFt*12,7.25,'Breaker backing uses full dressed 2x8');
   }
+  const deeper=verifySupport(buildDeckModel(values({boardRun,pictureFrameCount:2,breakerBoardCount:2,joistSizeChoice:'2x10'})));
+  assert.ok(deeper.pieces.every(p=>p.nominalSize==='2x10'&&Math.abs(p.widthFt*12-9.25)<1e-6));
   verifySupport(buildDeckModel(values({boardRun,pictureFrameCount:3,breakerBoardCount:3,
     deckShape:JSON.stringify(rect(26,24,5,7).reverse())})));
 }
@@ -150,4 +154,4 @@ assert.equal(purchase.reduce((n,item)=>n+item.quantity,0),combined.finishSupport
 assert.ok(purchase.every(item=>item.notes.includes('Wide face horizontal')&&
  item.cutPlan?.boards.every(board=>board.cuts.every(cut=>cut.id.startsWith('M-FS-')))));
 assert.ok(!estimate.materials.some(item=>/closure board|sunroom floor transition/i.test(item.name)));
-console.log('PASS editable 18x12 footings / 4x4x4 pads, actual floor rips, rotated continuous flat nailers, no joist overlap, wider multi-course backing and optimized stock parity');
+console.log('PASS editable 18x12 footings / 4x4x4 pads, actual floor rips, rotated continuous flat nailers, no joist overlap, matching full-width backing and optimized stock parity');

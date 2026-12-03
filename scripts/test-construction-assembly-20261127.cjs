@@ -182,7 +182,15 @@ const connectionFasteners=mixedFastenerAssembly.connections.filter(c=>boardConne
 const screwCount=name=>connectionFasteners.filter(h=>h.name===name).reduce((sum,h)=>sum+h.quantity,0);
 assert.equal(mixedFastenerEstimate.materials.find(m=>m.name==='2 in exterior pressure-treated deck board screws').quantity,
  Math.ceil(screwCount('2 in exterior pressure-treated deck board screws')/365),'Wood screws follow only actual wood-piece contacts');
-for(const name of ['Color match screws for plugs','Color match plugs'])assert.equal(mixedFastenerEstimate.materials.find(m=>m.name===name).quantity,screwCount(name),'Selected synthetic trim system matches CAD contact schedule');
+for(const name of ['Color match screws for plugs','Color match plugs']){
+ const rows=mixedFastenerEstimate.materials.filter(m=>m.name===name);
+ assert.equal(rows.reduce((n,r)=>n+r.quantity,0),screwCount(name),'All selected trim colors match CAD contact totals');
+ for(const color of ['Ashwood','Whitewash Cedar']){
+  const ids=new Set(mixedFastenerAssembly.parts.filter(p=>['picture-frame','breaker','tread','riser'].includes(p.kind)&&p.material.endsWith(' - '+color)).map(p=>p.id));
+  const expected=mixedFastenerAssembly.connections.filter(c=>boardConnectionKinds.has(c.kind)&&c.partIds.some(id=>ids.has(id))).flatMap(c=>c.hardware).filter(h=>h.name===name).reduce((n,h)=>n+h.quantity,0);
+  assert.ok(expected>0);assert.equal(rows.filter(r=>r.color===color).reduce((n,r)=>n+r.quantity,0),expected,color+' supplier screws/plugs match the actual finished members');
+ }
+}
 assert.ok(!mixedFastenerEstimate.materials.some(m=>m.name==='2-3/8 in CAMO screws'),'PT field does not order synthetic field screws');
 for(const part of mixedFastenerAssembly.parts.filter(p=>p.material.startsWith('TimberTech')&&['picture-frame','breaker','tread'].includes(p.kind))){
  const attachments=mixedFastenerAssembly.connections.filter(c=>boardConnectionKinds.has(c.kind)&&c.partIds.includes(part.id));

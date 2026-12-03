@@ -12,7 +12,7 @@ export function readWoodStock(v:WoodValues){
  * Never split a structural beam/rafter/post merely to make it fit stock. */
 export function planWoodFramingStock(values:WoodValues,parts:WoodSolid[]){
  const d=readWoodStock(values),items:MaterialItem[]=[],issues:string[]=[],packed=new Set<string>();
- for(const section of WOOD_FRAMING_SECTIONS){const group=parts.filter(p=>p.section===section&&['post','beam','ridge','rafter','ledger'].includes(p.kind));if(!group.length)continue;
+ for(const section of WOOD_FRAMING_SECTIONS){const group=parts.filter(p=>p.section===section&&['post','beam','ridge','rafter','ledger','transfer-beam'].includes(p.kind));if(!group.length)continue;
   const input=d.source[section];if(!input){issues.push(`${section}: confirm available continuous framing stock lengths.`);continue;}
   const lengths=input.split(/[,;\s]+/).map(Number);if(lengths.some(n=>!Number.isFinite(n)||n<=0||n>80)){issues.push(`${section}: invalid supplier stock length list.`);continue;}
   const cuts:SkirtCut[]=group.map(p=>({id:p.id,edgeIndex:0,material:'finish',lengthFt:p.lengthFt,location:p.description}));

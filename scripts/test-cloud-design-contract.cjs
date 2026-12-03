@@ -4,8 +4,20 @@ const fs=require('node:fs');
 const read=p=>fs.readFileSync(p,'utf8');
 const api=read('src/lib/consultationCloud.ts');
 const ui=read('src/components/ConsultationCloudPanel.tsx');
+const signIn=read('src/components/EstimatorSignInForm.tsx');
 const studio=read('src/components/ConsultationStudio.tsx');
 const bridge=read('src/lib/estimatingBridge.ts');
+const load=require('./load-project-ts.cjs');
+const {estimatorContacts}=load('src/lib/estimatorContact');
+const {makeConsultationProject,updateConsultation}=load('src/lib/consultationProject');
+const {createEstimateHandoff}=load('src/lib/estimatingBridge');
+const [lead]=estimatorContacts([{id:'synthetic-lead',name:' QA Client ',address1:'1 Example Road',city:'La Vergne',state:'TN',postal_code:'37086',country:'US',email:'qa@example.invalid',phone:'555-0100',source_raw:'internal'},{id:'missing-name'}]);
+assert.deepEqual(lead,{id:'synthetic-lead',name:'QA Client',address:'1 Example Road, La Vergne, TN 37086',email:'qa@example.invalid',phone:'555-0100'});
+const {id,...client}=lead,design=makeConsultationProject('qa-design');
+const linked=updateConsultation({...design,estimatingResponse:{externalEstimateId:'older'}},{ghlContactId:id,client});
+assert.equal(linked.estimatingResponse,null);
+assert.equal(linked.revision,design.revision+1);
+assert.deepEqual(createEstimateHandoff(linked).customer,{...client,ghlContactId:id});
 assert.ok(api.includes('VITE_SUPABASE_URL')&&api.includes('VITE_SUPABASE_PUBLISHABLE_KEY'),
  'Use the scoped Estimator connection, not private credentials');
 assert.ok(!/service[_-]?role|SUPABASE_SERVICE|apikey:\\s*['"]eyJ/i.test(api),
@@ -18,7 +30,7 @@ assert.ok(api.includes('return=representation')&&
 assert.ok(api.includes('estimatingResponse:null,photoPresent:false'),
  'Cloud cannot carry stale estimator price or homeowner photo metadata');
 assert.ok(ui.includes('An existing cloud design already has this ID. Load its current revision')&&
- ui.includes('accepted_revision')&&ui.includes('signInEstimator'),
+ ui.includes('accepted_revision')&&ui.includes('EstimatorSignInForm')&&signIn.includes('signInEstimator'),
  'Cloud UI must prevent blind overwrite and accepted-design editing');
 assert.ok(ui.includes('Quote ID must be an Estimator quote UUID.')&&
  ui.includes('onOpen('), 'Estimator quote IDs and explicit cloud restoration required');
@@ -38,3 +50,25 @@ assert.ok(ui.includes('Upload home photo privately')&&
 assert.ok(studio.includes('onPhotoRestored')&&studio.includes('prior?.photoPresent??false'),
  'Cross-device photo restoration should not accidentally clear existing local media');
 console.log('PASS Estimator Auth, quote-linked private design JSON, conflict and security guards');
+
+require('node:test')('dedicated staff invitation and recovery bind to the verified account',async()=>{
+ const {readStaffInvitation,confirmStaffInvitation,markStaffPasswordSaved,finishStaffInvitation}=require('./load-project-ts.cjs')('src/lib/staffInvitation');
+ const stored=new Map(),storage={getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key)};
+ let account={id:'fixture-a',email:'staff@example.invalid',invited_at:'2026-01-01',email_confirmed_at:'2026-01-01'};
+ const result=()=>({data:{user:account},error:null});
+ const auth={getUser:async()=>result(),setSession:async()=>result(),verifyOtp:async()=>result()};
+ const invite=readStaffInvitation('','#type=invite&access_token=local-test&refresh_token=local-test');
+ assert.equal((await confirmStaffInvitation(auth,invite,storage)).id,'fixture-a');
+ assert.equal((await confirmStaffInvitation(auth,null,storage)).id,'fixture-a');
+ markStaffPasswordSaved(storage,{purpose:'invite',id:'fixture-a'});
+ assert.equal((await confirmStaffInvitation(auth,null,storage)).passwordSaved,true);
+ account={...account,id:'fixture-b'};
+ await assert.rejects(confirmStaffInvitation(auth,null,storage));
+ account={...account,invited_at:null};
+ await assert.rejects(confirmStaffInvitation(auth,invite,storage));
+ const recovery=readStaffInvitation('?token_hash=fixture&type=recovery','');
+ assert.equal((await confirmStaffInvitation(auth,recovery,storage)).purpose,'recovery');
+ await assert.rejects(confirmStaffInvitation(auth,readStaffInvitation('','#error=access_denied'),storage));
+ finishStaffInvitation(storage);
+ await assert.rejects(confirmStaffInvitation(auth,null,storage));
+});

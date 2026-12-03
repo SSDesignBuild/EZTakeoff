@@ -1,4 +1,5 @@
 import type { ConsultationProject } from './consultationProject';
+import { estimatorContacts } from './estimatorContact';
 
 /**
  * S&S Estimator Supabase Auth + RLS design store.
@@ -25,8 +26,10 @@ const storage=()=>{
 };
 const store=(s:AuthSession|null)=>{
  const target=storage();if(!target)return;
+  const previous=read()?.user.id;
  if(!s)target.removeItem(SESSION_KEY);
  else target.setItem(SESSION_KEY,JSON.stringify(s));
+  if(previous!==s?.user.id)window.dispatchEvent(new Event('estimator-session-changed'));
 };
 const read=():AuthSession|null=>{
  try{
@@ -64,22 +67,52 @@ const parseSession=(data:Record<string,unknown>|null):AuthSession=>{
  };
 };
 export const currentCloudUser=()=>read()?.user??null;
+type ContactQuote={id:string;status:string;created_at:string;updated_at:string;cash_price:number|null;financing_price:number|null};
+export class EstimatorLeadAccessError extends Error {}
+export async function listContactQuotes(contactId:string,id?:string):Promise<ContactQuote[]>{
+ const rep=(await session()).user.id;
+ const params=new URLSearchParams({select:'id,status,created_at,updated_at,cash_price,financing_price',ghl_contact_id:'eq.'+contactId,
+  or:'(owner_id.eq.'+rep+',and(owner_id.is.null,created_by.eq.'+rep+'))',
+  sold_at:'is.null',order:'created_at.desc',limit:'50'});
+ if(id)params.set('id','eq.'+id);
+ const result=await rest('quotes?'+params);
+ if(!Array.isArray(result))throw Error('Estimator returned an invalid quote list.');
+ return result;
+}
+export async function findEstimatorContacts(term:string,signal:AbortSignal){
+ const s=await session();
+ const response=await fetch(URL_ROOT+'/rest/v1/rpc/sns_ghl_customer_quickfill_v404',{
+  method:'POST',signal,cache:'no-store',
+  headers:{apikey:PUBLISHABLE,Authorization:'Bearer '+s.access_token,'Content-Type':'application/json'},
+  body:JSON.stringify({p_search:term.trim(),p_limit:12}),
+ });
+ if(signal.aborted)throw signal.reason;
+ if(response.status===401){
+  if(read()?.access_token===s.access_token)store(null);
+  throw new EstimatorLeadAccessError('Sign in to Estimator again to load leads.');
+ }
+ if(response.status===403)throw new EstimatorLeadAccessError('This Estimator account does not have access to the lead directory.');
+ return estimatorContacts(await decode(response));
+}
 export async function signInEstimator(email:string,password:string){
  if(!email.trim()||!password)throw new Error('Email and password required.');
  const data=await authPost('token?grant_type=password',{email:email.trim(),password});
  const session=parseSession(data);store(session);return session.user;
 }
+let refreshing:{token:string;request:Promise<AuthSession>}|undefined;
 async function session(){
- let s=read();if(!s)throw new Error('Sign in using your Estimator account.');
- if(s.expires_at<Date.now()+60000){
-  try{
-   const refreshed=await authPost('token?grant_type=refresh_token',{
-    refresh_token:s.refresh_token,
-   });
-   s=parseSession(refreshed);store(s);
-  }catch(error){store(null);throw error;}
- }
- return s;
+ const saved=read();if(!saved)throw new Error('Sign in using your Estimator account.');
+ if(saved.expires_at>=Date.now()+60000)return saved;
+ if(refreshing?.token===saved.refresh_token)return refreshing.request;
+ const request=authPost('token?grant_type=refresh_token',{refresh_token:saved.refresh_token}).then(data=>{
+  if(read()?.refresh_token!==saved.refresh_token)throw Error('Estimator sign-in changed. Try again.');
+  const next=parseSession(data);store(next);return next;
+ }).catch(error=>{
+  if(read()?.refresh_token===saved.refresh_token)store(null);
+  throw error;
+ }).finally(()=>{if(refreshing?.request===request)refreshing=undefined;});
+ refreshing={token:saved.refresh_token,request};
+ return request;
 }
 async function rest(path:string,method='GET',body?:unknown){
  const s=await session();
@@ -102,9 +135,16 @@ export async function signOutEstimator(){
   apikey:PUBLISHABLE,Authorization:'Bearer '+current.access_token,
  }});}catch{/* Local token already cleared; remote request may be offline. */}
 }
-export async function listEstimatorDesigns():Promise<CloudDesignRecord[]>{
- const result=await rest('quote_designs?select=id,quote_id,owner_id,current_revision,accepted_revision,design_json,updated_at&order=updated_at.desc&limit=100');
- return Array.isArray(result)?result as CloudDesignRecord[]:[];
+export async function listEstimatorDesigns(designId?:string):Promise<CloudDesignRecord[]>{
+ const params=new URLSearchParams({select:'id,quote_id,owner_id,current_revision,accepted_revision,design_json,updated_at',order:'updated_at.desc',limit:designId?'1':'100'});
+ if(designId){
+  if(!uuid.test(designId))throw Error('Invalid Estimator design link.');
+  params.set('id','eq.'+designId);
+ }
+ const result=await rest('quote_designs?'+params);
+ if(!Array.isArray(result))throw Error('Estimator returned an invalid design list.');
+ const rows=result as CloudDesignRecord[];
+ return designId?rows.filter(row=>row.id===designId&&row.design_json?.id===designId):rows;
 }
 export const publicDesignSnapshot=(project:ConsultationProject):ConsultationProject=>({
  ...project,
@@ -116,6 +156,8 @@ export async function saveEstimatorDesign(project:ConsultationProject,
  cloudRevision:number|null,quoteId:string|null):Promise<CloudDesignRecord>{
  if(!uuid.test(project.id))throw new Error('A valid design ID is required.');
  if(quoteId!==null&&!uuid.test(quoteId))throw new Error('Quote ID must be a valid UUID.');
+ if(project.ghlContactId&&quoteId&&!(await listContactQuotes(project.ghlContactId,quoteId)).length)
+  throw Error('Choose an open quote for this lead under your Estimator account.');
  const payload=publicDesignSnapshot(project);
  let result:unknown;
  if(cloudRevision===null){
@@ -170,4 +212,14 @@ export async function downloadEstimatorHousePhoto(designId:string):Promise<Blob|
  const photo=await response.blob();
  if(!allowedImages.has(photo.type)||photo.size>10*1024*1024)throw new Error('Invalid cloud photograph.');
  return photo;
+}
+
+// Owner-only review RPCs use the same authenticated Estimator session. Guest
+// access uses a random capability in POST bodies, not an Estimator session.
+export async function ownerReviewRpc<T>(name:'sns_review_create'|'sns_review_list'|'sns_review_revoke',body:Record<string,unknown>):Promise<T>{return await rest('rpc/'+name,'POST',body) as T;}
+export async function guestReviewRpc<T>(name:'sns_review_open'|'sns_review_check'|'sns_review_view'|'sns_review_submit',body:Record<string,unknown>):Promise<T>{
+ if(!cloudConfigured())throw new Error('Client review is not configured.');
+ const response=await fetch(URL_ROOT+'/rest/v1/rpc/'+name,{method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{apikey:PUBLISHABLE,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body)});
+ if(!response.ok)throw new Error('This review link is invalid, expired, revoked or unavailable.');
+ return await response.json() as T;
 }

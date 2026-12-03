@@ -52,12 +52,13 @@ assert.ok(cover.includes('wallAnchors.screenRuns.map')&&source('src/lib/enclosur
  'Privacy walls must replace Dolce screens, never overlap screens');
 const ui=source('src/components/ConsultationVisualPickers.tsx');
 for(const gap of [2,4,6])assert.ok(ui.includes('value={'+gap+'}'));
-assert.ok(ui.includes('PCA door shares a privacy-wall side'),'UI exposes incompatible opening');
+assert.ok(ui.includes('saved PCA entry on')&&ui.includes('Clear PCA entry on'),
+ 'UI exposes and resolves a saved opening hidden by privacy replacement');
 const bridge=source('src/lib/estimatingBridge.ts');
 for(const side of ['Front','Left','Right','Rear'])
  assert.ok(bridge.includes('coverPrivacy'+side+'GapIn:'));
 assert.ok(bridge.includes('not an independently certified code-required deck guardrail'));
-assert.ok(bridge.includes('PCA screen entry side conflicts'));
+assert.ok(bridge.includes('Saved PCA screen entry on')&&bridge.includes('suppressed by the selected privacy wall'));
 // Check the actual TypeScript wall/renderer contract, including polygon IDs.
 // Extract declarations rather than importing React/Three runtime dependencies.
 const ast=(rel)=>ts.createSourceFile(rel,source(rel),ts.ScriptTarget.ES2020,true,
@@ -80,6 +81,8 @@ const contract=[
  declaredType('src/lib/enclosurePerimeter.ts','PerimeterWall'),
  declaredType('src/lib/renaissanceCoverWallLayout.ts','CoverWallSide'),
  declaredType('src/lib/renaissanceCoverWallLayout.ts','PlanarPoint'),
+ declaredType('src/lib/renaissanceCoverWallLayout.ts','ReceiverSurface'),
+ declaredType('src/lib/renaissanceCoverWallLayout.ts','ReceiverSurfaces'),
  declaredType('src/lib/renaissanceCoverWallLayout.ts','RenaissanceWallRun'),
  'export type PrivacyProps = '+rendererFn.parameters[0].type.getText(rendererAst)+';',
  `declare const wall: RenaissanceWallRun;

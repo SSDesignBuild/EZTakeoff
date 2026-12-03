@@ -47,9 +47,7 @@ function OvalFixture({size,color,on,small=false}:{size:LightingPoint;color:strin
 export function PatioFan({fixture,on}:{fixture:LightingFixture;on:boolean}){
   const [diameter,drop]=fixture.sizeFt,color=lightingFinishColor(fixture.finish),radius=diameter/2;
   const bladeTip=Math.sqrt(radius*radius-.16*.16);
-  // This is the explicitly labeled generic 52-inch design allowance, not
-  // a manufacturer fixture or an engineered mounting/clearance claim.
-  return <group name="generic-52-inch-patio-fan" position={fixture.position}>
+  return <group name={'generic-'+Math.round(diameter*12)+'-inch-patio-fan'} position={fixture.position}>
     <mesh rotation={fixture.rotation} position={[0,-.055,0]} castShadow>
       <cylinderGeometry args={[.19,.14,.11,16]}/><meshStandardMaterial color={color} metalness={.45} roughness={.5}/>
     </mesh>
