@@ -63,10 +63,18 @@ function pixels(c){const small=c.ownerDocument.createElement('canvas');small.wid
 function render(name,alias,previous,selector=canvas,captureTop=false){
  let last=null,stableSince=0,capture=null;
  cy.get(selector,{timeout:60000}).scrollIntoView({duration:0});
+ if(captureTop)cy.scrollTo('top',{duration:0,ensureScrollable:false});
  // Re-query after scroll and Suspense/React mounts. All measurements come
  // from the app-owned context, with its real drawing buffer configuration.
  cy.get(selector,{timeout:60000}).should($c=>{
   const c=$c[0],gl=contexts.get(c);
+  if(captureTop){
+   const doc=c.ownerDocument,win=doc.defaultView,box=c.getBoundingClientRect();
+   expect(win.scrollY,'viewport captured at page top').eq(0);
+   expect(box.top,'canvas starts in the capture').at.least(0);
+   expect(box.bottom,'canvas ends in the capture').at.most(win.innerHeight);
+   expect(doc.elementFromPoint(box.x+box.width/2,box.y+box.height/2),'model is unobscured').eq(c);
+  }
   expect(gl,'application initialized WebGL2').to.exist;
   expect(gl.isContextLost(),'WebGL context lost').eq(false);
   expect(gl.getContextAttributes()?.preserveDrawingBuffer,'app drawing buffer preservation').eq(true);
@@ -80,7 +88,6 @@ function render(name,alias,previous,selector=canvas,captureTop=false){
   if(previous){const before=frames.get(previous);expect(before,'previous stable rendered frame').to.exist;expect(changedPixels(before.data,p.data),'changed rendered pixels').greaterThan(7);}
   capture=p;
  }).then(()=>{if(alias)frames.set(alias,capture);cy.log(name+': '+capture.visible+' visible pixels, '+capture.colors+' quantized colors');});
- if(captureTop)cy.scrollTo('top',{duration:0,ensureScrollable:false});
  cy.screenshot(name,{capture:'viewport',overwrite:true});
 }
 function wallSystemField(){return cy.contains('#studio-detail-options label','Wall system').find('select').scrollIntoView();}
