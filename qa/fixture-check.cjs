@@ -23,7 +23,12 @@ assert.equal(Math.hypot(plan.openings[0].to.x-plan.openings[0].from.x,plan.openi
 const houseHtml=render(DeckDesigner,{values:houseValues,onValuesChange:noop,requestedMode:'house'});
 assert.match(houseHtml,/aria-label="Existing house wall 1"/);assert.match(houseHtml,/aria-label="House door"/);
 assert.match(html,/viewBox="0 0 1100 1100" class="deck-canvas"/);assert.equal((html.match(/<circle[^>]+class="deck-point(?: active)?"/g)||[]).length,6);
-const walls=render(ManufacturerCoverPicker,{project:fixture,onChange:noop,section:'screen'});assert.equal((walls.match(/<label>Wall system<select/g)||[]).length,6);assert.match(walls,/Enclosure sections/);assert.match(walls,/Integrated picket railing/);
+const walls=render(ManufacturerCoverPicker,{project:fixture,onChange:noop,section:'screen'});
+const wallButtons=[...walls.matchAll(/data-room-section="([^"]+)" aria-pressed="(true|false)"/g)];
+assert.equal(new Set(wallButtons.map(button=>button[1])).size,6);
+assert.equal(wallButtons.filter(button=>button[2]==='true').length,1);
+assert.equal((walls.match(/<label>Wall system<select/g)||[]).length,1);
+assert.match(walls,/aria-label="Select screen wall"/);assert.match(walls,/Integrated pickets/);
 const mixed={...fixture,coverWallSections:{'edge-1':{system:'open'},'edge-2':{system:'sunroom'}}};
 const elite=render(EliteSunroomStudioOptions,{project:mixed,model:buildDeckModel(mixed.values),onChange:noop});assert.match(elite,/elite-studio-options/);
 const stairs={...fixture,kind:'deck',coverFamily:'none',coverScreenStyle:'none',coverWallSections:{},values:{...fixture.values,stairCount:1,stairEdgeIndex:4,stairOffset:2,stairWidth:4,stairFasciaStyle:'straight',stairRailingLeft:true,stairRailingRight:true}};
