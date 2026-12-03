@@ -1,12 +1,12 @@
-﻿# EZTakeoff project continuation
+# EZTakeoff project continuation
 
 ## Current candidate and release gate
 
-The December 3 video/reference pass is committed and remotely verified at `3e5e096986b34a0a4836a2eb7da98d0c454dfce6` on both `codex/dec03-gold-workspace-wip` and `release/r7-signature-20261202`. It continues from the saved `5a29910` checkpoint. [PR 45](https://github.com/SSDesignBuild/EZTakeoff/pull/45) is open. The owner now explicitly authorizes merging after all fixes and exact-source preview verification pass; the earlier no-merge instruction is superseded by that condition.
+The December 3 video/reference pass is committed and remotely verified at `faeb8936a775f456f6c009af6e7ddbffd2607189` on both `codex/dec03-gold-workspace-wip` and `release/r7-signature-20261202`. It continues from the saved `5a29910` checkpoint. [PR 45](https://github.com/SSDesignBuild/EZTakeoff/pull/45) is open. The owner now explicitly authorizes merging after all fixes and exact-source preview verification pass; the earlier no-merge instruction is superseded by that condition.
 
-Netlify Git preview `6b11b2d8adf85b0e44f6493c` was queued for this candidate on December 3. Wait for the actual gate, verify the exact SHA in its report, all 21 Cypress cases and 45 hashed screenshots, and visually inspect the live preview in both modes before merge. No bypass or manually uploaded dist. Production remains main `348cd6dbf36d03145c14b6feb7dad256b74f7cad`, published deploy `6b0e67648a235a0db167964b`.
+Netlify Git preview `6b11b5830c28874e42b07c1a` is building the final test-only revision. The previous exact application-source preview `6b11b2d8adf85b0e44f6493c` was Ready with 21/21 cases and 45 verified screenshot hashes. Live hosted UI, curve and public-property checks passed; one mobile PNG caught a resize, so the test-only revision settles the viewport before its pixel check. Application source is unchanged from `3e5e096`. Wait for the actual gate, verify the exact SHA in its report, all 21 Cypress cases and 45 hashed screenshots, and visually inspect the live preview in both modes before merge. No bypass or manually uploaded dist. Production remains main `348cd6dbf36d03145c14b6feb7dad256b74f7cad`, published deploy `6b0e67648a235a0db167964b`.
 
-The production build, manufacturer sync (44 TimberTech + 30 Sika assets), targeted construction suites, real Edge interactions, and UI review passed locally. A final canonical `npm test` run is in progress; the prior independent 73-suite audit identified three obsolete cut/renderer assertions that were corrected and passed on rerun. Do not equate local results with Netlify readiness.
+The production build, manufacturer sync (44 TimberTech + 30 Sika assets), targeted construction suites, real Edge interactions, and UI review passed locally. The final canonical 73-suite `npm test` passed; all earlier identified regressions are resolved. Do not equate local results with Netlify readiness.
 
 ## December 3 completed implementation
 
@@ -25,7 +25,7 @@ Independent Edge checks cover 390×844, 768×1024, 960×922, 1440×900 and 960×
 
 1. Finish the exact candidate's canonical regression and Git-built Netlify gate; fix any actual failure, then repeat only affected work and required gate.
 2. Verify preview source/screenshots and live light/dark workflows, merge using the expected head SHA under the owner's conditional authorization, and verify Git-built production.
-3. After approved release, change dedicated EZTakeoff Auth Site URL from the authorized preview activation route to production activation. Dedicated database `izepxyqeizhiwmulvrwa` has the confirmed master admin and shared-defaults migration `20261203013900_shared_construction_defaults`.
+3. After approved release, change dedicated EZTakeoff Auth Site URL from the authorized preview activation route to production activation. Automatic approval review blocked the GitHub OAuth sign-in because that route was not explicitly authorized. Do not retry via an indirect path; ask for authorization once unaffected release work is complete. The in-app Supabase login tab is preserved. Dedicated database `izepxyqeizhiwmulvrwa` has the confirmed master admin and shared-defaults migration `20261203013900_shared_construction_defaults`.
 4. Automatic complex-house reconstruction, external client editing/activity and native Estimator integration remain the next phase explicitly deferred in the recording. Native Estimator changes require the matching Mac mini source, Xcode and App Store review; preserve the separate pricing authority and versioned contract. No outdated checkout integration.
 
 Private artifacts remain in the authorized local workspace under `.owner-review-dec03`; recordings, residential data, transcripts and caches are excluded from Git. The source and canonical checkpoint are the portable recovery mechanism. Preserve generated local dist/tsbuildinfo changes without committing them. No new dependencies or paid services.
