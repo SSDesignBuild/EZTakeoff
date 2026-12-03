@@ -62,3 +62,13 @@ The supplied v1.0.61 build436 archive contains React source and an iOS Xcode pro
 4. Keep client views and proposals attached to a sanitized shared design revision, with the existing disclosure, expiry and revocation. Deliver new cross-app activity through a staff-authorized server contract after client review parity has passed. Verify that a different rep cannot view the event or quote, double-saves return one quote, and a changed design invalidates its prior price.
 
 These are integration steps. No new Estimator pricing endpoint or App Store build is included in this release.
+
+## December integration candidate
+
+Estimator's existing authenticated `quote_designs` record now carries `design_json.estimateHandoff`, generated from the Studio geometry on save. Its revision is the local project revision. The separate `current_revision` column is the cloud optimistic lock. An older design can be reopened and saved to generate its handoff. If adding the handoff would exceed the existing 1 MiB limit, the design uses the original storage format and the rep can export its complete request from Review & export.
+
+The private Estimator candidate calls `sns_save_design_quote_v1` with the cloud revision and its usual quote-save fields. Estimator resolves service keys and quantities against the installed catalog, calculates prices in its editor, and holds unmatched scope for staff review. On reopen, Studio can import the priced revision's saved cash tier using `sns_read_design_price_v1`. The existing quote picker continues to display the stored cash and financing amounts. The protocols distinguish unsaved local edits, changed cloud scope and sold or frozen designs.
+
+A saved quote-linked design uses a PNG rendered from that cloud revision at `sns-design-private/<design UUID>/revision-<cloud revision>.png`. The Estimator snapshot migration must be present before Studio uploads. This is independent of the explicitly uploaded property photo. The separate private sale worker writes the frozen design's staff link and image into the existing job file system.
+
+The Estimator-client review draft is attached to the Estimator project and the `/quote-review` route. Dedicated staff reviews still use the EZTakeoff project's existing `/review` route. Both retain the production feature gate. The Estimator draft retains dated visits, proposals and a staff-only issued estimate. A client opening the link sees the disclosure before loading the model. Each visible visit counts once across render retries. The rollback-only tests exercise these semantics on synthetic data. Activation still requires exact geometry parity, staging Data API and browser verification.

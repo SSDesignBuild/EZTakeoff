@@ -294,7 +294,17 @@ describe('EZTakeoff browser release gate',()=>{
  it(cases[12],()=>{
   const rep='8b5cbe8e-a5fe-4ac9-a39d-59fe5818965d',id='e4d465a1-97ca-4a6a-8648-25b0a684b265',quote='26eee519-638e-4019-8985-89e46aaaa6af';
   const contact={id:'qa-lead',name:'Synthetic Lead',address1:'1 Example Road',city:'La Vergne',state:'TN',postal_code:'37086',email:'qa@example.invalid',phone:'555-0100'};
-  let savedDesign, targetedReads=0, leadFailures=0;
+  let savedDesign, targetedReads=0, leadFailures=0, imageUploads=0;
+  cy.intercept('POST','**/storage/v1/object/sns-design-private/'+id+'/revision-1.png',req=>{
+   expect(req.headers.authorization).eq('Bearer synthetic-only');
+   expect(req.headers['content-type']).eq('image/png');
+   expect(req.headers['x-upsert']).eq('false');
+   const png=Cypress.Buffer.from(req.body);
+   expect([...png.subarray(0,8)]).deep.eq([137,80,78,71,13,10,26,10]);
+   expect(png.readUInt32BE(16)).to.be.greaterThan(600);
+   expect(png.length).to.be.greaterThan(5000);
+   imageUploads++;req.reply({statusCode:200,body:{}});
+  });
   cy.intercept('**/auth/v1/**',{access_token:'synthetic-only',refresh_token:'synthetic-only',expires_in:3600,user:{id:rep,email:'qa@example.invalid'}});
   cy.intercept('**/rest/v1/**',req=>{
    expect(req.headers.authorization).eq('Bearer synthetic-only');
@@ -305,6 +315,10 @@ describe('EZTakeoff browser release gate',()=>{
     return req.reply(contact.name.toLowerCase().includes(req.body.p_search.toLowerCase())?[contact]:[]);
    }
    if(u.pathname.endsWith('/quotes')){expect(u.searchParams.get('ghl_contact_id')).eq('eq.qa-lead');expect(u.searchParams.get('or')).includes('owner_id.eq.'+rep);return req.reply([{id:quote,status:'Draft',created_at:'2026-11-23T12:00:00Z',updated_at:'2026-11-23T12:00:00Z',cash_price:1234.56,financing_price:null}]);}
+   if(u.pathname.endsWith('/sns_design_image_state_v1')){
+    expect(req.body).deep.eq({p_design:id,p_revision:1});return req.reply({body:JSON.stringify(imageUploads?'ready':'pending'),headers:{'content-type':'application/json'}});
+   }
+   if(u.pathname.endsWith('/sns_read_design_price_v1'))return req.reply({schemaVersion:1,projectId:id,requestRevision:savedDesign.design_json.revision,externalEstimateId:quote,quotedAt:savedDesign.design_json.updatedAt,tiers:[{id:'tier5',name:'5%',currency:'USD',scope:'Saved Estimator cash quote',price:1234.56}]});
    expect(u.pathname).to.match(/\/quote_designs$/);
    if(u.searchParams.has('id')){
     targetedReads++;
@@ -330,8 +344,8 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('[aria-label="Save and sync"]').click();
   cy.contains('label','Estimator quote for this lead').find('select').select(quote);
   cy.contains('.stored-estimator-price','Cash price · $1,234.56').should('be.visible');
-  exactButton('Save this design to secure cloud');cy.contains('Design saved securely').should('exist');
-  cy.then(()=>expect(savedDesign.design_json.client.email).eq(contact.email));
+  exactButton('Save this design to secure cloud');cy.contains('and its job design image are saved.',{timeout:45000}).should('exist');
+  cy.then(()=>{expect(imageUploads).eq(1);expect(savedDesign.design_json.client.email).eq(contact.email);expect(savedDesign.design_json.estimateHandoff.projectId).eq(id);});
   cy.contains('a','Staff link to saved design').should('have.attr','href','/consultation/from-estimator/'+id);
   cy.visit('/consultation/from-estimator/'+id,{onBeforeLoad(w){w.localStorage.removeItem(KEY);w.sessionStorage.clear();}});
   cy.contains('h3','Open design from Estimator').should('be.visible');cy.contains(contact.name).should('not.exist');
@@ -342,7 +356,7 @@ describe('EZTakeoff browser release gate',()=>{
   });
   cy.contains('.consultation-project-row',contact.name).click();
   cy.location('pathname').should('eq','/consultation/'+id);
-  cy.window().should(w=>expect(JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id).ghlContactId).eq(contact.id));
+  cy.window().should(w=>{const project=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id);expect(project.ghlContactId).eq(contact.id);expect(project.estimatingResponse.externalEstimateId).eq(quote);expect(project.estimatingResponse.tiers[0].price).eq(1234.56);});
   cy.window().then(w=>expect(JSON.parse(w.sessionStorage.getItem('sns-cloud-loaded-versions'))[id]).eq(1));
   cy.visit('/consultation/from-estimator/'+quote);
   cy.contains('This design is unavailable to this Estimator account.').should('be.visible');

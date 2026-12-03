@@ -1,4 +1,5 @@
 import type { ConsultationProject } from './consultationProject';
+import {createEstimateHandoff,parseEstimateResponse,type EstimateHandoffV1} from './estimatingBridge';
 import { estimatorContacts } from './estimatorContact';
 
 /**
@@ -17,7 +18,7 @@ type AuthSession={
 };
 export type CloudDesignRecord={
  id:string;quote_id:string|null;owner_id:string;current_revision:number;
- accepted_revision:number|null;design_json:ConsultationProject;
+ accepted_revision:number|null;design_json:ConsultationProject & {estimateHandoff?:EstimateHandoffV1};
  updated_at:string;
 };
 export const cloudConfigured=()=>Boolean(URL_ROOT&&PUBLISHABLE);
@@ -146,12 +147,30 @@ export async function listEstimatorDesigns(designId?:string):Promise<CloudDesign
  const rows=result as CloudDesignRecord[];
  return designId?rows.filter(row=>row.id===designId&&row.design_json?.id===designId):rows;
 }
-export const publicDesignSnapshot=(project:ConsultationProject):ConsultationProject=>({
- ...project,
- // Quotes/prices are authoritative in Estimator. Do not duplicate them in
- // a design snapshot; the photo blob is local, never in JSON.
- estimatingResponse:null,photoPresent:false,
-});
+export function publicDesignSnapshot(project:ConsultationProject):CloudDesignRecord['design_json']{
+ const design={...project,estimatingResponse:null,photoPresent:false};
+ const snapshot={...design,estimateHandoff:{...createEstimateHandoff(project),exportedAt:project.updatedAt}};
+ // The existing server enforces 1 MiB on jsonb::text. Preserve the original
+ // save path for large legacy designs. Review & export still has their full scope.
+ const bytes=new TextEncoder().encode(JSON.stringify(snapshot,null,1)).length;
+ return bytes<=1048576?snapshot:design;
+}
+function comparableSnapshot(value:unknown):string{
+ return JSON.stringify(value,(_,item)=>item&&typeof item==='object'&&!Array.isArray(item)
+  ?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
+}
+export async function openPricedEstimatorDesign(record:CloudDesignRecord){
+ const {estimateHandoff:_savedScope,...design}=record.design_json;
+ const project={...design,photoPresent:false,estimatingResponse:null};
+ if(!record.quote_id)return {project,priceUnavailable:false};
+ try{
+  const result=await rest('rpc/sns_read_design_price_v1','POST',{p_design:record.id,p_revision:record.current_revision});
+  if(!result)return {project,priceUnavailable:false};
+  const pricing=parseEstimateResponse(JSON.stringify(result),project);
+  if(pricing.externalEstimateId!==record.quote_id)throw Error('Mismatched quote.');
+  return {project:{...project,estimatingResponse:pricing},priceUnavailable:false};
+ }catch{return {project,priceUnavailable:true};}
+}
 export async function saveEstimatorDesign(project:ConsultationProject,
  cloudRevision:number|null,quoteId:string|null):Promise<CloudDesignRecord>{
  if(!uuid.test(project.id))throw new Error('A valid design ID is required.');
@@ -168,10 +187,14 @@ export async function saveEstimatorDesign(project:ConsultationProject,
   });
  }else{
   if(!Number.isInteger(cloudRevision)||cloudRevision<1)throw new Error('Invalid cloud revision.');
+  const [current]=await listEstimatorDesigns(project.id);
+  if(current?.current_revision!==cloudRevision)throw Error('Cloud save conflict. Load the latest saved design before editing.');
+  const changed=comparableSnapshot(current.design_json)!==comparableSnapshot(payload);
+  if(!changed&&(!quoteId||quoteId===current.quote_id))return current;
   const identifier=encodeURIComponent(project.id);
   const match='quote_designs?id=eq.'+identifier+'&current_revision=eq.'+cloudRevision;
   const update:Record<string,unknown>={
-   current_revision:cloudRevision+1,design_json:payload,
+   current_revision:changed?cloudRevision+1:cloudRevision,design_json:payload,
   };
   if(quoteId)update.quote_id=quoteId;
   result=await rest(match,'PATCH',update);
@@ -183,6 +206,26 @@ export async function saveEstimatorDesign(project:ConsultationProject,
 export const isValidQuoteId=(value:string)=>uuid.test(value);
 
 const PHOTO_BUCKET='sns-design-private';
+/** The Estimator backend opt-in confirms its immutable revision image policies are installed. */
+export async function prepareEstimatorDesignImage(record:CloudDesignRecord,expectedUser:string){
+ if(!record.quote_id||!uuid.test(record.id)||record.id!==record.design_json.id||
+    !Number.isSafeInteger(record.current_revision)||record.current_revision<1)throw Error('Invalid linked design revision.');
+ const revision=record.current_revision;
+ const imageState=():Promise<unknown>=>rest('rpc/sns_design_image_state_v1','POST',{p_design:record.id,p_revision:revision});
+ const state=await imageState();
+ if(state==='ready')return;
+ if(state!=='pending')throw Error('The saved revision is unavailable for a job image.');
+ const {renderQuoteDesign}=await import('../components/renderQuoteDesign');
+ const image=await renderQuoteDesign(record.design_json);
+ const s=await session();
+ if(s.user.id!==expectedUser)throw Error('The Estimator account changed while preparing the design image.');
+ if(image.type!=='image/png'||image.size>10*1024*1024)throw Error('The rendered design exceeds the job image limit.');
+ const path=URL_ROOT+'/storage/v1/object/'+PHOTO_BUCKET+'/'+record.id+'/revision-'+revision+'.png';
+ const response=await fetch(path,{method:'POST',headers:{apikey:PUBLISHABLE,Authorization:'Bearer '+s.access_token,
+  'Content-Type':'image/png','x-upsert':'false'},body:image});
+ if(!response.ok && await imageState()!=='ready')
+  throw Error('The revision image could not be saved to private Estimator storage.');
+}
 const PHOTO_NAME='house-photo';
 const allowedImages=new Set(['image/jpeg','image/png','image/webp']);
 /** Explicit opt-in: cloud photo transfer never occurs as part of a design JSON save. */
@@ -216,8 +259,8 @@ export async function downloadEstimatorHousePhoto(designId:string):Promise<Blob|
 
 // Owner-only review RPCs use the same authenticated Estimator session. Guest
 // access uses a random capability in POST bodies, not an Estimator session.
-export async function ownerReviewRpc<T>(name:'sns_review_create'|'sns_review_list'|'sns_review_revoke',body:Record<string,unknown>):Promise<T>{return await rest('rpc/'+name,'POST',body) as T;}
-export async function guestReviewRpc<T>(name:'sns_review_open'|'sns_review_check'|'sns_review_view'|'sns_review_submit',body:Record<string,unknown>):Promise<T>{
+export async function ownerReviewRpc<T>(name:'sns_review_create'|'sns_review_list'|'sns_review_revoke'|'sns_review_accept',body:Record<string,unknown>):Promise<T>{return await rest('rpc/'+name,'POST',body) as T;}
+export async function guestReviewRpc<T>(name:'sns_review_open'|'sns_review_check'|'sns_review_view'|'sns_review_visit_v1'|'sns_review_submit',body:Record<string,unknown>):Promise<T>{
  if(!cloudConfigured())throw new Error('Client review is not configured.');
  const response=await fetch(URL_ROOT+'/rest/v1/rpc/'+name,{method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{apikey:PUBLISHABLE,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body)});
  if(!response.ok)throw new Error('This review link is invalid, expired, revoked or unavailable.');

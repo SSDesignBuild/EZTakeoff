@@ -43,6 +43,7 @@ export default function App() {
   }, [theme]);
   useEffect(() => {setMenu(null);}, [location.pathname]);
 
+  if(location.pathname==='/quote-review')return <ClientReviewPage estimator/>;
   if(location.pathname==='/review')return <ClientReviewPage/>;
   if(location.pathname==='/staff/invite')return <StaffInvitation/>;
   return (
