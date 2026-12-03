@@ -8,7 +8,7 @@ import {planWoodCoordination,readWoodCoordination,type WoodCoordination} from '.
 import {UNION_PROFILES,UNION_SIGNATURE_200,woodRoofProductIssues,type UnionColor,type UnionProfile} from './woodRoofCatalog';
 export type WoodValues=Record<string,string|number|boolean>;
 export type WoodPoint=[number,number,number]; // x, vertical y, plan z, feet
-export type WoodPartKind='post'|'beam'|'ridge'|'rafter'|'roof-panel'|'ceiling'|'fascia'|'soffit'|'post-wrap'|'beam-wrap'|'gutter'|'sheathing'|'roof-blocking'|'underlayment'|'roof-cover'|'purlin'|'polycarbonate'|'footing'|'ledger'|'gable-detail'|'existing-bearing'|'brace'|'ceiling-backing'|'rake-backing'|'downspout'|'gable-infill'|'gutter-cap'|'transfer-beam'|'king-post';
+export type WoodPartKind='post'|'beam'|'ridge'|'rafter'|'roof-panel'|'ceiling'|'fascia'|'soffit'|'post-wrap'|'beam-wrap'|'gutter'|'sheathing'|'roof-blocking'|'underlayment'|'roof-cover'|'purlin'|'polycarbonate'|'footing'|'ledger'|'gable-detail'|'existing-bearing'|'brace'|'ceiling-backing'|'rake-backing'|'downspout'|'downspout-strap'|'gable-infill'|'gutter-cap'|'transfer-beam'|'king-post';
 export interface WoodSolid {id:string;kind:WoodPartKind;description:string;vertices:WoodPoint[];faces:number[][];lengthFt:number;section:string;areaSqFt?:number;color:string;postSeatY?:number;gutterSetout?:{eave:string;startFt:number;lengthFt:number;outletFt?:number};}
 export interface WoodContact{ id:string;kind:'post-base'|'beam-post'|'rafter-bearing'|'existing-bearing'|'transfer-bearing';partIds:string[];at:WoodPoint; }
 export interface WoodRoofFace {id:string;corners:[WoodPoint,WoodPoint,WoodPoint,WoodPoint];slopeLengthFt:number;lengthFt:number;areaSqFt:number;}

@@ -1,0 +1,136 @@
+.room-config {
+  container-type: inline-size;
+  min-width: 0;
+}
+.room-config--studio-screen { grid-column: 1 / -1; }
+
+.room-config :is(h3,h4,p) { margin: 0; }
+.room-config .room-config-toolbar,
+.room-config .room-config-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin-block: .65rem;
+}
+
+.room-config .room-config-summary {
+  font-size: .85rem;
+  padding: .45rem .65rem;
+  border-radius: .5rem;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.room-section-picker {
+  display: flex;
+  overflow: auto;
+  max-width: 100%;
+  width: fit-content;
+  gap: .2rem;
+  padding: .2rem;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: .65rem;
+  scrollbar-width: thin;
+}
+
+.room-section-picker button {
+  appearance: none;
+  flex: 1 0 4.65rem;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: .45rem;
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 650;
+  min-height: 2.625rem;
+  min-width: 4rem;
+  padding: .42rem .72rem;
+}
+
+.room-section-picker button[aria-pressed='true'] { background: #f6f2e7; color: #10362e; }
+.room-section-picker button:focus-visible,
+.room-settings-group-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+
+.room-settings-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(12,minmax(0,1fr));
+  gap: .6rem;
+}
+
+.room-settings-group {
+  grid-column: span 4;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: .75rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.room-settings-group--wide, .room-settings-group--advanced { grid-column: 1 / -1; }
+.room-settings-group-title,
+.room-settings-group-toggle { padding: .65rem .8rem; }
+.room-settings-group-title { font-size: .95rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.room-settings-group-toggle {
+  display: none;
+  width: 100%;
+  min-height: 2.75rem;
+  justify-content: space-between;
+  align-items: center;
+  gap: .65rem;
+  border: 0;
+  border-radius: .75rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.room-settings-group-toggle small { display: block; margin-top: .1rem; opacity: .84; }
+.room-settings-chevron { flex: none; width: .48rem; height: .48rem; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(45deg); }
+.room-settings-group-toggle[aria-expanded='true'] .room-settings-chevron { transform: rotate(225deg); }
+.room-settings-fields {
+  display: grid;
+  align-content: start;
+  gap: .55rem;
+  padding: .65rem .8rem .8rem;
+  min-width: 0;
+}
+
+.room-settings-fields > :is(label, .form-field, fieldset) { min-width: 0; margin: 0; }
+.room-settings-fields label:not(:has(input[type='checkbox'])) { display: grid; gap: .2rem; font-size: .85rem; }
+.room-settings-fields :is(input:not([type='checkbox']),select) { width: 100%; min-width: 0; max-width: 100%; min-height: 2.625rem; }
+.room-settings-fields .inline-field-pair { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.room-settings-fields :is(fieldset, button) { max-width: 100%; }
+.room-screen-entry { display: grid; gap: .6rem; min-width: 0; }
+.room-screen-entry > button { justify-self: start; }
+.room-measured-surface { display: grid; gap: .2rem; text-transform: capitalize; }
+.room-settings-group--wide > .room-settings-fields { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
+.room-settings-group--advanced > .room-settings-group-title { display: none; }
+.room-settings-group--advanced > .room-settings-group-toggle { display: flex; }
+.room-settings-group--advanced > .room-settings-fields[data-expanded='false'] { display: none; }
+
+@container (min-width: 42rem) {
+  .room-settings-group:not(.room-settings-group--wide,.room-settings-group--advanced) > .room-settings-fields > label:not(:has(input[type='checkbox'])) {
+    grid-template-columns: minmax(0,1fr) minmax(0,1.25fr);
+    align-items: center;
+    column-gap: .5rem;
+  }
+}
+
+@container (min-width: 62rem) {
+  .room-settings-grid--screen > .room-settings-group:not(.room-settings-group--advanced,.room-settings-group--wide) { grid-column: span 3; }
+}
+
+@container (max-width: 49rem) {
+  .room-settings-group:not(.room-settings-group--advanced,.room-settings-group--wide) { grid-column: span 6; }
+}
+
+@container (max-width: 34rem) {
+  .room-settings-grid > .room-settings-group { grid-column: 1 / -1; }
+  .room-settings-group-title { display: none; }
+  .room-settings-group-toggle { display: flex; }
+  .room-settings-fields[data-expanded='false'] { display: none; }
+  .room-config :is(button.secondary-btn,button.ghost-btn) { min-height: 2.75rem; }
+}

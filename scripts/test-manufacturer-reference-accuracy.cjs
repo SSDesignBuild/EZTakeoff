@@ -19,7 +19,8 @@ const pca=source('src/components/visual3d/PcaScreenDoor3D.tsx');
 assert.ok(pca.includes('shape.holes.push(hole)')&&pca.includes('pca-continuous-full-width-kick-panel-')&&
  !pca.includes('split-kick-'),'PCA kick spans full door; pet aperture is pierced inside it');
 const ui=source('src/components/ConsultationVisualPickers.tsx');
-assert.ok(ui.includes('project.coverTrussMount')&&ui.includes('effectivePcaKickPlateIn'));
+assert.ok(ui.includes('project.coverTrussMount'));
+assert.ok(source('src/components/StudioScreenRoomEditor.tsx').includes('effectivePcaKickPlateIn'));
 const stair=source('src/components/visual3d/DeckStairAssembly3D.tsx');
 const {planStairStringerFaceStations}=load('src/lib/stairFasciaGeometry');
 for(const width of [3,4,6,10]){

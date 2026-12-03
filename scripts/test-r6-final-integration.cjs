@@ -36,6 +36,25 @@ for(const section of ['2x10','2x12','LVL']){
 }
 const enclosed=planWoodRoof({...base,woodEnclosure:'screen'});assert.equal(pKind(enclosed,'brace').length,0);assert.ok(enclosed.issues.some(i=>i.includes('enclosure head clearance')));
 const bad=planWoodRoof({...base,woodGutterDiaIn:4,woodDownspoutDiameterIn:5});assert.equal(bad.drainage.length,0);assert.ok(bad.issues.some(x=>x.includes('exceeds gutter width')));
+const {planStudioWoodRoof}=load('src/lib/studioWoodRoof');
+const deck={...base,woodKneeBraces:false,woodRoofShape:'lean-to',woodBase:'deck',woodGutterDownspouts:'center',woodDischargeRunFt:2,
+ woodDownspoutStrapSpacingIn:36,woodDownspoutStrapScrews:2,deckHeight:5,stairCount:0,
+ deckShape:JSON.stringify([{x:0,y:0},{x:16,y:0},{x:16,y:12},{x:0,y:12}])};
+for(const skirtingEnabled of [false,true]){
+ const {values,model:m}=planStudioWoodRoof({coverFamily:'none',values:{...deck,skirtingEnabled}});
+ assert.equal(m.drainage.length,1,m.issues.join(' | '));
+ const route=m.drainage[0];
+ assert.ok(route.discharge[1]<.2&&route.discharge[2]>12,'Grade discharge is outside the deck, below its five-foot surface');
+ assert.ok(route.verticalFt>9&&route.elbowCount>=3&&route.extensionFt===2);
+ const leaders=pKind(m,'downspout'),straps=pKind(m,'downspout-strap');
+ for(const part of [...leaders,...straps])closed(part);
+ assert.ok(leaders.every(p=>p.section.startsWith('2 x 3 in rectangular')));
+ assert.ok(straps.some(p=>p.vertices.some(v=>v[1]<5))&&straps.some(p=>p.vertices.some(v=>v[1]>5)));
+ const strapQuantity=m.materials.filter(r=>r.name==='Downspout straps').reduce((sum,r)=>sum+r.quantity,0);
+ assert.equal(strapQuantity,straps.length);
+ const cad=buildWoodRoofReviewDrawings(values,m);
+ assert.ok(cad.sheets.find(s=>s.id==='W-D2').entities.some(e=>e.sourcePartId===straps[0].id),'Wood CAD projects the installed strap locations');
+}
 const drawings=buildWoodRoofReviewDrawings({...base,woodRoofShape:'gable',woodRakeFt:1,woodRakeBacking:true});assert.ok(drawings.sheets.some(s=>s.id.startsWith('W-D')));for(const s of drawings.sheets){assert.ok(!s.entities.some(e=>e.type==='text'&&/NOT FOR CONSTRUCTION|engineering approval/i.test(e.text)));for(const d of s.entities.filter(e=>e.type==='dimension'))near(d.measuredIn,Math.hypot(d.b.x-d.a.x,d.b.y-d.a.y)*s.scale/72);}
 if(process.env.R6_CAD_EVIDENCE){const out=process.env.R6_CAD_EVIDENCE;fs.mkdirSync(out,{recursive:true});fs.writeFileSync(out+'/roof-services.pdf',constructionVectorPdf(drawings));fs.writeFileSync(out+'/roof-services.dxf',constructionDxf(drawings));}
 console.log(`PASS R6 final integration: ${solids} closed solids, ${triangles} triangles; surveyed mounts, braces, rake/ceiling backing, drainage and independent drawing schedule.`);

@@ -18,6 +18,29 @@ export function segmentInWoodSurface(poly:DeckPoint[],a:DeckPoint,b:DeckPoint){
  ts.sort((a,b)=>a-b);const at=(t:number)=>inside(poly,{x:a.x+t*dx,y:a.y+t*dy});return ts.every(at)&&ts.slice(1).every((t,i)=>at((ts[i]+t)/2));
 }
 export interface StudioWoodReview {values:WoodValues;model:WoodRoofPlan|null;issues:string[];}
+// Position a design-only roof skin at the drawn fascia or roof plane. The
+// measured attachment, drawing set and order still use planStudioWoodRoof.
+export function studioWoodAttachmentPreview(values:WoodValues,config:WoodRoofPlan['config']){
+ if(config.mount!=='fascia'&&config.mount!=='roofline')return null;
+ const house=readHouseSettings(values);
+ const wall=planHouseWalls(buildDeckModel(values),values)
+  .filter(wall=>wall.outward[1]<-.99&&Math.abs(wall.from[1]-wall.to[1])<1e-6)
+  .find(wall=>Math.min(wall.from[0],wall.to[0])<=config.x+1e-6&&Math.max(wall.from[0],wall.to[0])>=config.x+config.width-1e-6);
+ if(!wall)return null;
+ const offset=config.mount==='fascia'?house.soffitFt:readWoodAttachment(values).rooflineOffsetFt??0;
+ const min=-house.roofDepthFt,max=house.soffitFt;
+ if(offset<min||offset>max)return null;
+ const z=wall.from[1]+offset;
+ const depth=config.depth+config.z-z;
+ if(depth<1)return null;
+ const preview={...config,z,depth,clearHeight:0};
+ const bearingTop=wall.heightFt+(house.soffitFt-offset)*house.roofPitch/12;
+ const {roofTop}=woodAttachmentTargets(preview);
+ const reference=config.shape==='gable'?config.width/2:0;
+ const clearHeight=bearingTop-roofTop(reference);
+ if(clearHeight<=0)return null;
+ return {...preview,clearHeight};
+}
 // One actual surface elevation for viewer, CAD and takeoff. A surface is NOT
 // approval to bear on decking/slab; independent supporting load path required.
 export function planStudioWoodRoof(project:Pick<ConsultationProject,'values'|'coverFamily'>):StudioWoodReview|null{

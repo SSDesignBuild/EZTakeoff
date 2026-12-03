@@ -18,6 +18,8 @@ export interface PatioPanelLayout {
   fanOptions: { pieceIndex: number; placement: 'centered' | 'female-offset' | 'male-offset'; label: string; centerIn: number }[];
   selectedFanOptions: { pieceIndex: number; placement: 'centered' | 'female-offset' | 'male-offset'; label: string; centerIn: number }[];
 }
+export type FanSlot = PatioPanelLayout['fanOptions'][number];
+type AllowedFanSlot = (slot: FanSlot) => boolean;
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const inchesFromFeet = (feet: number) => Math.round(feet * 12);
@@ -156,8 +158,7 @@ function symmetricFanPair(slots: PatioPanelLayout['fanOptions'], totalIn: number
   return best;
 }
 
-function autoPickFanOptions(pieces: PatioPanelPiece[], fanCount: number) {
-  const slots = fanSlots(pieces);
+function autoPickFanOptions(pieces: PatioPanelPiece[], fanCount: number, slots = fanSlots(pieces)) {
   const totalIn = pieces.reduce((sum, piece) => sum + piece.widthIn, 0);
   const availablePanels = new Set(slots.map((slot) => slot.pieceIndex)).size;
   const targetCount = Math.min(Math.max(0, Math.round(fanCount)), availablePanels);
@@ -174,7 +175,7 @@ function autoPickFanOptions(pieces: PatioPanelPiece[], fanCount: number) {
   return picks.sort((a, b) => a.centerIn - b.centerIn);
 }
 
-function comboScore(pieces: PatioPanelPiece[], preferredPanelFt: number, fanCount: number) {
+function comboScore(pieces: PatioPanelPiece[], preferredPanelFt: number, fanCount: number, slots = fanSlots(pieces), prioritizeEligible = false) {
   const cuts = pieces.filter((piece) => piece.kind === 'cut');
   const edgeLeft = pieces[0]?.widthIn ?? 0;
   const edgeRight = pieces[pieces.length - 1]?.widthIn ?? 0;
@@ -186,13 +187,14 @@ function comboScore(pieces: PatioPanelPiece[], preferredPanelFt: number, fanCoun
     : (regular4 * 28) - (regular2 * 14);
   const interiorCutPenalty = pieces.slice(1, -1).filter((piece) => piece.kind === 'cut').length * 250;
   const cutPenalty = cuts.length * 30 + cuts.reduce((sum, piece) => sum + Math.abs(24 - piece.widthIn), 0) * 0.9;
-  const autoPicks = autoPickFanOptions(pieces, fanCount);
+  const autoPicks = autoPickFanOptions(pieces, fanCount, slots);
   const totalIn = pieces.reduce((sum, piece) => sum + piece.widthIn, 0);
   const targets = targetCenters(totalIn, autoPicks.length);
   const centerPenalty = autoPicks.length
     ? autoPicks.reduce((sum, pick, index) => sum + Math.abs(pick.centerIn - targets[index]), 0)
     : 1000;
-  const fanPenalty = autoPicks.length < fanCount ? 2000 : 0;
+  const missingFans = Math.max(0, fanCount - autoPicks.length);
+  const fanPenalty = prioritizeEligible ? missingFans * 2000 : missingFans ? 2000 : 0;
   const mirrorBonus = cuts.length === 2 && Math.abs(edgeLeft - edgeRight) <= 1 ? -64 : 0;
   return preferencePenalty + interiorCutPenalty + cutPenalty + symmetryPenalty * 2.2 + pieces.length + fanPenalty + centerPenalty * 0.8 + mirrorBonus;
 }
@@ -220,7 +222,7 @@ function parseSelections(serialized: string | undefined, slots: PatioPanelLayout
 
 function completeFanSelections(pieces: PatioPanelPiece[], slots: PatioPanelLayout['fanOptions'], parsed: PatioPanelLayout['selectedFanOptions'], targetCount: number) {
   if (targetCount <= 0) return [] as PatioPanelLayout['selectedFanOptions'];
-  if (!parsed.length) return autoPickFanOptions(pieces, targetCount);
+  if (!parsed.length) return autoPickFanOptions(pieces, targetCount, slots);
   if (parsed.length >= targetCount) return parsed.slice(0, targetCount);
   const totalIn = pieces.reduce((sum, piece) => sum + piece.widthIn, 0);
   if (targetCount === 2 && parsed.length === 1) {
@@ -230,10 +232,10 @@ function completeFanSelections(pieces: PatioPanelPiece[], slots: PatioPanelLayou
       .map((slot) => ({ slot, error: Math.abs(slot.centerIn + anchor.centerIn - totalIn) }))
       .sort((a, b) => a.error - b.error)[0];
     if (mirrored && mirrored.error <= 1) return [...parsed, mirrored.slot];
-    return autoPickFanOptions(pieces, targetCount);
+    return autoPickFanOptions(pieces, targetCount, slots);
   }
   const picks = [...parsed];
-  const automatic = autoPickFanOptions(pieces, targetCount);
+  const automatic = autoPickFanOptions(pieces, targetCount, slots);
   while (picks.length < targetCount) {
     const occupiedPanels = new Set(picks.map((slot) => slot.pieceIndex));
     const next = automatic.find((slot) => !occupiedPanels.has(slot.pieceIndex))
@@ -260,23 +262,26 @@ export function shiftFanSelection(slots: PatioPanelLayout['fanOptions'], selecti
   return selections.map((entry, index) => index === activeIndex ? next : entry);
 }
 
-export function buildPatioPanelLayout(widthFt: number, preferredPanelFt: number, fanBeamCount = 1, serializedSelections?: string): PatioPanelLayout {
+export function buildPatioPanelLayout(widthFt: number, preferredPanelFt: number, fanBeamCount = 1, serializedSelections?: string, allowed?: AllowedFanSlot): PatioPanelLayout {
   const totalIn = inchesFromFeet(widthFt);
   const combos = buildWidthCombos(totalIn);
   let bestPieces = expandWidths(combos[0]);
   let bestScore = Number.POSITIVE_INFINITY;
   const targetFanCount = Math.max(0, Math.round(Number(fanBeamCount) || 0));
+  const slotsFor = (pieces: PatioPanelPiece[]) => allowed ? fanSlots(pieces).filter(allowed) : fanSlots(pieces);
   const specialCentered = targetFanCount === 1 ? buildCenteredSingleFanLayout(totalIn) : null;
   if (specialCentered) {
     bestPieces = expandWidths(specialCentered);
-    bestScore = comboScore(bestPieces, preferredPanelFt, targetFanCount) - 2200;
+    const eligible = slotsFor(bestPieces);
+    if (eligible.length) bestScore = comboScore(bestPieces, preferredPanelFt, targetFanCount, eligible, !!allowed) - 2200;
   }
   for (const combo of combos) {
     const pieces = expandWidths(combo);
-    let score = comboScore(pieces, preferredPanelFt, targetFanCount);
+    const eligible = slotsFor(pieces);
+    let score = comboScore(pieces, preferredPanelFt, targetFanCount, eligible, !!allowed);
     if (targetFanCount === 1) {
       const center = totalIn / 2;
-      const exactCentered = fanSlots(pieces).some((slot) => slot.placement === 'centered' && Math.abs(slot.centerIn - center) < 0.01);
+      const exactCentered = eligible.some((slot) => slot.placement === 'centered' && Math.abs(slot.centerIn - center) < 0.01);
       if (exactCentered) score -= 1400;
       const usesFours = pieces.filter((piece) => piece.panelWidth === 4 && piece.kind !== 'cut').length;
       score -= usesFours * 60;
@@ -287,7 +292,7 @@ export function buildPatioPanelLayout(widthFt: number, preferredPanelFt: number,
     }
   }
   const pieces = bestPieces.map((piece) => ({ ...piece }));
-  const slots = fanSlots(pieces);
+  const slots = slotsFor(pieces);
   const parsedSelections = parseSelections(serializedSelections, slots, targetFanCount);
   const selectedFanOptions = completeFanSelections(pieces, slots, parsedSelections, targetFanCount);
   selectedFanOptions.forEach((pick) => {

@@ -7,9 +7,10 @@ import { MaterialTable } from '../components/MaterialTable';
 import { MetricCard } from '../components/MetricCard';
 import { DeckWorkspaceFlow } from '../components/DeckWorkspaceFlow';
 import { SectionEditor } from '../components/SectionEditor';
-import { SunroomSectionEditor } from '../components/SunroomSectionEditor';
+import { SunroomProjectSettings, SunroomSectionEditor } from '../components/SunroomSectionEditor';
 import { WoodenStructureEditor } from '../components/WoodenStructureEditor';
 import { getServiceBySlug,type ServiceDefinition } from '../data/services';
+import { SettingsGroup } from '../components/SettingsGroup';
 import { useLocalProjectState } from '../hooks/useLocalProjectState';
 import { calculateEstimate } from '../lib/estimate';
 import { readConsultationTakeoff,saveConsultationTakeoffValues,consultationTakeoffEstimate,
@@ -71,6 +72,16 @@ function StudioTakeoffWorkspace({service,copyId}:{service:ServiceDefinition;copy
   </>;
 }
 
+const settings = [
+  {title:'Dimensions', keys:['width','projection','postHeight','overallHeight','attachmentHeight','lowSideHeight','roofPitch','frontOverhang','projectionOverhang','eaveOverhang','gableOverhang']},
+  {title:'Structure', keys:['structureType','roofType','buildMode','supportLayout','postCount','beamType','postType','extraBeamCount','supportBeamPostCount','joistSpacing','screenUnderneath']},
+  {title:'Roof panels', keys:['panelWidth','panelThickness','metalGauge','foamDensity','fanBeamCount']},
+  {title:'System', keys:['roomSystem','receiverSize','screenType']},
+  {title:'Colors', keys:['framingColor','panelColor','screenColor','windowColor','panColor']},
+  {title:'Attachments', keys:['attachmentType','attachmentSide','postAttachmentPoint','houseAttachmentMaterial','attachedCondition']},
+];
+const organizedFieldKeys = new Set(settings.flatMap(group => group.keys));
+
 function ServiceWorkspaceContent({service,values,setValues,snapshot}:{service:ServiceDefinition;
   values:Values;setValues:Dispatch<SetStateAction<Values>>;snapshot?:ConsultationTakeoffSnapshot}){
   const estimate = useMemo(() => snapshot?consultationTakeoffEstimate(snapshot,values):
@@ -117,28 +128,37 @@ function ServiceWorkspaceContent({service,values,setValues,snapshot}:{service:Se
 
   if(service.slug==='wooden-structures'&&(values.woodRoofEnabled===true||values.woodRoofEnabled==='true'))return <div className="page-stack"><button type="button" className="ghost-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:false}))}>Return to existing wood estimate</button><Suspense fallback={<p>Loading wood roof review...</p>}><WoodRoofReview values={values} onValuesChange={setValues}/></Suspense></div>;
   return (
-    <div className="page-stack">
-      {(service.slug === 'screen-rooms' || service.slug === 'renaissance-screen-rooms') && (
-        <SectionEditor renaissance={service.slug === 'renaissance-screen-rooms'} values={values} onValuesChange={setValues} />
-      )}
-      {service.slug === 'sunrooms' && <SunroomSectionEditor values={values} onValuesChange={setValues} />}
-      {service.slug === 'wooden-structures' && <><button type="button" className="secondary-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:true}))}>Open new wood roof dimensional review</button><WoodenStructureEditor values={values} onValuesChange={setValues}/></>}
-
-      <section className="workspace-grid compact-workspace-grid single-column-workspace">
-        <article className="content-card project-config-card full-width-card">
-          <div className="section-heading">
-            <p className="eyebrow">Inputs</p>
-            <h3>Project configuration</h3>
-          </div>
-          <div className="form-grid organized-config-grid">
-            {visibleFields.map((field) => (
-              <FieldRenderer key={field.key} field={field} value={values[field.key]} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} />
-            ))}
-          </div>
-        </article>
-
-        <div className="workspace-right-col full-width-card" id="service-export-root">
-          <LayoutPreview serviceSlug={service.slug} values={values} onValuesChange={setValues} />
+    <div className="page-stack service-workspace">
+      <div id="service-layout-export">
+        <LayoutPreview serviceSlug={service.slug} values={values} onValuesChange={setValues} />
+      </div>
+      {service.slug !== 'sunrooms' && <section className="service-settings" aria-labelledby="project-settings-heading">
+        <h2 id="project-settings-heading">{service.label} settings</h2>
+        <div className="settings-grid">
+          {[...settings.map(({ title, keys }) => ({
+            title,
+            fields: visibleFields.filter(field => keys.includes(field.key)),
+          })), {
+            title: 'Job details',
+            fields: visibleFields.filter(field => !organizedFieldKeys.has(field.key)),
+          }].filter(group => group.fields.length).map(({ title, fields }, index) =>
+            <SettingsGroup key={title} title={title} primary={index === 0}>
+              {fields.map(field => <FieldRenderer key={field.key} field={field} value={values[field.key]}
+                onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}/>)}
+            </SettingsGroup>
+          )}
+        </div>
+      </section>}
+      {(service.slug === 'screen-rooms' || service.slug === 'renaissance-screen-rooms') &&
+        <SectionEditor renaissance={service.slug === 'renaissance-screen-rooms'} values={values} onValuesChange={setValues}/>}
+      {service.slug === 'sunrooms' && <SunroomSectionEditor values={values} onValuesChange={setValues}
+        projectGroups={<SunroomProjectSettings values={values} showStructure
+          onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}/>}/>}
+      {service.slug === 'wooden-structures' && <>
+        <button type="button" className="secondary-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:true}))}>Open wood roof dimensional review</button>
+        <WoodenStructureEditor values={values} onValuesChange={setValues}/>
+      </>}
+      <section className="workspace-right-col" id="service-export-root" aria-label="Takeoff results">
           <div className="metrics-grid">
             {estimate.summary.map((metric) => <MetricCard key={metric.label} label={metric.label} value={metric.value} />)}
           </div>
@@ -154,7 +174,6 @@ function ServiceWorkspaceContent({service,values,setValues,snapshot}:{service:Se
               </ul>
             </article>
           )}
-        </div>
       </section>
     </div>
   );

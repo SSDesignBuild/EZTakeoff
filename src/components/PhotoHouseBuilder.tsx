@@ -21,16 +21,27 @@ export function PhotoHouseBuilder({url,model,stored,onSave,onView}:{url:string;m
  const width=house?.width??(preferred?Math.max(3,Math.min(250,Math.round(preferred.length*10)/10)):24);
  useEffect(()=>{
   let active=true;
+  let worker:Worker|undefined;
   Promise.all([readPhotoPixels(url),localPhotoDigest(url)]).then(([image,hash])=>{
    if(!active)return;
    pixels.current=image;digest.current=hash;setReady(true);
    const saved=readPhotoHouse(stored);
    if(saved?.photoDigest===hash){setHouse(saved);setMessage('Saved house model loaded.');return;}
-   const draft=photoHouseFromPixels(image,edge,width);
-   setHouse(draft&&{...draft,photoDigest:hash});setMessage(draft?'House draft created. Review the outline and scale.':'Tap the four wall corners to identify the visible face.');
-   if(!draft)setMode('corners');
+   const applyDraft=(draft:PhotoHouse|null)=>{
+    if(!active)return;
+    setHouse(draft&&{...draft,photoDigest:hash});
+    setMessage(draft?'Draft ready. Review the detected wall, roof and openings.':'Tap the four wall corners to identify the visible face.');
+    if(!draft)setMode('corners');
+   };
+   const fallback=()=>{try{applyDraft(photoHouseFromPixels(image,edge,width));}catch{applyDraft(null);}};
+   try {
+    worker=new Worker(new URL('../lib/photoHouseDraft.worker.ts',import.meta.url),{type:'module'});
+    worker.onmessage=({data}:{data:{house:PhotoHouse|null}})=>{worker?.terminate();applyDraft(data.house);};
+    worker.onerror=()=>{worker?.terminate();if(active)fallback();};
+    worker.postMessage({image,edge,width});
+   }catch{fallback();}
   }).catch(()=>{if(active)setMessage('This image could not be analyzed. Try a larger, well-lit property photo.');});
-  return ()=>{active=false;};
+  return ()=>{active=false;worker?.terminate();};
  },[url]);
  const start=(next:Mode)=>{setMode(next);setMarks([]);setMessage('');};
  const update=(change:Partial<PhotoHouse>)=>{if(house){setHouse({...house,...change});setMessage('');}};
@@ -75,7 +86,7 @@ export function PhotoHouseBuilder({url,model,stored,onSave,onView}:{url:string;m
  }
  return <section className="photo-house-builder" aria-label="House from photo">
   <h3>House from photo</h3>
-  <p>Review the visible wall and roof. Enter a measured width for scale and the depth behind the wall. Hidden sides use that depth.</p>
+  <p>Check the draft against the photo. Confirm the dimensions and any hidden sides under Scale, roof and placement.</p>
   <div className="photo-house-views">
    <div className={'photo-house-source mode-'+mode}>
     <img src={url} alt="Property photo with selectable house sections" onClick={e=>{const r=e.currentTarget.getBoundingClientRect();pick({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height});}}/>

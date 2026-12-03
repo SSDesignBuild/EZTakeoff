@@ -19,11 +19,10 @@ const sections:{id:ConsultationDetailSection;label:string}[]=[
   {id:'gates',label:'Gates'},{id:'house',label:'House'},{id:'wood',label:'Wood roof'},{id:'privacy',label:'Privacy walls'},{id:'screen',label:'Screen room'},
 ];
 const number=(value:unknown,fall:number)=>Number.isFinite(Number(value))?Number(value):fall;
-export function ConsultationDetailsPanel({project,onChange,section,onClose,onEditLayout,photoUrl=null}:{
+export function ConsultationDetailsPanel({project,onChange,section,onEditLayout,photoUrl=null}:{
   project:ConsultationProject;
   onChange:(patch:Partial<ConsultationProject>)=>void;
   section:ConsultationDetailSection;
-  onClose:()=>void;
   onEditLayout:(mode:'stairs'|'railing')=>void;
   photoUrl?:string|null;
 }){
@@ -31,10 +30,9 @@ export function ConsultationDetailsPanel({project,onChange,section,onClose,onEdi
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
   const setValue=(key:string,value:string|number|boolean)=>onChange({values:{...project.values,[key]:value}});
   const updateValues=(updater:(current:ConsultationProject['values'])=>ConsultationProject['values'])=>onChange({values:updater(project.values)});
-  return <aside id="studio-detail-options" tabIndex={-1} className="studio-inspector" aria-label="Detailed design options" style={{scrollMarginTop:24}}>
-    <header className="studio-inspector-heading"><h3>{sections.find(item=>item.id===section)?.label}</h3>
-      <button type="button" className="ghost-btn small-btn" onClick={onClose}>Back to finishes</button>
-    </header>
+  const sectionLabel=sections.find(item=>item.id===section)?.label ?? 'Design';
+  return <aside id="studio-detail-options" tabIndex={-1} className="studio-inspector" aria-label={sectionLabel+' settings'}>
+    {!['wood','screen','sunroom'].includes(section)&&<header className="studio-inspector-heading"><h3>{sectionLabel}</h3></header>}
     <div className="studio-inspector-body">
       {section==='deck'&&<><ManufacturerBoardPicker values={project.values} onValues={values=>onChange({values})}/>
         <ConsultationDeckFinishes values={project.values} onValues={values=>onChange({values})}/></>}
@@ -102,7 +100,8 @@ export function ConsultationDetailsPanel({project,onChange,section,onClose,onEdi
         </article>
       </>}
       {section==='skirting'&&<ConsultationSkirtingOptions values={project.values} onValuesChange={updateValues}/>}
-      {woodRoom&&(section==='screen'||section==='sunroom')&&<StudioWoodRoofControls project={project} onChange={onChange} view="room"/>}
+      {woodRoom&&(section==='screen'||section==='sunroom')&&<StudioWoodRoofControls project={project} onChange={onChange}
+        view="room" onEditRailing={()=>onEditLayout('railing')}/>}
       {(section==='cover'||section==='privacy'||(section==='screen'&&!woodRoom))&&<ManufacturerCoverPicker project={project} onChange={onChange} section={section}/>}
       {section==='sunroom'&&!woodRoom&&hasSunroomWalls(project)&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange}/>}
       {section==='wood'&&<StudioWoodRoofControls project={project} onChange={onChange}/>}

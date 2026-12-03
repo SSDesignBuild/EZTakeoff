@@ -1,16 +1,70 @@
-import {ScreenWallEntryControls} from './ConsultationVisualPickers';
-import {EliteSunroomStudioOptions} from './EliteSunroomStudioOptions';
-import {wallUprights,wallChairRail,wallLabel} from '../lib/enclosurePerimeter';
-import {selectStudioWoodRoof} from '../lib/consultationFinishDock';
-import type {ConsultationProject} from '../lib/consultationProject';
-import {buildDeckModel} from '../lib/deckModel';
-import {planSiteConcrete} from '../lib/siteConcrete';
-import {readWoodRoof} from '../lib/woodRoofModel';
-import {studioWoodEnabled,planStudioWoodRoof} from '../lib/studioWoodRoof';
-import {WoodRoofControls} from './WoodRoofControls';
-export function StudioWoodRoofControls({project,onChange,view='roof'}:{view?:'roof'|'room'|'lighting';project:ConsultationProject;onChange:(p:Partial<ConsultationProject>)=>void}){
- const v=project.values,enabled=studioWoodEnabled(v),c=readWoodRoof(v),site=planSiteConcrete(v),review=planStudioWoodRoof(project);
- const coord=review?.model?.coordination;
- const set=(k:string,val:string|number|boolean)=>onChange({values:{...v,[k]:val}});
- return <article className="consultation-option-card"><h4>{view==='lighting'?'Roof lighting & outlets':view==='room'?'Room configuration':'Wood structure'}</h4>{!enabled?<><p>Review a measured lean-to or supported-ridge gable over the drawn deck, ground or concrete. No automatic foundation or house attachment approval.</p><button type="button" className="ghost-btn" onClick={()=>onChange(selectStudioWoodRoof(project))}>Add wood structure review</button></>:<>{view==='roof'&&<button type="button" className="ghost-btn" onClick={()=>set('woodRoofEnabled',false)}>Remove wood structure</button>}<WoodRoofControls values={review?.values??v} model={review?.model} onValuesChange={f=>onChange({values:f(review?.values??v)})} studio studioView={view}/>{view==='room'&&c.enclosure==='sunroom'&&coord&&coord.editorRuns.length>0&&<EliteSunroomStudioOptions project={coord.project} model={buildDeckModel(v)} measuredRuns={coord.editorRuns} onChange={p=>{if(p.eliteSunroom)set('woodEliteSettings',JSON.stringify(p.eliteSunroom));}}/>}{view==='room'&&c.enclosure==='screen'&&coord&&<details open><summary>Measured screen bays · same screen system</summary><ScreenWallEntryControls project={coord.project} runs={coord.screenRuns} bottom={c.baseY} displayWall={wallLabel} onChange={patch=>set('woodScreenEntries',JSON.stringify(patch.coverWallDoors??{}))}/>{coord.screenRuns.map(r=><div key={r.id} className="consultation-quick-inputs"><strong>{wallLabel(r.id)} · {r.widthFt.toFixed(2)} ft</strong><label>Uprights<input type="number" min={0} max={24} value={wallUprights(coord.project,r.id)} onChange={e=>{let a:Record<string,any>={};try{a=JSON.parse(String(v.woodScreenWallOptions??'{}'));}catch{}set('woodScreenWallOptions',JSON.stringify({...a,[r.id]:{...a[r.id],uprights:Math.max(0,Math.min(24,Math.round(Number(e.target.value))))}}));}}/></label><label><input type="checkbox" checked={wallChairRail(coord.project,r.id)===true} onChange={e=>{let a:Record<string,any>={};try{a=JSON.parse(String(v.woodScreenWallOptions??'{}'));}catch{}set('woodScreenWallOptions',JSON.stringify({...a,[r.id]:{...a[r.id],chairRail:e.target.checked}}));}}/> Chair rail</label></div>)}</details>}{view==='roof'&&c.base==='deck'&&<label>Deck level<select value={String(v.woodDeckTier??'main')} onChange={e=>set('woodDeckTier',e.target.value)}><option value="main">Main deck</option><option value="lower">Lower deck</option></select></label>}{view==='roof'&&c.base==='concrete'&&<label>Drawn concrete area<select value={String(v.woodConcreteId??'')} onChange={e=>set('woodConcreteId',e.target.value)}><option value="">Select area</option>{site.areas.map(a=><option key={a.id} value={a.id}>{a.name} · {a.elevationFt} ft</option>)}</select></label>}{view==='roof'&&<p className="consultation-visual-note">{review?.model?.parts.length??0} measured solids; {review?.model?.areaSqFt.toFixed(1)??'—'} sq ft sloped roof. Review-only quantities and CAD travel with the existing Studio takeoff.</p>}{view==='roof'&&review?.issues.length? <details><summary>{review.issues.length} unresolved design / ordering checks</summary><ul>{review.issues.map(s=><li key={s}>{s}</li>)}</ul></details>:null}</>}</article>;
+import { StudioScreenRoomEditor } from './StudioScreenRoomEditor';
+import { EliteSunroomStudioOptions } from './EliteSunroomStudioOptions';
+import { wallLabel } from '../lib/enclosurePerimeter';
+import { selectStudioWoodRoof } from '../lib/consultationFinishDock';
+import type { ConsultationProject } from '../lib/consultationProject';
+import type { ScreenDoorWall } from '../lib/pcaScreenDoorGeometry';
+import { buildDeckModel } from '../lib/deckModel';
+import { planSiteConcrete } from '../lib/siteConcrete';
+import { readWoodRoof } from '../lib/woodRoofModel';
+import { studioWoodEnabled, planStudioWoodRoof } from '../lib/studioWoodRoof';
+import { WoodRoofControls } from './WoodRoofControls';
+import { RoomSettingsGroup } from './RoomConfiguration';
+
+const roomWallName = (id: ScreenDoorWall) => wallLabel(id).replace(/ wall(?: · bay)?/, '');
+
+export function StudioWoodRoofControls({ project, onChange, view = 'roof', onEditRailing }: {
+  view?: 'roof' | 'room' | 'lighting';
+  project: ConsultationProject;
+  onChange: (patch: Partial<ConsultationProject>) => void;
+  onEditRailing?: () => void;
+}) {
+  const values = project.values;
+  const enabled = studioWoodEnabled(values);
+  const review = planStudioWoodRoof(project);
+  const model = review?.model;
+  const config = model?.config ?? readWoodRoof(values);
+  const coord = model?.coordination;
+  const set = (key: string, value: string | number | boolean) => onChange({ values: { ...values, [key]: value } });
+  const railGroup = config.base === 'deck' && onEditRailing && <RoomSettingsGroup title="Railing" summary="Existing deck rails">
+    <button type="button" className="ghost-btn" onClick={onEditRailing}>Edit deck railing sides</button>
+    <small>Confirm the guard and enclosure connection before removing a required rail.</small>
+  </RoomSettingsGroup>;
+  const changeScreen = (patch: Partial<ConsultationProject>) => {
+    onChange({ values: {
+      ...values,
+      ...(patch.coverWallDoors ? { woodScreenEntries: JSON.stringify(patch.coverWallDoors) } : {}),
+      ...(patch.coverWallSections ? { woodScreenWallOptions: JSON.stringify(patch.coverWallSections) } : {}),
+      ...(patch.coverScreenColor && patch.coverScreenColor !== 'match' ? { woodEnclosureColor: patch.coverScreenColor } : {}),
+    } });
+  };
+  const concrete = view === 'roof' && config.base === 'concrete' ? planSiteConcrete(values) : null;
+  return <article className="consultation-option-card">
+    {view === 'lighting' && <h4>Roof lighting & outlets</h4>}
+    {!enabled
+      ? <button type="button" className="ghost-btn" onClick={() => onChange(selectStudioWoodRoof(project))}>Add wood structure review</button>
+      : <>
+        <WoodRoofControls values={review?.values ?? values} model={model}
+          onValuesChange={update => onChange({ values: update(review?.values ?? values) })} studio studioView={view}/>
+        {view === 'room' && config.enclosure === 'sunroom' && coord && <>
+          {coord.editorRuns.length > 0
+            ? <EliteSunroomStudioOptions project={coord.project} model={buildDeckModel(values)} measuredRuns={coord.editorRuns}
+                onChange={patch => { if (patch.eliteSunroom) set('woodEliteSettings', JSON.stringify(patch.eliteSunroom)); }}
+                displayWall={roomWallName} projectGroups={railGroup}/>
+            : <p>Select a measured wall with clearance for Elite glazing.</p>}
+        </>}
+        {view === 'room' && config.enclosure === 'screen' && coord &&
+          <StudioScreenRoomEditor project={coord.project} rawRuns={coord.screenRuns} screenRuns={coord.screenRuns}
+            bottom={config.baseY} displayWall={roomWallName} onChange={changeScreen} wood projectGroups={railGroup}/>}
+        {view === 'roof' && config.base === 'deck' && <label>Deck level<select value={String(values.woodDeckTier ?? 'main')}
+          onChange={event => set('woodDeckTier', event.target.value)}><option value="main">Main deck</option><option value="lower">Lower deck</option></select></label>}
+        {concrete && <label>Drawn concrete area<select value={String(values.woodConcreteId ?? '')}
+          onChange={event => set('woodConcreteId', event.target.value)}><option value="">Select area</option>
+          {concrete.areas.map(area => <option key={area.id} value={area.id}>{area.name} · {area.elevationFt} ft</option>)}</select></label>}
+        {view === 'roof' && config.mount !== 'freestanding' && model && !model.parts.length &&
+          <p role="status" className="consultation-visual-note">Attachment preview. Enter the measured bearing under Review &amp; export → Wood engineering settings.</p>}
+        {view === 'roof' && !model && review?.issues[0] && <p role="status" className="consultation-visual-note">{review.issues[0]}</p>}
+        {view === 'roof' && <button type="button" className="ghost-btn" onClick={() => set('woodRoofEnabled', false)}>Remove wood structure</button>}
+      </>}
+  </article>;
 }

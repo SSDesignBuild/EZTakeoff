@@ -291,7 +291,17 @@ export function planWoodCoordination(values:WoodValues,m:Pick<WoodRoofPlan,'conf
   if(!runs.length)issues.push('No selected measurable enclosure bays; no screen/window quantities generated.');
   if(project.coverWallDoors===undefined&&d.doorBay!=='none'&&!runs.some(r=>r.id===d.doorBay))issues.push('Selected entry bay is no longer present; select a current measured bay.');
   const perBay=jsonObject(values.woodScreenWallOptions);
-  for(const r of runs){const option=perBay[r.id] as {uprights?:number;chairRail?:boolean}|undefined;project.coverWallSections[r.id]={treatment:'screens-only',uprights:Number.isFinite(option?.uprights)?Math.max(0,Math.min(24,Math.round(option!.uprights!))):Math.max(0,Math.ceil(r.widthFt/ft(d.maxScreenBayIn))-1),chairRail:option?.chairRail===true};}
+  for(const r of runs){
+   const option = perBay[r.id] as { uprights?: number; chairRail?: boolean; treatment?: string } | undefined;
+   const treatment = option?.treatment === 'integrated-kick' || option?.treatment === 'integrated-picket' ? option.treatment : 'screens-only';
+   const defaultUprights = Math.max(0, Math.ceil(r.widthFt / ft(d.maxScreenBayIn)) - 1);
+   project.coverWallSections[r.id] = {
+    treatment,
+    uprights: typeof option?.uprights === 'number' && Number.isFinite(option.uprights)
+      ? Math.max(0, Math.min(24, Math.round(option.uprights))) : defaultUprights,
+    chairRail: option?.chairRail === true,
+   };
+  }
   if(project.coverWallDoors===undefined&&c.enclosure==='screen'&&d.doorBay!=='none'){const r=runs.find(r=>r.id===d.doorBay);if(r){const start=r.widthFt*d.doorPercent/100-1.5,end=start+3;if(start<.175-EPS||end>r.widthFt-.175+EPS){issues.push(`${r.id}: requested exact PCA entry station is too close to a post/receiver; entry withheld rather than relocated.`);project.coverDoorEnabled=false;}}}
 
   if(c.base==='deck')issues.push('Verify existing deck guard clearances and the receiver backing at each entry.');

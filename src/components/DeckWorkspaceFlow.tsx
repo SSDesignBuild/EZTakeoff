@@ -2,6 +2,7 @@ import { DeckFastenerScheduleFields } from './DeckFastenerScheduleFields';
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Link } from 'react-router-dom';
 import { FieldRenderer } from './FieldRenderer';
+import { SettingsGroup } from './SettingsGroup';
 import { DeckDesigner } from './DeckDesigner';
 import { DeckSkirtingEditor } from './DeckSkirtingEditor';
 import { DeckRailingElevation } from './DeckRailingElevation';
@@ -37,29 +38,29 @@ const steps: { id: StepId; title: string; subtitle: string }[] = [
 
 const sections: Record<Exclude<StepId, 'layout' | 'review'>, { title: string; note: string; keys: string[] }[]> = {
   structure: [
-    { title: '1 · Framing members', note: 'Start with joist, post and beam sizes. Auto sizes are preliminary, not engineered approval.',
+    { title: 'Framing members', note: 'Start with joist, post and beam sizes. Verify automatic sizes before ordering.',
       keys: ['joistSizeChoice', 'postSizeChoice', 'beamSizeChoice', 'framingWoodGrade', 'beamCantilever'] },
-    { title: '2 · Footings & fasteners', note: 'Concrete quantities follow the chosen round pier width/depth. Use approved connector nails or rated screws.',
+    { title: 'Footings & fasteners', note: 'Concrete quantities follow the chosen pier width and depth. Use approved connector nails or rated screws.',
       keys: ['footingDiameterIn', 'footingDepthIn', 'connectorFastenerChoice', 'frameFastenerChoice'] },
-    { title: '3 · Site, attachment & elevation', note: 'A masonry/brick wall requires independent gravity support. Choose how the joists run before drawing.',
+    { title: 'Site, attachment & elevation', note: 'A masonry or brick wall requires independent gravity support. Choose how the joists run before drawing.',
       keys: ['attachment', 'boardRun', 'deckHeight', 'multiTierEnabled', 'lowerDeckHeight', 'lowerDeckWidth', 'lowerDeckProjection', 'lowerUseCustomSettings'] },
   ],
   finishes: [
-    { title: '1 · Decking selection', note: 'Choose stock family, product/profile and surface before laying out decorative boards.',
+    { title: 'Decking selection', note: 'Choose stock family, profile and surface before laying out decorative boards.',
       keys: ['deckingSurface', 'deckingType', 'deckingMaterial', 'deckBoardFaceIn', 'deckBoardThicknessIn', 'lowerDeckingType'] },
-    { title: '2 · Border and breaker boards', note: 'Picture framing can include or exclude the house edge. Composite/PVC stock remains limited to 16/20 ft.',
+    { title: 'Border and breaker boards', note: 'Picture framing can include the house edge. Composite and PVC use 16 or 20 ft stock.',
       keys: ['pictureFrameCount', 'pictureFrameHouseSide', 'pictureFrameMaterial', 'pictureFrameMaterial2', 'pictureFrameMaterial3', 'borderSameBoard', 'lowerPictureFrameCount', 'lowerPictureFrameHouseSide', 'breakerBoardCount', 'breakerBoardMaterial', 'breakerBoardMaterial2', 'breakerBoardMaterial3'] },
-    { title: '3 · Fascia, trim & skirting', note: 'Select fascia finish and fastening method; configure skirting side elevations below.',
+    { title: 'Fascia, trim & skirting', note: 'Select fascia finish and fastening method. Configure skirting side elevations below.',
       keys: ['fasciaMaterial', 'fasciaThicknessIn', 'trimFastenerChoice',
         'skirtingEnabled', 'skirtingStairsEnabled', 'skirtingMaterial', 'skirtingColor', 'skirtingOrientation', 'skirtingFaceIn', 'skirtingGapIn', 'skirtingKerfIn', 'skirtingTrimIn', 'skirtingGradeConfirmed',
         'lowerSkirtingEnabled', 'lowerSkirtingStairsEnabled', 'lowerSkirtingMaterial', 'lowerSkirtingColor', 'lowerSkirtingOrientation', 'lowerSkirtingFaceIn', 'lowerSkirtingGapIn', 'lowerSkirtingGradeConfirmed'] },
   ],
   'stairs-railing': [
-    { title: '1 · Stair geometry and railing', note: 'Place stairs in the drawing step, then set widths, rises and left/right railing.',
+    { title: 'Stair geometry and railing', note: 'Place stairs in the drawing step, then set widths, rises and left or right railing.',
       keys: ['stairCount', 'stairWidth', 'stairRise', 'stairTreadStyle', 'stairTreadThicknessIn', 'stairRiserStyle', 'stairFasciaStyle', 'stairFasciaMaterial', 'stairRailingLeft', 'stairRailingRight', 'lowerStairRailingLeft', 'lowerStairRailingRight'] },
-    { title: '2 · Railing system', note: 'Choose standard or TimberTech and configure compatible profiles, infill and posts.',
+    { title: 'Railing system', note: 'Choose standard or TimberTech and configure compatible profiles, infill and posts.',
       keys: ['railingType', 'lowerRailingType', 'spindleType', 'railingSystem', 'railingTopProfile', 'railingColor', 'railingInfill', 'railingHeightIn', 'railingPostSize', 'railingPostTermination', 'railingPostCap', 'railingManufacturerConfirmed'] },
-    { title: '3 · Drink rail and railing lumber', note: 'Pressure-treated wood drink rails can use 5/4×6, 2×6, 2×8, 2×10 or 2×12 stock.',
+    { title: 'Drink rail and railing lumber', note: 'Pressure-treated wood drink rails can use 5/4×6, 2×6, 2×8, 2×10 or 2×12 stock.',
       keys: ['drinkRail', 'woodDrinkRailSize', 'drinkRailMaterial', 'railingWoodGrade'] },
   ],
 };
@@ -93,7 +94,6 @@ export function DeckWorkspaceFlow({ values, onValuesChange, estimate, visibleFie
   return <div className="page-stack deck-workflow-shell">
     <header className="content-card deck-workflow-overview">
       <div>
-        <p className="eyebrow">S&S Design Build · EZTakeoff</p>
         <h2>{studioContext?'Studio design · takeoff copy':'Deck takeoff builder'}</h2>
         <p className="muted">{studioContext?
           studioContext.title+' · Studio revision '+studioContext.revision+'. Edits are saved in this separate takeoff copy. Return to Studio to keep designing the original.':
@@ -123,11 +123,9 @@ export function DeckWorkspaceFlow({ values, onValuesChange, estimate, visibleFie
     <section className="deck-workflow-panel" aria-labelledby="deck-current-step">
       <div className="deck-workflow-panel-heading">
         <div>
-          <p className="eyebrow">Step {stepIndex + 1} of {steps.length}</p>
           <h3 id="deck-current-step">{active.title}</h3>
           <p className="muted">{active.subtitle}</p>
         </div>
-        <span className="deck-workflow-step-pill">{Math.round(100 * (stepIndex + 1) / steps.length)}% through workflow</span>
       </div>
       {step === 'layout' && <div className="deck-workflow-canvas-stage">
         <div className="deck-layout-step-hint">
@@ -137,17 +135,14 @@ export function DeckWorkspaceFlow({ values, onValuesChange, estimate, visibleFie
         <DeckDesigner values={values} onValuesChange={onValuesChange}/>
       </div>}
 
-      {(step === 'structure' || step === 'finishes' || step === 'stairs-railing') && sections[step].map((section) => {
-        const fields = section.keys.filter((key) => available.has(key));
-        if (!fields.length) return null;
-        return <article className="content-card deck-workflow-form-section" key={section.title}>
-          <div className="deck-workflow-section-heading">
-            <h4>{section.title}</h4>
-            <p className="muted">{section.note}</p>
-          </div>
-          <div className="deck-workflow-form-grid">{renderInputs(section.keys)}</div>
-        </article>;
-      })}
+      {(step === 'structure' || step === 'finishes' || step === 'stairs-railing') &&
+        <div className="settings-grid">
+          {sections[step].filter(section => section.keys.some(key => available.has(key))).map((section, index) =>
+            <SettingsGroup key={section.title} title={section.title} description={section.note} primary={index === 0}>
+              {renderInputs(section.keys)}
+            </SettingsGroup>
+          )}
+        </div>}
       {step === 'structure' && <DeckFastenerScheduleFields values={values} onChange={(key,value)=>onValuesChange(current=>({...current,[key]:value}))}/>}
       {step === 'finishes' && hasSkirting && <DeckSkirtingEditor values={values} onValuesChange={onValuesChange}/>}
       {step === 'stairs-railing' && <>

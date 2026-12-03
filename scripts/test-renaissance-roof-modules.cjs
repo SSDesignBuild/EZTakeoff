@@ -44,9 +44,9 @@ assert.equal(planDolceGableInfill({
   frameWidthFt:14,roofWidthFt:16,ridgeRiseFt:0,roofPanelThicknessFt:.25,
 }),null);
 const cover=fs.readFileSync(path.join(root,'src/components/visual3d/RenaissanceCover3D.tsx'),'utf8');
-assert.ok(cover.includes('studioRoofModules(project,width)')&&cover.includes('studioRoofModules(project,depth)'));
+assert.ok(cover.includes('studioRoofModules(project,width,plan.gable?undefined:wallAnchors)')&&cover.includes('studioRoofModules(project,depth,plan.gable?wallAnchors:undefined)'));
 const shared=fs.readFileSync(path.join(root,'src/lib/studioOverheadLayout.ts'),'utf8');
-assert.ok(shared.includes('buildPatioPanelLayout(width,panelWidth,targetCount,serializedSelections)')&&shared.includes('planInsulatedRoofPanels(width,48)'),
+assert.ok(shared.includes('buildPatioPanelLayout(width,panelWidth,targetCount,serializedSelections,allowed)')&&shared.includes('planInsulatedRoofPanels(width,48)'),
   'Studio panel widths, saved fan slots, inch cuts and unsupported-width fallback share the Admin roof path');
 assert.ok(cover.includes('studioPanels.modules.map')&&cover.includes('gablePanels.modules.map'),
   'Studio and gable need individually drawn panel modules');

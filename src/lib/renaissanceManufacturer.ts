@@ -43,6 +43,12 @@ export const inchToFoot=(inches:number)=>inches/12;
 export const RENAISSANCE_SHADE_TUBE={
   outsideWidthIn:2,outsideHeightIn:2,wallIn:.040,clearGapIn:4,
 } as const;
+/** Stations measured from the rear roof edge, with an equal end setback. */
+export function ariaShadeTubeStations(projectionFt: number, shadePercent = 65): number[] {
+  const gapIn = clamp(RENAISSANCE_SHADE_TUBE.clearGapIn + (65 - shadePercent) * .08, 2, 6);
+  const count = Math.max(2, Math.ceil(projectionFt * 12 / (RENAISSANCE_SHADE_TUBE.outsideWidthIn + gapIn)));
+  return Array.from({ length: count }, (_, index) => projectionFt * (index + .5) / count);
+}
 export const RENAISSANCE_TRUSS={
   outsideWidthIn:2,outsideHeightIn:6,wallIn:.060,spacingFt:2,
 } as const;

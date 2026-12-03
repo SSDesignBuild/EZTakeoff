@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const read=p=>fs.readFileSync(p,'utf8');
 const api=read('src/lib/consultationCloud.ts');
 const ui=read('src/components/ConsultationCloudPanel.tsx');
+const signIn=read('src/components/EstimatorSignInForm.tsx');
 const studio=read('src/components/ConsultationStudio.tsx');
 const bridge=read('src/lib/estimatingBridge.ts');
 const load=require('./load-project-ts.cjs');
@@ -29,7 +30,7 @@ assert.ok(api.includes('return=representation')&&
 assert.ok(api.includes('estimatingResponse:null,photoPresent:false'),
  'Cloud cannot carry stale estimator price or homeowner photo metadata');
 assert.ok(ui.includes('An existing cloud design already has this ID. Load its current revision')&&
- ui.includes('accepted_revision')&&ui.includes('signInEstimator'),
+ ui.includes('accepted_revision')&&ui.includes('EstimatorSignInForm')&&signIn.includes('signInEstimator'),
  'Cloud UI must prevent blind overwrite and accepted-design editing');
 assert.ok(ui.includes('Quote ID must be an Estimator quote UUID.')&&
  ui.includes('onOpen('), 'Estimator quote IDs and explicit cloud restoration required');

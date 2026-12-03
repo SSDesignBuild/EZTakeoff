@@ -5,13 +5,13 @@ import type { ScreenDoorWall } from "../lib/pcaScreenDoorGeometry";
 import { OWNER_CALC_BASIS,OWNER_CALC_PANELS,ownerCalcComparison,type OwnerCalcPanelId } from '../lib/renaissanceOwnerEstimate';
 import { buildDeckModel } from '../lib/deckModel';
 import { planRenaissanceCoverWalls,spanConfigurationKey } from '../lib/renaissanceCoverWallLayout';
-import { measuredWallLabels,wallLabel,wallSystem,wallTreatment,wallUprights,wallChairRail,wallOpenView,isSolidEnclosureRoof,hasScreenWalls,hasSunroomWalls,type WallSectionChoice } from '../lib/enclosurePerimeter';
-import { screenDoorChoicesForEditing,screenDoorPrivacyConflictWalls,screenDoorSelectionForRun,screenEntriesForRun,screenRunPieces,nextScreenEntryStation } from '../lib/screenWallScope';
+import { measuredWallLabels,wallLabel,wallTreatment } from '../lib/enclosurePerimeter';
+import { screenDoorPrivacyConflictWalls,screenDoorSelectionForRun } from '../lib/screenWallScope';
+import { StudioScreenRoomEditor } from './StudioScreenRoomEditor';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { railingPhotos, coverPhotos, type PhotoReference } from '../data/consultationPhotos';
 import { hasRenaissanceReferenceChart, maxReferenceOverhangFt } from '../lib/renaissanceGuidance';
-import { effectivePcaKickPlateIn } from '../lib/pcaScreenDoorGeometry';
-import type { ConsultationProject,ScreenWallDoorChoice } from '../lib/consultationProject';
+import type { ConsultationProject } from '../lib/consultationProject';
 import { changeCoverFinishStyle, coverFinishStyleIssue } from '../lib/consultationFinishDock';
 import {
   deckVisualProducts, deckCollections, getDeckVisualProduct,
@@ -231,111 +231,6 @@ export function ManufacturerRailPicker({values,onValues}:{
     </div>
   </section>;
 }
-export function ScreenWallEntryControls({project,runs,bottom,displayWall,onChange}:{
-  project:ConsultationProject;runs:ReturnType<typeof planRenaissanceCoverWalls>['screenRuns'];bottom:number;
-  displayWall:(id:ScreenDoorWall)=>string;onChange:(changes:Partial<ConsultationProject>)=>void;
-}){
-  const doorChoices=screenDoorChoicesForEditing(project,runs);
-  const updateScreenDoor=(id:ScreenDoorWall,patch:Partial<ScreenWallDoorChoice>)=>{
-    const current=screenDoorChoicesForEditing(project,runs);
-    const run=runs.find(item=>item.id===id);
-    if(!run)return;
-    const length=Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]);
-    const before=current[id]??{enabled:false,positionInches:length*6,positionPercent:50,
-      model:project.coverDoorModel??'A-100',finish:project.coverDoorFinish??'match',
-      hinge:project.coverDoorHinge??'left',swing:project.coverDoorSwing??'out',
-      pet:project.coverDoorPet??'none',kickPlateIn:project.coverDoorKickPlateIn??8};
-    const next:Partial<Record<ScreenDoorWall,ScreenWallDoorChoice>>={...current,[id]:{...before,...patch}};
-    const primaryRun=runs.find(item=>next[item.id]?.enabled);
-    const primary=primaryRun?next[primaryRun.id]:undefined;
-    const primaryLength=primaryRun?Math.hypot(primaryRun.to[0]-primaryRun.from[0],primaryRun.to[1]-primaryRun.from[1]):0;
-    const primaryPercent=primary?.positionInches!==undefined&&primaryLength>0
-      ?primary.positionInches/(primaryLength*12)*100:primary?.positionPercent??50;
-    onChange({coverWallDoors:next,coverDoorEnabled:!!primary,
-      ...(primary&&primaryRun?{
-        coverDoorSide:primaryRun.id,coverDoorPositionPercent:primaryPercent,
-        coverDoorModel:primary.model??'A-100',coverDoorFinish:primary.finish??'match',
-        coverDoorHinge:primary.hinge??'left',coverDoorSwing:primary.swing??'out',
-        coverDoorPet:primary.pet??'none',coverDoorKickPlateIn:primary.kickPlateIn??8,
-      }:{})});
-  };
-  return <>
-          <p className="consultation-visual-note">Choose a single door or French pair on each measured wall. Entry centers follow stair openings where present.</p>
-          <div className="consultation-skirting-finish">
-            {runs.map(run=>{
-              const length=Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]);
-              const choice=doorChoices[run.id]??{enabled:false,positionInches:length*6,
-                model:project.coverDoorModel??'A-100',finish:project.coverDoorFinish??'match',
-                hinge:project.coverDoorHinge??'left',swing:project.coverDoorSwing??'out',
-                pet:project.coverDoorPet??'none',kickPlateIn:project.coverDoorKickPlateIn??8};
-              const extraEntries=Array.isArray(choice.additionalEntries)?choice.additionalEntries.filter(entry=>entry?.enabled):[];
-              const entries=[choice,...extraEntries];
-              const selectedDoors=screenEntriesForRun(project,run,runs);
-              const planned=screenRunPieces(run,bottom,false,0,selectedDoors);
-              const nextStation=nextScreenEntryStation(planned.entries,length);
-              return <div key={'screen-entry-'+run.id} className="consultation-skirting-finish" data-wall-id={run.id}>
-                <strong>{displayWall(run.id)} · {length.toFixed(2)} ft clear</strong>
-                <label className="consultation-checkbox"><input type="checkbox" checked={choice.enabled}
-                  onChange={e=>updateScreenDoor(run.id,{enabled:e.target.checked})}/>
-                  Include one PCA 3068 entry on this wall
-                </label>
-                {choice.enabled&&<>
-                  {entries.map((choice,entryIndex)=>{
-                    const stair=run.stairCentersFt?.[entryIndex];
-                    const stationIn=stair!==undefined?stair*12:choice.positionInches??length*(choice.positionPercent??50)*.12;
-                    const doorHalfIn=choice.kind==='french'?36:18;
-                    const min=doorHalfIn+1.44,max=Math.max(min,length*12-min);
-                    const update=(patch:Partial<ScreenWallDoorChoice>)=>entryIndex===0?updateScreenDoor(run.id,patch):
-                      updateScreenDoor(run.id,{additionalEntries:extraEntries.map((entry,i)=>i===entryIndex-1?{...entry,...patch}:entry)});
-                    return <fieldset key={entryIndex} className="renaissance-door-config"><legend>Entry {entryIndex+1}</legend>
-                  {stair!==undefined
-                    ?<p className="consultation-visual-note">Entry center follows the measured stair station at {(stair*12).toFixed(1)} in from this wall's start. Review clear-width and column warnings.</p>
-                    :<label>Door center from wall start (in)<input type="text" inputMode="decimal"
-                      key={stationIn} defaultValue={Number(stationIn.toFixed(2))} disabled={length*12<doorHalfIn*2+4.2}
-                      onFocus={e=>e.currentTarget.select()}
-                      onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
-                      onBlur={e=>{const raw=e.currentTarget.value.trim(),n=Number(raw);
-                        const committed=Math.min(max,Math.max(min,raw!==''&&Number.isFinite(n)?n:stationIn));
-                        e.currentTarget.value=String(Number(committed.toFixed(2)));
-                        update({positionInches:committed});}}/>
-                    </label>}
-                  <label>Door type<select value={choice.kind??'single'} onChange={e=>update({kind:e.target.value as 'single'|'french'})}>
-                    <option value="single">Single · 36″ × 80″</option><option value="french">French pair · 72″ × 80″</option>
-                  </select></label>
-                  <label>{choice.kind==='french'?'Leaf style reference':'PCA single-leaf door model'}<select value={choice.model??'A-100'}
-                    onChange={e=>update({model:e.target.value as 'A-100'|'A-500',pet:'none'})}>
-                    <option value="A-100">Canoe Creek A-100 · 3068</option><option value="A-500">Westmore A-500 · 3068</option>
-                  </select></label>
-                  <label>Door finish<select value={choice.finish??'match'} onChange={e=>update({finish:e.target.value as NonNullable<ConsultationProject['coverDoorFinish']>})}>
-                    {['match','White','Bronze','Black','Sandstone','Clay'].map(color=><option key={color} value={color}>{color==='match'?'Match wall finish':color}</option>)}
-                  </select></label>
-                  <label>Hinge side<select value={choice.hinge??'left'} onChange={e=>update({hinge:e.target.value as 'left'|'right'})}>
-                    <option value="left">Left hand</option><option value="right">Right hand</option>
-                  </select></label>
-                  <label>Door swing<select value={choice.swing??'out'} onChange={e=>update({swing:e.target.value as 'in'|'out'})}>
-                    <option value="out">Outswing</option><option value="in">Inswing</option>
-                  </select></label>
-                  <label>Integrated PCA pet door<select value={choice.pet??'none'} onChange={e=>update({pet:e.target.value as NonNullable<ConsultationProject['coverDoorPet']>})}>
-                    <option value="none">No pet door</option><option value="small">Magnador small · 6″ × 8″ opening</option>
-                    {choice.model!=='A-500'&&<><option value="medium">Magnador medium · 11″ × 13″ opening</option><option value="large">Magnador large · 13″ × 20″ opening</option></>}
-                  </select></label>
-                  {(choice.pet??'none')==='none'?<label>Kick plate height<select value={choice.kickPlateIn??8}
-                    onChange={e=>update({kickPlateIn:Number(e.target.value)})}>
-                    {[0,8,12,14,24].map(inches=><option value={inches} key={inches}>{inches===0?'No kick plate':inches+'″ kick plate'}</option>)}
-                  </select></label>:<p className="consultation-visual-note" role="status">PCA solid kick panel: <strong>{effectivePcaKickPlateIn(choice.pet??'none',choice.kickPlateIn??8)}″ automatically</strong>. The modeled panel exceeds the manufacturer's pet-door frame.</p>}
-                  {choice.kind==='french'&&<small>Confirm the French pair, astragal and inactive-leaf hardware with the supplier before ordering.</small>}
-                      {entryIndex>0&&<button type="button" className="ghost-btn small-btn" onClick={()=>updateScreenDoor(run.id,{additionalEntries:extraEntries.filter((_,i)=>i!==entryIndex-1)})}>Remove entry {entryIndex+1}</button>}
-                    </fieldset>;
-                  })}
-                  {planned.doorBlocked&&<p role="alert">An entry overlaps another opening or exceeds the wall clearance. Adjust its type or center.</p>}
-                  <button type="button" className="ghost-btn small-btn" disabled={nextStation===null||planned.doorBlocked}
-                    onClick={()=>{if(nextStation!==null)updateScreenDoor(run.id,{additionalEntries:[...extraEntries,{enabled:true,kind:'single',positionInches:nextStation*12}]});}}>Add another entry</button>
-                </>}
-              </div>;
-            })}
-          </div>
-  </>;
-}
 export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
   section?:'cover'|'screen'|'privacy';
   project:ConsultationProject;onChange:(changes:Partial<ConsultationProject>)=>void;
@@ -347,7 +242,6 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
   const wallNames=useMemo(()=>measuredWallLabels(wallModel,wallPlan.rawRuns),[wallModel,wallPlan]);
   const displayWall=(id:ScreenDoorWall)=>wallNames[id]??(id.includes(':bay-')?(wallNames[id.split(':bay-')[0]]??wallLabel(id.split(':bay-')[0] as ScreenDoorWall))+' / bay '+id.split(':bay-')[1]:wallLabel(id));
   const privacyDoorConflicts=screenDoorPrivacyConflictWalls(project,wallPlan.rawRuns);
-  const setWall=(id:typeof wallPlan.rawRuns[number]['id'],patch:WallSectionChoice)=>onChange({coverWallSections:{...project.coverWallSections,[id]:{...project.coverWallSections?.[id],...patch}}});
 
   const referenceCharted=hasRenaissanceReferenceChart(project.coverFamily);
   const maxOverhang=maxReferenceOverhangFt(project.coverFamily);
@@ -424,39 +318,16 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
             {['Moderno','Contempo','Classico'].includes(project.coverFamily)&&
               <option value="elite-add-a-room">Elite Add-A-Room · manufacturer-calculated sunroom</option>}
           </select></label>
-        {project.coverScreenStyle!=='none'&&project.coverScreenStyle&&<div className="renaissance-screen-options">
-          <strong>Enclosure sections · actual deck edges</strong>
-          <p className="consultation-visual-note">Choose open, screen or sunroom per wall. Uncovered railing remains. Each unposted screen corner shared by adjoining walls uses two 2 × 2⅞ framing members.</p>
-          {wallPlan.issues.map(issue=><p key={issue} className="consultation-visual-note" role="alert">{issue}</p>)}
-          <div className="studio-wall-cards" aria-label="Measured wall sections">
-            {wallPlan.rawRuns.map(run=><div key={run.id} className="renaissance-screen-options">
-              <strong>{displayWall(run.id)} · {Math.hypot(run.to[0]-run.from[0],run.to[1]-run.from[1]).toFixed(2)} ft</strong>
-              <label>Wall system<select value={project.coverWallSections?.[run.id]?.system??'inherit'} onChange={e=>setWall(run.id,{system:e.target.value as WallSectionChoice['system']})}>
-                <option value="inherit">Use room default</option><option value="open">Leave open</option><option value="screen">Screen room</option>
-                {isSolidEnclosureRoof(project)&&<option value="sunroom">Elite sunroom</option>}
-              </select></label>
-              {wallSystem(project,run.id)==='screen'&&<>
-                <label>Kick panel / guard<select value={wallTreatment(project,run.id)} onChange={e=>setWall(run.id,{treatment:e.target.value as WallSectionChoice['treatment']})}>
-                  <option value="integrated-kick">24″ kick panel + chair rail</option><option value="integrated-picket">Integrated picket railing</option><option value="screens-only">Screen only</option><option value="inside">Screen inside independent guard</option><option value="outside">Screen outside independent guard</option>
-                </select></label>
-                <label>Intermediate uprights<input type="number" min={0} max={24} value={wallOpenView(project,run.id)?0:wallUprights(project,run.id)} onChange={e=>setWall(run.id,{uprights:Math.max(0,Math.min(24,Math.round(Number(e.target.value)||0)))})}/></label>
-                <button type="button" className="secondary-btn small-btn" onClick={()=>{
-                  const copy={...project.coverWallSections};
-                  const patch={treatment:wallTreatment(project,run.id),uprights:wallOpenView(project,run.id)?0:wallUprights(project,run.id),chairRail:wallChairRail(project,run.id)??!wallOpenView(project,run.id)};
-                  for(const other of [...wallPlan.rawRuns.filter(w=>wallSystem(project,w.id)==='screen'),...wallPlan.screenRuns])copy[other.id]={...copy[other.id],...patch};
-                  onChange({coverWallSections:copy});
-                }}>Apply this screen style to all screen walls</button>
-                <label className="consultation-checkbox"><input type="checkbox" checked={wallChairRail(project,run.id)??!wallOpenView(project,run.id)} disabled={['integrated-kick','integrated-picket'].includes(wallTreatment(project,run.id))} onChange={e=>setWall(run.id,{chairRail:e.target.checked})}/> Intermediate chair rail</label>
-              </>}
-              {wallSystem(project,run.id)==='sunroom'&&<small>Configure windows, transom, kick and entry in Sunroom details.</small>}
-            </div>)}
-          </div>
-          {wallPlan.screenRuns.filter(w=>w.id.includes(':bay-')).map(run=><div key={run.id} className="consultation-skirting-finish">
-            <strong>{displayWall(run.id)} · {run.widthFt.toFixed(2)} ft clear</strong>
-            <label>Intermediate uprights <input type="number" min={0} max={24} value={wallOpenView(project,run.id)?0:wallUprights(project,run.id)} onChange={e=>setWall(run.id,{uprights:Number(e.target.value)})}/></label>
-            <small>Guard type follows the wall setting above. Select this clear bay in the door controls.</small>
-          </div>)}
-        </div>}
+        {project.coverScreenStyle!=='none'&&project.coverScreenStyle&&<>
+          {!!wallPlan.issues.length&&<details className="renaissance-screen-options">
+            <summary>Measured wall checks ({wallPlan.issues.length})</summary>
+            {wallPlan.issues.map(issue=><p key={issue} className="consultation-visual-note" role="alert">{issue}</p>)}
+          </details>}
+          <StudioScreenRoomEditor project={project} rawRuns={wallPlan.rawRuns} screenRuns={wallPlan.screenRuns}
+            bottom={wallPlan.bottomY} displayWall={displayWall} onChange={onChange}/>
+          {wallPlan.screenRuns.some(run=>['inside','outside'].includes(wallTreatment(project,run.id))&&screenDoorSelectionForRun(project,run,wallPlan.screenRuns))&&
+            <p className="consultation-visual-note" role="status">Independent screen doors need an approved stair opening or railing gate.</p>}
+        </>}
         </>}{section==='privacy'&&<div className="renaissance-screen-options">
           <strong>Renaissance 2026 shade-tube privacy walls</strong>
           <p className="consultation-visual-note">Choose individual sides. Each privacy wall REPLACES the Dolce screen on that side; no mesh overlap. Manufacturer 2″ shade tubes, 2.1″ receiver channels and spacers use 2″, 4″ or 6″ clear gaps. Structural spans and full stock cuts require review.</p>
@@ -502,29 +373,6 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
               }}>Clear PCA entry on {displayWall(id)}</button>)}
             </p>}
         </div>}
-        {section==='screen'&&hasSunroomWalls(project)&&<div className="renaissance-screen-options">
-          <strong>Elite Add-A-Room · insulated glass windows and Prime entry</strong>
-          <p className="consultation-visual-note">The full Elite Sunroom section editor, finishes, doors and per-wall measurements appear below the cover options. This replaces Dolce mesh and uses the original Admin Sunrooms material engine.</p>
-        </div>}
-
-        {section==='screen'&&project.coverScreenStyle==='dolce-open-view'&&
-          <p className="consultation-visual-note">Open-view has no intermediate vertical mullions. Structural corner posts remain.</p>}
-        {section==='screen'&&hasScreenWalls(project)&&<div className="renaissance-screen-options">
-          <strong>Per-wall Dolce screen entries</strong>
-          <label>Screen / railing arrangement
-            <select value={project.coverScreenRailTreatment??'integrated-kick'}
-              onChange={e=>onChange({coverScreenRailTreatment:e.target.value as
-                NonNullable<ConsultationProject['coverScreenRailTreatment']>})}>
-              <option value="integrated-kick">Integrated Dolce kick panel — no overlapping railing</option>
-              <option value="integrated-picket">Integrated Dolce pickets — no overlapping railing</option>
-              <option value="inside">Screen mounted inside independent deck railing</option>
-              <option value="outside">Screen mounted outside independent deck railing</option>
-              <option value="screens-only">Full-height screen only — omit perimeter railing</option>
-            </select></label>
-          <ScreenWallEntryControls project={project} runs={wallPlan.screenRuns} bottom={wallPlan.plan.deckHeightFt} displayWall={displayWall} onChange={onChange}/>
-          {['inside','outside'].includes(project.coverScreenRailTreatment??'integrated-kick')&&wallPlan.screenRuns.some(run=>screenDoorSelectionForRun(project,run,wallPlan.screenRuns))&&
-            <small className="consultation-visual-note" role="status">Independent screen doors do not remove deck guardrails. Align access with an approved stair opening or separately reviewed railing gate.</small>}
-        </div>}
 
       </div>
       {section==='cover'&&<><div className="consultation-skirting-finish">
@@ -539,7 +387,7 @@ export function ManufacturerCoverPicker({project,onChange,section='cover'}:{
             onChange={e=>onChange({coverHeightFt:Number(e.target.value)})}/></label>
       </div>
       <p className="consultation-visual-note">Outside roof dimensions including overhangs: {wallPlan.plan.roofWidthFt.toFixed(2)} ft wide × {wallPlan.plan.roofProjectionFt.toFixed(2)} ft projection.</p>
-      {hasInsulatedPanels&&<StudioRoofPanelControls project={project} spanFt={wallPlan.plan.gable?wallPlan.plan.roofProjectionFt:wallPlan.plan.roofWidthFt} onChange={onChange}/>}
+      {hasInsulatedPanels&&<StudioRoofPanelControls project={project} frame={wallPlan} onChange={onChange}/>}
       <details className="consultation-subsettings">
         <summary>Structural layout options · post placement & roof overhangs</summary>
         <div className="consultation-subsettings-content consultation-skirting-finish">

@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "EZTakeoff",
+  "short_name": "EZTakeoff",
+  "description": "Design, construction drawings and material takeoff from S&S Design Build.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b342e",
+  "theme_color": "#0b342e",
+  "icons": [
+    { "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/brand/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -175,7 +175,7 @@ const board=read('src/components/visual3d/ManufacturerDeck3D.tsx');
 const stair=read('src/components/visual3d/DeckStairAssembly3D.tsx');
 const skirt3d=read('src/components/visual3d/DeckSkirting3D.tsx');
 const rails=read('src/components/visual3d/ManufacturerRailing3D.tsx');
-const picks=read('src/components/ConsultationVisualPickers.tsx');
+const screenEditor=read('src/components/StudioScreenRoomEditor.tsx');
 const studio=read('src/components/ConsultationStudio.tsx')+read('src/components/ConsultationDetailsPanel.tsx');
 const designer=read('src/components/DeckDesigner.tsx');
 const downspout=read('src/components/visual3d/RenaissanceExtrusions.tsx');
@@ -187,7 +187,7 @@ assert.ok(door.includes('PCA-Magnador-'));
 assert.ok(rails.includes('screenIntegrated?[]'));
 assert.ok(rails.includes('{wooden&&<Beam'),
   'Unrelated S&S standard wood railing top-profile must be preserved');
-assert.ok(render.includes('showDolceStandardIntermediateRail(openView,treatment)') &&
+assert.ok(render.includes('dolceScreenStyleSetout(Math.hypot(dx,dz),openView,treatment,chairRail)') &&
   render.includes('integrated-Dolce-guard-picket-panel'),
   'No redundant standard mid-rail in integrated Dolce picket screen');
 const coverWalls=read('src/lib/renaissanceCoverWallLayout.ts');
@@ -219,7 +219,7 @@ const railLayout=read('src/lib/railingLayout.ts');
 assert.ok(railLayout.includes('[...stairCuts,...extraOpenings]') &&
   !rails.includes('screenDoorOpenings') && !rails.includes('doorEdge=screenDoorSide'),
   'PCA screen entry MUST NOT automatically leave an unguarded deck edge');
-assert.ok(picks.includes('Independent screen doors do not remove deck guardrails'),
+assert.ok(screenEditor.includes('Keep required deck guards at screen doors'),
   'Consultation UI must communicate independent door vs required guardrail access');
 assert.ok(railLayout.includes('subtractRailingOpenings')&&!railLayout.includes('screenDoorOpenings'),
   'Screen access never independently erases an existing deck guardrail');
@@ -238,8 +238,8 @@ assert.ok(downspout.includes('routedDownspoutSections')&&
   'Authentic A/B elbows must be hollow swept transitions between cut straight pipe');
 assert.ok(studio.includes('viewportHeight={viewportHeight}'));
 assert.ok(studio.includes('Stair fascia edge'));
-assert.ok(picks.includes('PCA single-leaf door model')&&
-  picks.includes('Add another entry')&&picks.includes('French pair'),
+assert.ok(screenEditor.includes('PCA single-leaf door model')&&
+  screenEditor.includes('Add another entry')&&screenEditor.includes('French pair'),
   'Per-wall sales editor exposes the verified single-leaf PCA 3068 choices');
 assert.ok(designer.includes('railingFeedback')&&designer.includes('NO RAIL'));
 

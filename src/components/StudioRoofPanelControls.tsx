@@ -1,14 +1,15 @@
 import type { ConsultationProject } from '../lib/consultationProject';
 import { serializeFanSelections } from '../lib/patioLayout';
-import { studioRoofPanelLayout } from '../lib/studioOverheadLayout';
+import { studioRoofPanelLayout, type RoofPanelFrame } from '../lib/studioOverheadLayout';
 
-export function StudioRoofPanelControls({project, spanFt, onChange}: {
+export function StudioRoofPanelControls({project, frame, onChange}: {
   project: ConsultationProject;
-  spanFt: number;
+  frame: RoofPanelFrame;
   onChange: (changes: Partial<ConsultationProject>) => void;
 }) {
   const values = project.values;
-  const layout = studioRoofPanelLayout(project, spanFt);
+  const {plan} = frame;
+  const layout = studioRoofPanelLayout(project, plan.gable ? plan.roofProjectionFt : plan.roofWidthFt, 0, frame);
   const {fixtureCount,count} = layout;
   const save = (patch: ConsultationProject['values']) => onChange({values: {...values, ...patch}});
   return <fieldset className="consultation-skirting-finish">

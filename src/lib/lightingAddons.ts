@@ -505,7 +505,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       const trusses=plan.gable?plan.gableTrussStationsFt.map(z=>z+roofBack):plan.projectionTrussStationsFt.map(x=>x+xMid);
       const clearTrusses=(x:number,z:number,clearFt:number)=>trusses.every(t=>Math.abs(t-(plan.gable?z:x))>clearFt);
       const fanDiameter=52/12,fanRadius=fanDiameter/2,fanSites:V2[]=[];
-      const fanPanelPlan=!trussFan?studioRoofPanelLayout(project,plan.gable?plan.roofProjectionFt:plan.roofWidthFt,settings.patioFanCount):null;
+      const fanPanelPlan=!trussFan?studioRoofPanelLayout(project,plan.gable?plan.roofProjectionFt:plan.roofWidthFt,settings.patioFanCount,cover):null;
       const roofLeft=xMid-plan.roofWidthFt/2,usedPanels=new Set<string>();
       if(!trussFan&&settings.patioFanCount&&(!fanPanelPlan||!fanPanelPlan.supported))issues.push('Panel-mounted fan needs an approved modular fan-beam layout; non-6-inch modular widths require supplier layout review.');
       const fanDrop=settings.patioFanMount==='low-profile'?8/12:1;
@@ -540,10 +540,10 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
             // mounting position. When the symmetric first pass cannot fit all
             // fans, try legitimate stations along each independent fan beam.
             const spread=(lo:number,hi:number,wanted:number)=>[wanted,lo,hi,...Array.from({length:Math.max(0,Math.floor((hi-lo)*2))},(_,i)=>lo+(i+1)*.5)].filter(v=>v>=lo-1e-8&&v<=hi+1e-8);
-            const available=alternate&&!custom&&!trussFan?slots.flatMap(slot=>plan.gable?
+            const available=alternate&&!custom?slots.flatMap(slot=>plan.gable?
               spread(slot.x<xMid?left+fanMargin:Math.max(xMid+.3,left+fanMargin),slot.x<xMid?Math.min(xMid-.3,right-fanMargin):right-fanMargin,slot.x).map(x=>({...slot,x})):
               spread(rear+fanMargin,front-fanMargin,slot.z).map(zz=>({...slot,z:zz}))):slots;
-            const targetZ=alternate&&!custom&&!trussFan&&!plan.gable?(row*cols+col)%2===0?rear+fanMargin:front-fanMargin:z;
+            const targetZ=alternate&&!custom&&!plan.gable?(row*cols+col)%2===0?rear+fanMargin:front-fanMargin:z;
             const choices=[...available].sort((a,b)=>Math.hypot(a.x-desiredX,a.z-targetZ)-Math.hypot(b.x-desiredX,b.z-targetZ));
             const chosen=choices.find(({x,z:zz,key})=>!usedPanels.has(key)&&x-fanRadius>=left+1-1e-8&&x+fanRadius<=right-1+1e-8&&zz-fanRadius>=rear+1-1e-8&&zz+fanRadius<=front-1+1e-8&&containsDisc([x,zz],fanRadius,footprint)&&
               (!isClassico||trussFan||clearTrusses(x,zz,RENAISSANCE_TRUSS.outsideWidthIn/24+.15))&&
@@ -557,7 +557,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       }
       };
       placeFans(false);
-      if(!trussFan&&fanSites.length<settings.patioFanCount&&!Array.from({length:settings.patioFanCount},(_,i)=>fixtureCustomPosition(values,'patioFan',i)).some(Boolean)){
+      if((!trussFan||isClassico&&settings.patioFanCount>=3)&&fanSites.length<settings.patioFanCount&&!Array.from({length:settings.patioFanCount},(_,i)=>fixtureCustomPosition(values,'patioFan',i)).some(Boolean)){
         const initialSites=[...fanSites],initialMaterials=[...fanBeamMaterials];
         fanSites.length=0;fanBeamMaterials.length=0;usedPanels.clear();placeFans(true);
         if(fanSites.length<=initialSites.length){fanSites.splice(0,fanSites.length,...initialSites);fanBeamMaterials.splice(0,fanBeamMaterials.length,...initialMaterials);}

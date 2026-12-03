@@ -1,12 +1,13 @@
 import {ClientReviewPage} from './components/ClientReviewPage';
 import {StaffInvitation} from './components/StaffInvitation';
 import {ConstructionPreferencesDialog} from './components/ConstructionPreferencesDialog';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { ServiceWorkspacePage } from './pages/ServiceWorkspacePage';
 import { SERVICES } from './data/services';
 import { ThemeToggle } from './components/ThemeToggle';
 import { ConsultationStudio } from './components/ConsultationStudio';
+import { EZTakeoffLogo } from './components/EZTakeoffLogo';
 
 function WorkspaceChooser(){
   return <div className="workspace-chooser">
@@ -31,6 +32,8 @@ export default function App() {
   const onSales=location.pathname.startsWith('/consultation');
   const onHome=location.pathname==='/';
   const [settingsOpen,setSettingsOpen]=useState(false);
+  const [menuOpen,setMenuOpen]=useState(false);
+  const serviceTabs=useRef<HTMLElement>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const stored = window.localStorage.getItem('sns-theme');
     return stored === 'dark' ? 'dark' : 'light';
@@ -40,6 +43,14 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem('sns-theme', theme);
   }, [theme]);
+  useEffect(() => {
+    const nav=serviceTabs.current;
+    const active=nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if(nav&&active&&nav.scrollWidth>nav.clientWidth){
+      nav.scrollLeft+=active.getBoundingClientRect().left-nav.getBoundingClientRect().left-
+        (nav.clientWidth-active.offsetWidth)/2;
+    }
+  }, [location.pathname]);
 
   if(location.pathname==='/review')return <ClientReviewPage/>;
   if(location.pathname==='/staff/invite')return <StaffInvitation/>;
@@ -48,23 +59,27 @@ export default function App() {
       <a href="#workspace-content" className="workspace-skip">Skip to workspace</a>
       <header className="topbar">
         <div className="brand-card brand-panel topbar-brand">
-          <div className="brand-logo-wrap">
-            <img src="/ss-logo.png" alt="S&S Design Build" className="brand-logo" />
-          </div>
+          <Link className="ez-brand-home" to="/" aria-label="EZTakeoff home">
+            <EZTakeoffLogo decorative />
+          </Link>
           <div className="topbar-copy">
             <p className="eyebrow">EZTakeoff · Design & Takeoff</p>
             <h1>S&amp;S Design Build</h1>
           </div>
-          <div className="topbar-mode-actions">
-            <button type="button" className="ghost-btn small-btn" onClick={()=>setSettingsOpen(true)}>Construction settings</button>
-            {!onHome&&<Link to="/" className="ghost-btn small-btn">Change workspace</Link>}
-            <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} />
+          <button type="button" className="workspace-menu-trigger" aria-label="Workspace menu" aria-expanded={menuOpen}
+            aria-controls="workspace-actions" onClick={()=>setMenuOpen(open=>!open)}>⋯</button>
+          <div className="topbar-mode-actions" id="workspace-actions" data-open={menuOpen}>
+            <button type="button" className="ghost-btn small-btn" onClick={()=>{setMenuOpen(false);setSettingsOpen(true);}}>Construction settings</button>
+            {!onHome&&<Link to="/" className="ghost-btn small-btn" onClick={()=>setMenuOpen(false)}>Change workspace</Link>}
+            <ThemeToggle theme={theme} onToggle={() => {
+              setTheme((current) => current === 'light' ? 'dark' : 'light');setMenuOpen(false);
+            }} />
           </div>
         </div>
       </header>
 
       {!onSales&&!onHome&&<div className="tabs-sticky-wrap">
-        <nav className="nav-group nav-tabs">
+        <nav className="nav-group nav-tabs" ref={serviceTabs} aria-label="Takeoff services">
           {SERVICES.map((service) => (
             <NavLink
               key={service.slug}

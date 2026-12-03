@@ -87,8 +87,77 @@ for(const scenario of [
  assert.ok(axes[0].sourcePartId.endsWith(plane.toUpperCase()));
  assert.ok(Math.abs(Math.abs(axes[0].b.x-axes[0].a.x)*e.scale/72-measured.roofWidthFt*6)<.0001,'axis terminates at ridge');
 }
+for (const roofStyle of ['studio', 'gable']) for (const attachment of ['panel', 'truss']) for (const count of [2, 3]) {
+  const v = {...panelValues, patioFanCount: count, fanBeamCount: 0, patioFanAttachment: attachment, patioFanMount: 'low-profile'};
+  const p = {...panelProject, values:v, coverFamily:'Classico', coverWidthFt:18, coverProjectionFt:12, coverHeightFt:10, coverRoofStyle:roofStyle};
+  const handoff = createEstimateHandoff(p), d = buildProjectConstructionDrawingSet(v, [], {mode:'crew', project:p});
+  const fans = handoff.addOns.fixtures.filter(f => f.category === 'fan');
+  assert.equal(fans.length, count, 'Classico roof places each feasible selected fan');
+  const stock = handoff.materials.filter(r => r.name === 'Fan-beam insulated roof panel');
+  const axes = d.sheets.find(s => s.id === 'E101').entities.filter(e => e.sourcePartId?.startsWith('E-FAN-BEAM'));
+  assert.equal(stock.length, attachment === 'panel' ? count : 0);
+  assert.equal(axes.length, stock.length, 'Each ordered fan-beam panel has an actual CAD axis');
+  for(const f of fans)assert.equal(!!f.panelSupport, attachment === 'panel');
+}
+const constrained = {...panelProject, coverFamily:'Classico', coverWidthFt:10, coverProjectionFt:8,
+  values:{...panelValues, patioFanCount:3, fanBeamCount:0, patioFanAttachment:'panel'}};
+assert.ok(createEstimateHandoff(constrained).blockers.some(i=>i.includes('of 3 selected 52-inch fan')));
+
+const { ariaShadeTubeStations, RENAISSANCE_ANONYMIZED_REFERENCE_CASES } = load('src/lib/renaissanceManufacturer');
+const { buildEnclosureConstructionSheets } = load('src/lib/constructionEnclosureCad');
+const coverReview = [];
+for (const reference of RENAISSANCE_ANONYMIZED_REFERENCE_CASES) {
+  const roofValues = { ...values, deckShape: JSON.stringify([{x:0,y:0},{x:20,y:0},{x:20,y:18},{x:0,y:18}]), stairCount: 0,
+    patioCanLightCount: 0, patioFanCount: 0, fanBeamCount: 0 };
+  const p = {
+    ...initial, values: roofValues, coverFamily: reference.family, coverFraming: reference.variant, coverRoofStyle: reference.roofStyle,
+    coverMount: reference.mount, coverWidthFt: reference.frameWidthFt, coverProjectionFt: reference.frameProjectionFt,
+    coverHeightFt: reference.postHeightFt, coverScreenStyle: 'none', coverPostCount: reference.frontPosts,
+    ...(reference.id === 'moderno-sd-dolce' ? {coverPrivacyWallGaps: {front: 4}, coverPrivacyMount: {front: 'inside'},
+      coverPrivacyWallExtents:{front:{startPct: 20, endPct: 80, bottomFt: 1, topFt: 7}}} : {}),
+  };
+  const cover = planRenaissanceCoverWalls(buildDeckModel(roofValues), p, [0,0], 5);
+  const review = buildEnclosureConstructionSheets(roofValues, p);
+  const [plan, front, side] = review.sheets;
+  const exists = (sheet, prefix) => sheet.entities.some(e => e.sourcePartId?.startsWith(prefix));
+  assert.equal(exists(plan, 'E-RECEIVER'), cover.plan.attached);
+  assert.equal(exists(side, 'E-RECEIVER'), cover.plan.attached);
+  assert.equal(exists(front, 'E-FRONT-KING'), cover.plan.gable);
+  assert.equal(exists(plan, 'E-ROOF-RIDGE'), cover.plan.gable);
+  assert.equal(front.entities.filter(e => e.type === 'polyline' && e.sourcePartId?.startsWith('E-FRONT-HEADER-')).length,
+    cover.frontPosts.length + 1, 'Header is drawn in true side-clipped spans between the post faces');
+  if (['Aria', 'Fresco'].includes(reference.family)) {
+    assert.equal(plan.entities.filter(e => e.type === 'line' && e.sourcePartId?.startsWith('E-TRUSS-')).length, cover.plan.projectionTrussStationsFt.length);
+  }
+  if (reference.family === 'Aria') {
+    const tubes = plan.entities.filter(e => e.type === 'line' && e.sourcePartId?.startsWith('E-SHADE-TUBE-'));
+    const stations = ariaShadeTubeStations(cover.plan.roofProjectionFt);
+    assert.equal(tubes.length, stations.length);
+    const origin = plan.entities.find(e => e.sourcePartId === 'E-ROOF').points[0].y;
+    tubes.forEach((tube, i) => assert.ok(Math.abs((tube.a.y - origin) * plan.scale / 864 - stations[i]) < 1e-8));
+  }
+  if (p.coverPrivacyWallGaps?.front) {
+    const privacy = review.sheets.find(s => s.id === 'E-P01');
+    assert.ok(exists(plan, 'E-PRIVACY-FRONT'));
+    assert.equal(privacy.entities.filter(e => e.sourcePartId?.startsWith('E-PRIVACY-FRONT-U')).length, 2);
+    const tubes = privacy.entities.filter(e => e.sourcePartId?.startsWith('E-PRIVACY-FRONT-T'));
+    assert.ok(tubes.length > 10);
+    for (let i = 1; i < tubes.length; i++) {
+      assert.ok(Math.abs((tubes[i - 1].points[3].y - tubes[i].points[0].y) * privacy.scale / 72 - 4) < 1e-7);
+    }
+    assert.ok(buildProjectConstructionDrawingSet(roofValues, [], { mode: 'crew', project: p }).sheets.some(s => s.id === privacy.id));
+  }
+  if (process.env.CAD_QA_DIR) {
+    const full = buildProjectConstructionDrawingSet(roofValues, [], { mode: 'crew', project: p });
+    coverReview.push([reference.id, {...full, sheets: full.sheets.filter(s => s.purpose === 'cover')}]);
+  }
+}
 if (process.env.CAD_QA_DIR) {
   const dir = path.resolve(process.env.CAD_QA_DIR); fs.mkdirSync(dir, {recursive:true});
+  for (const [id, coverSet] of coverReview) {
+    fs.writeFileSync(path.join(dir, id + '.pdf'), constructionVectorPdf(coverSet));
+    fs.writeFileSync(path.join(dir, id + '.dxf'), constructionDxf(coverSet));
+  }
   fs.writeFileSync(path.join(dir, 'construction-enclosure.pdf'), pdf);
   fs.writeFileSync(path.join(dir, 'construction-enclosure.dxf'), dxf);
   fs.writeFileSync(path.join(dir, 'construction-enclosure-manifest.json'), JSON.stringify({sheets:set.sheets.map(s=>({id:s.id,title:s.title,scale:s.scale})),
@@ -96,4 +165,4 @@ if (process.env.CAD_QA_DIR) {
     materials:items.map(i=>({name:i.name,quantity:i.quantity,label:materialDrawingLabel(i)}))},null,2));
   fs.writeFileSync(path.join(dir, 'construction-enclosure-assembly.json'), JSON.stringify(assembly));
 }
-console.log('PASS Studio CAD: saved project context, clear wall widths, no ghost rails, all ceiling fixtures, native print layouts and enclosure dimensions');
+console.log('PASS Studio CAD: saved project context, clear walls, fixtures, native layouts and seven Renaissance frame/roof/privacy cases');

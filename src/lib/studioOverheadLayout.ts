@@ -1,20 +1,23 @@
-import {buildPatioPanelLayout} from './patioLayout';
+import {buildPatioPanelLayout,type FanSlot} from './patioLayout';
 import {planInsulatedRoofPanels} from './renaissanceRoofGeometry';
 import type {ConsultationProject} from './consultationProject';
 import type {RoofPanelLayout} from './renaissanceRoofGeometry';
-import type {RenaissanceFramePlan} from './renaissanceManufacturer';
+import {RENAISSANCE_TRUSS,type RenaissanceFramePlan} from './renaissanceManufacturer';
+import type {planRenaissanceCoverWalls} from './renaissanceCoverWallLayout';
 import type {LightingFixture} from './lightingAddons';
 export type FixturePoint=readonly [number,number];
+export type RoofPanelFrame = Pick<ReturnType<typeof planRenaissanceCoverWalls>,
+  'plan'|'xMid'|'frameLeft'|'frameRight'|'theoreticalBack'|'back'|'frameFront'>;
 
 /** Same inch-accurate 2/4-ft modules, closure cuts, and discrete fan slots as
  * Admin Takeoff. Gable callers use projection as the module span on each
  * roof half. */
-export function studioFanBeamLayout(width:number,count:number,preferredPanelFt=4,serializedSelections=''){
+export function studioFanBeamLayout(width:number,count:number,preferredPanelFt=4,serializedSelections='',allowed?:(slot:FanSlot)=>boolean){
  const normal=planInsulatedRoofPanels(width,48);
  const panelWidth=preferredPanelFt===2?2:4;
  const targetCount=Math.min(4,Math.max(0,Math.round(Number(count)||0)));
  if(width<2||width>120||Math.abs(width*12-Math.round(width*12))>1e-6)return {roof:normal,slots:[],fanOptions:[],selectedFanOptions:[],pieces:[],notes:[],supported:false};
- const layout=buildPatioPanelLayout(width,panelWidth,targetCount,serializedSelections);
+ const layout=buildPatioPanelLayout(width,panelWidth,targetCount,serializedSelections,allowed);
  const selectedFanOptions=layout.selectedFanOptions.filter(slot=>{
   const p=layout.pieces[slot.pieceIndex];return p?.widthIn===24||p?.widthIn===48;
  });
@@ -25,7 +28,7 @@ export function studioFanBeamLayout(width:number,count:number,preferredPanelFt=4
 
 /** The saved takeoff selections flow through the editable Studio copy. A
  * selected fan always gets a corresponding discrete panel support slot. */
-export function studioRoofPanelLayout(project:ConsultationProject,width:number,fallbackFanCount=0){
+export function studioRoofPanelLayout(project:ConsultationProject,width:number,fallbackFanCount=0,cover?:RoofPanelFrame){
  const values=project.values;
  const configured=Math.max(0,Math.round(Number(values.fanBeamCount)||0));
  const trussMounted=project.coverFamily==='Fresco'||(project.coverFamily==='Classico'&&values.patioFanAttachment!=='panel');
@@ -33,7 +36,20 @@ export function studioRoofPanelLayout(project:ConsultationProject,width:number,f
  const count=Math.min(4,Math.max(configured,fixtureCount));
  const preferred=Number(values.panelWidth??values.patioPanelWidthFt??4)===2?2:4;
  const selections=String(values.fanBeamSelections??values.patioFanBeamSelections??'');
- return {...studioFanBeamLayout(width,count,preferred,selections),fixtureCount,count};
+ const frame=cover?.plan;
+ const allowed=cover&&frame?.family==='Classico'&&fixtureCount>0?(slot:FanSlot)=>{
+  const station=slot.centerIn/12;
+  const trussStations=frame.gable?frame.gableTrussStationsFt:frame.projectionTrussStationsFt.map(x=>x+width/2);
+  const keepClear=RENAISSANCE_TRUSS.outsideWidthIn/24+.15;
+  // Ceiling stem must clear the physical truss. The blade envelope also
+  // needs the 18-inch wall clearance used by the fixture layout.
+  const clearance=52/24+1.5;
+  const origin=frame.gable?cover.theoreticalBack-frame.rearOverhangFt:cover.xMid-width/2;
+  const near=(frame.gable?cover.back:cover.frameLeft)-origin;
+  const far=(frame.gable?cover.frameFront:cover.frameRight)-origin;
+  return station>=near+clearance-1e-8&&station<=far-clearance+1e-8&&trussStations.every(x=>Math.abs(x-station)>keepClear);
+ }:undefined;
+ return {...studioFanBeamLayout(width,count,preferred,selections,allowed),fixtureCount,count};
 }
 
 export function studioPanelStock(project:ConsultationProject,plan:RenaissanceFramePlan,layout:ReturnType<typeof studioRoofPanelLayout>,fixtures:readonly LightingFixture[]){
@@ -62,9 +78,9 @@ export function studioPanelStock(project:ConsultationProject,plan:RenaissanceFra
  }
  return panels;
 }
-export function studioRoofModules(project:ConsultationProject,width:number){
+export function studioRoofModules(project:ConsultationProject,width:number,frame?:RoofPanelFrame){
  const panel=project.coverFamily!=='Fresco';
- return panel?studioRoofPanelLayout(project,width).roof:planInsulatedRoofPanels(width,48);
+ return panel?studioRoofPanelLayout(project,width,0,frame).roof:planInsulatedRoofPanels(width,48);
 }
 export function fixtureCustomPosition(values:ConsultationProject['values'],prefix:'patioFan'|'patioCanLight',index:number):FixturePoint|null{
  if(values[`${prefix}Custom${index}`]!==true&&values[`${prefix}Custom${index}`]!=='true')return null;

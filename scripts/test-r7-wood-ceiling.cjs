@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),load=require('./load-project-ts.cjs'),THREE=require('three');
 const {planWoodRoof}=load('src/lib/woodRoofModel');
-const {woodPartTriangles}=load('src/lib/woodRoofMesh');
+const {woodGrainTexture,woodPartTriangles,woodSolidBatches}=load('src/lib/woodRoofMesh');
 const {woodKStyleProfile}=load('src/lib/woodKStyleProfile');
 const {sanitizeConstructionPreferences,projectConstructionPreferences}=load('src/lib/constructionPreferences');
 const base={woodRoofEnabled:true,woodWidthFt:16,woodDepthFt:12,woodClearHeightFt:10,woodPitch:4,woodRakeFt:0,woodPostBays:2,woodRoofMount:'freestanding',woodRoofCover:'metal',woodCeiling:'tongue-groove',woodPostWrap:'cedar',woodBeamWrap:'pvc',woodGutter:true,woodGutterDiaIn:6,woodFans:0,woodLights:0,woodOutlets:0};
@@ -36,5 +36,35 @@ for(const direction of ['up-slope','cross-slope'])for(const thickness of [.5,.75
   for(const vertex of shoulders)near(vertex[1],a[1]+(vertex[2]-a[2])*slope-(5.5+thickness)/12*factor+.0625/12);
  }
 }
+for(const shape of ['gable','lean-to'])for(const plane of ['sloped','flat'])for(const direction of ['up-slope','cross-slope']){
+ const model=planWoodRoof({...base,woodRoofShape:shape,woodCeilingPlane:plane,woodCeilingDirection:direction});
+ const boards=model.parts.filter(part=>part.kind==='ceiling');
+ const slopeAxis=shape==='gable'?0:2;
+ const widthAxis=direction==='cross-slope'?slopeAxis:2-slopeAxis;
+ const [batch,...other]=woodSolidBatches(boards);
+ assert.equal(other.length,0);assert.ok(batch.boardFace&&batch.grain);
+ const {position:vertices,uv,color}=batch.geometry.attributes;
+ assert.equal(color.count,vertices.count);
+ assert.ok(new Set(color.array).size>1,'neighboring boards should show natural tone variation');
+ let index=0;
+ for(const board of boards){
+  const {lo,hi}=bounds(board);
+  for(const i of woodPartTriangles(board).flat()){
+   const point=board.vertices[i];
+   near(vertices.getX(index),point[0],1e-5);
+   near(vertices.getY(index),point[1],1e-5);
+   near(vertices.getZ(index),point[2],1e-5);
+   near(uv.getY(index),(point[widthAxis]-lo[widthAxis])/(hi[widthAxis]-lo[widthAxis]),1e-6);
+   index++;
+  }
+ }
+ assert.equal(index,vertices.count);
+ batch.geometry.dispose();
+}
+const ceilingGrain=woodGrainTexture(true),{data,width,height}=ceilingGrain.image;
+const mean=y=>data.subarray(y*width*4,(y+1)*width*4).filter((_,i)=>i%4===0).reduce((sum,v)=>sum+v,0)/width;
+assert.equal(ceilingGrain.wrapT,THREE.ClampToEdgeWrapping);
+assert.ok(mean(height/2)-Math.max(mean(0),mean(height-1))>70,'both measured board reveals must remain distinct');
+ceilingGrain.dispose();
 assert.deepEqual(sanitizeConstructionPreferences({woodStock2x6:'20,8,8,12',woodPostSize:'8x8',approval:'approved',woodBeamPlies:4,footingDepthIn:18}),{woodPostSize:'8x8',footingDepthIn:18,woodStock2x6:'8,12,20'});assert.equal(projectConstructionPreferences().woodCeilingPlane,'sloped');
-console.log(`PASS R7: ${solidCount} closed ceiling solids, two roof families, three pitches, preserved flat option, K-style nominal envelope, construction preference validation.`);
+console.log(`PASS R7: ${solidCount} closed ceiling solids, flat/sloped board-width grain and reveals, two roof families, three pitches, K-style nominal envelope, construction preference validation.`);

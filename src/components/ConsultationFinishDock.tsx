@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { DraftNumberInput } from './DraftNumberInput';
 import type { ConsultationProject } from '../lib/consultationProject';
 import {
   deckVisualProducts, deckCollections, getDeckVisualProduct, selectableRailProducts,
@@ -35,7 +36,7 @@ interface DockChoice {
   visual?:'label';
   grain?:boolean;
 }
-type AddonMode='wood-roof'|'fans'|'can-lights'|'post'|'post-cap'|'stair'|'deck';
+type AddonMode='fans'|'can-lights'|'outlets'|'post'|'post-cap'|'stair'|'deck';
 const human=(value:string)=>value.replace(/-/g,' ').replace(/\b\w/g,letter=>letter.toUpperCase());
 const boardName=(value:string)=>{
   const board=getDeckVisualProduct(value);
@@ -145,13 +146,12 @@ export interface ConsultationFinishDockProps {
   onRequestDetails?:(section:string)=>void;
   details?:ReactNode;
   detailSection?:string|null;
-  woodLighting?:ReactNode;
   onShowFinishes?:()=>void;
 }
 
 /** A compact catalog at the bottom of the live 3D workbench. Every selection
  * updates the same saved project values used by drawings and takeoff. */
-export function ConsultationFinishDock({project,onChange,onRequestDetails,details,detailSection,woodLighting,onShowFinishes}:ConsultationFinishDockProps){
+export function ConsultationFinishDock({project,onChange,onRequestDetails,details,detailSection,onShowFinishes}:ConsultationFinishDockProps){
   const uid=useId().replace(/:/g,'');
   const [activeId,setActiveId]=useState('deck');
   const [revealed,setRevealed]=useState<FinishDockCategory|null>(null);
@@ -400,50 +400,62 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     </label>;
     note='Sika manufacturer references. Pattern and color preview is approximate; verify a physical sample.';
   }else if(active.category==='add-ons'){
-    const addonMode:AddonMode=mode==='wood-roof'&&woodLighting?'wood-roof':['fans','can-lights','post','post-cap','stair','deck'].includes(mode)?mode as AddonMode:'post';
+    const wood=values.woodRoofEnabled===true||values.woodRoofEnabled==='true';
+    const addonMode:AddonMode=['fans','can-lights','post','post-cap','stair','deck'].includes(mode)||wood&&mode==='outlets'?mode as AddonMode:'post';
     controls=<ModeButtons value={addonMode} onChange={setMode} label="Add-on category" items={[
-      ...(woodLighting?[{id:'wood-roof',label:'Roof fixtures'}]:[{id:'fans',label:'Fans'},{id:'can-lights',label:'Can lights'}]),{id:'post',label:'Post lights'},
+      {id:'fans',label:wood?'Ceiling fans':'Fans'},{id:'can-lights',label:'Can lights'},
+      ...(wood?[{id:'outlets',label:'Outlets'}]:[]),{id:'post',label:'Post lights'},
       {id:'post-cap',label:'Post caps'},{id:'stair',label:'Riser lights'},{id:'deck',label:'Deck lights'},
     ]}/>;
-    if(addonMode==='wood-roof'){
-      selectedTitle='Roof fixtures';selectedDetail='Fans and recessed lighting';
+    if(addonMode==='outlets'){
+      selectedTitle='Post outlets';
+      extra=<div className="finish-dock-inline-settings">
+        <label className="finish-dock-inline-setting">Quantity <DraftNumberInput min={0} max={20} step={1}
+          value={Number(values.woodOutlets??0)}
+          onValueChange={value=>updateValues({woodOutlets:Math.round(clamp(value,0,20))},'Outlet quantity updated')}/></label>
+      </div>;
     }else if(addonMode==='fans'||addonMode==='can-lights'){
       const fan=addonMode==='fans',availability=getOverheadAddonAvailability(project);
-      const enabled=fan?availability.fans:availability.canLights;
-      const countKey=fan?'patioFanCount':'patioCanLightCount',finishKey=fan?'patioFanFinish':'patioCanLightFinish';
+      const enabled=wood||(fan?availability.fans:availability.canLights);
+      const countKey=wood?(fan?'woodFans':'woodLights'):(fan?'patioFanCount':'patioCanLightCount');
+      const finishKey=wood?'woodFixtureFinish':fan?'patioFanFinish':'patioCanLightFinish';
+      const maxCount=wood?(fan?12:40):fan?4:24;
+      const lightKey=wood?'woodFanLight':'patioFanLight';
       const layoutKey=fan?'patioFanLayout':'patioCanLightLayout';
-      selected=getOverheadAddonFinish(values,fan?'fan':'can-light');
+      selected=wood?(values.woodFixtureFinish==='white'?'white':'black'):getOverheadAddonFinish(values,fan?'fan':'can-light');
       choices=['black','white'].map(color=>({id:color,label:human(color),color:railingFinishSwatch(color),
         detail:fan?'Generic outdoor fan':'Generic recessed light',disabled:!enabled,reason:enabled?undefined:availability.reason}));
       selectedTitle=Number(values[countKey]??0)+' '+(fan?'fan':'can light')+(Number(values[countKey]??0)===1?'':'s');
       selectedDetail=enabled?'Generic layout · choose final fixture in details':availability.reason??'A solid patio cover is required';
       selectChoice=id=>updateValues({[finishKey]:id,[countKey]:Math.max(1,Number(values[countKey])||0)},human(id)+' '+(fan?'fan':'can light')+' selected');
       extra=<div className="finish-dock-inline-settings">
-        <label className="finish-dock-inline-setting">Quantity <input type="number" min={0} max={fan?4:24} step={1}
+        <label className="finish-dock-inline-setting">Quantity <DraftNumberInput min={0} max={maxCount} step={1}
           aria-label={fan?'Patio fan quantity':'Patio can light quantity'} value={Number(values[countKey]??0)} disabled={!enabled}
-          onChange={event=>updateValues({[countKey]:Math.round(clamp(Number(event.target.value),0,fan?4:24))},'Add-on quantity updated')}/></label>
-        <label className="finish-dock-inline-setting">Layout <select aria-label={fan?'Fan layout':'Can light layout'}
+          onValueChange={value=>updateValues({[countKey]:Math.round(clamp(value,0,maxCount))},'Add-on quantity updated')}/></label>
+        {!wood&&<label className="finish-dock-inline-setting">Layout <select aria-label={fan?'Fan layout':'Can light layout'}
           disabled={!enabled} value={String(values[layoutKey]??(fan?'centered':'grid'))}
           onChange={event=>updateValues({[layoutKey]:event.target.value},'Add-on layout updated')}>
           {(fan?['centered','front','rear']:['grid','perimeter']).map(item=><option key={item} value={item}>{human(item)}</option>)}
-        </select></label>
-        {fan&&<label className="finish-dock-inline-setting">Mount <select aria-label="Fan mounting style"
+        </select></label>}
+        {fan&&wood&&<label className="finish-dock-inline-setting">Drop (in) <DraftNumberInput min={6} max={48} step={1}
+          value={Number(values.woodFanDropIn??12)} onValueChange={value=>updateValues({woodFanDropIn:clamp(value,6,48)},'Fan drop updated')}/></label>}
+        {fan&&!wood&&<label className="finish-dock-inline-setting">Mount <select aria-label="Fan mounting style"
           disabled={!enabled} value={String(values.patioFanMount??'standard')}
           onChange={event=>updateValues({patioFanMount:event.target.value},'Fan mounting style updated')}>
           <option value="standard">Standard · 12-inch preview drop</option>
           <option value="low-profile">Low profile · 8-inch preview drop</option>
         </select></label>}
-        {fan&&['Fresco','Classico'].includes(project.coverFamily)&&<label className="finish-dock-inline-setting">Attachment <select aria-label="Fan attachment surface"
+        {fan&&!wood&&['Fresco','Classico'].includes(project.coverFamily)&&<label className="finish-dock-inline-setting">Attachment <select aria-label="Fan attachment surface"
           disabled={project.coverFamily==='Fresco'||!enabled} value={project.coverFamily==='Fresco'?'truss':String(values.patioFanAttachment??'truss')}
           onChange={event=>updateValues({patioFanAttachment:event.target.value},'Fan attachment updated')}>
           <option value="truss">Truss · verify fan-rated support</option><option value="panel">Between trusses · approved support required</option>
         </select></label>}
         {fan&&<label className="finish-dock-inline-setting">Light <select aria-label="Fan integrated light"
-          disabled={!enabled} value={values.patioFanLight===true||values.patioFanLight==='true'?'yes':'no'}
-          onChange={event=>updateValues({patioFanLight:event.target.value==='yes'},'Fan integrated light updated')}>
+          disabled={!enabled} value={values[lightKey]===true||values[lightKey]==='true'?'yes':'no'}
+          onChange={event=>updateValues({[lightKey]:event.target.value==='yes'},'Fan integrated light updated')}>
           <option value="no">Fan only</option><option value="yes">With integrated light</option>
         </select></label>}
-        {enabled&&Number(values[countKey])>0&&<details className="finish-dock-inline-setting"><summary>Individual positions {fan?'· snap to valid fan-beam or truss':''}</summary>
+        {!wood&&enabled&&Number(values[countKey])>0&&<details className="finish-dock-inline-setting"><summary>Individual positions {fan?'· snap to valid fan-beam or truss':''}</summary>
           <p className="muted">Across is left to right; along is rear to front. Invalid locations remain unplaced and are reported. Fans snap to a valid support station.</p>
           {Array.from({length:Math.min(fan?4:24,Math.max(0,Math.round(Number(values[countKey])||0)))},(_,i)=>{const prefix=fan?'patioFan':'patioCanLight',customKey=prefix+'Custom'+i;return <div key={i} className="finish-dock-inline-settings">
             <label><input type="checkbox" checked={values[customKey]===true||values[customKey]==='true'} onChange={e=>updateValues({[customKey]:e.target.checked},'Custom fixture placement updated')}/> Fixture {i+1}: manual</label>
@@ -491,7 +503,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
       if(getLightingProduct(selected)?.geometryFidelity==='mounting-symbol')
         note='Placement preview; confirm the fixture profile with your supplier.';
     }
-    if(lightingPlan&&addonMode!=='wood-roof'){
+    if(lightingPlan&&addonMode!=='outlets'&&!(wood&&(addonMode==='fans'||addonMode==='can-lights'))){
       const category=addonMode==='fans'?'fan':addonMode==='can-lights'?'can-light':addonMode;
       if(lightingPlan.requestedCounts[category]>0)selectedDetail=
         lightingPlan.placedCounts[category]+' of '+lightingPlan.requestedCounts[category]+' placed · '+selectedDetail;
@@ -555,8 +567,8 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
         </div>
         <div className="finish-dock-controls">{controls}</div>
       </div>
-      {active.category==='add-ons'&&mode==='wood-roof'&&woodLighting?woodLighting:choices.length?<DockCarousel choices={choices} selected={selected} onSelect={selectChoice}
-        label={active.label+' choices'}/>:<div className="finish-dock-empty">
+      {choices.length?<DockCarousel choices={choices} selected={selected} onSelect={selectChoice}
+        label={active.label+' choices'}/>:mode==='outlets'?null:<div className="finish-dock-empty">
         Draw this feature to choose its finish.
         <button type="button" onClick={()=>requestDetails(active.category)}>Open design settings</button>
       </div>}

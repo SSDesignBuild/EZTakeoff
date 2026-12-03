@@ -68,6 +68,7 @@ const parseSession=(data:Record<string,unknown>|null):AuthSession=>{
 };
 export const currentCloudUser=()=>read()?.user??null;
 type ContactQuote={id:string;status:string;created_at:string;updated_at:string;cash_price:number|null;financing_price:number|null};
+export class EstimatorLeadAccessError extends Error {}
 export async function listContactQuotes(contactId:string,id?:string):Promise<ContactQuote[]>{
  const rep=(await session()).user.id;
  const params=new URLSearchParams({select:'id,status,created_at,updated_at,cash_price,financing_price',ghl_contact_id:'eq.'+contactId,
@@ -85,6 +86,12 @@ export async function findEstimatorContacts(term:string,signal:AbortSignal){
   headers:{apikey:PUBLISHABLE,Authorization:'Bearer '+s.access_token,'Content-Type':'application/json'},
   body:JSON.stringify({p_search:term.trim(),p_limit:12}),
  });
+ if(signal.aborted)throw signal.reason;
+ if(response.status===401){
+  if(read()?.access_token===s.access_token)store(null);
+  throw new EstimatorLeadAccessError('Sign in to Estimator again to load leads.');
+ }
+ if(response.status===403)throw new EstimatorLeadAccessError('This Estimator account does not have access to the lead directory.');
  return estimatorContacts(await decode(response));
 }
 export async function signInEstimator(email:string,password:string){

@@ -90,3 +90,11 @@ export const showDolceStandardIntermediateRail = (
   openView:boolean,treatment:string,
 ):boolean => !openView &&
   treatment!=='integrated-picket' && treatment!=='integrated-kick';
+
+export function dolceScreenStyleSetout(lengthFt: number, openView: boolean, treatment: string, chairRail?: boolean) {
+  const kickHeightFt = treatment === 'integrated-kick' ? 2 : 0;
+  const picketCount = treatment === 'integrated-picket' ? Math.max(2, Math.ceil(lengthFt / .43) - 1) : 0;
+  const railHeightFt = kickHeightFt || (picketCount ? 3 : (chairRail ?? showDolceStandardIntermediateRail(openView, treatment)) ? 2.3 : 0);
+  const picketStationsFt = Array.from({ length: picketCount }, (_, index) => lengthFt * (index + 1) / (picketCount + 1));
+  return { kickHeightFt, railHeightFt, picketStationsFt };
+}

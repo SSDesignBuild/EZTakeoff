@@ -120,7 +120,10 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
     </fieldset>
     <p className="order-review-status" role="status" aria-live="polite" aria-atomic="true">{status}</p>
     {previewError && <p role="alert" className="order-review-error">{previewError}</p>}
-    {drawing && drawing.issues.length > 0 && <div role="alert" className="order-review-error"><strong>Open project items — separate from the drawings. Resolve before installer or order downloads.</strong><ul>{drawing.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul></div>}
+    {drawing && drawing.issues.length > 0 && <details className="project-open-checks" id="project-open-checks">
+      <summary>{new Set(drawing.issues).size} checks before installer or order export</summary>
+      <ul>{[...new Set(drawing.issues)].map(issue => <li key={issue}>{issue}</li>)}</ul>
+    </details>}
     {blocked && !previewError && !drawing?.issues.length && <p role="alert" className="order-review-error">Installer and order downloads remain blocked. Project drawings and the status register remain available.</p>}
     {open && drawing && <>
       {mode === 'crew' && <nav className="cad-sheet-nav" aria-label="Crew planbook sheets" onKeyDown={navigateSheets}>

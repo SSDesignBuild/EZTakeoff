@@ -71,7 +71,7 @@ function render(name,alias,previous,selector=canvas){
  }).then(()=>{if(alias)frames.set(alias,capture);cy.log(name+': '+capture.visible+' visible pixels, '+capture.colors+' quantized colors');});
  cy.screenshot(name,{capture:'viewport',overwrite:true});
 }
-function fields(){return cy.get('#studio-detail-options label:contains("Wall system")').find('select');}
+function wallSystemField(){return cy.contains('#studio-detail-options label','Wall system').find('select');}
 function chooseFinish(key,color,material){
  let prior;cy.window().then(w=>{prior=saved(w).values[key];});
  cy.contains('.finish-dock-choice strong',new RegExp('^'+color+'$')).parents('button.finish-dock-choice').should('be.enabled').should($b=>expect($b.attr('aria-pressed'),'distinct finish choice').eq('false')).click();
@@ -123,7 +123,24 @@ describe('EZTakeoff browser release gate',()=>{
   readSaved(project=>expect(JSON.parse(project.values.deckShape)).length(2));
  });
  it(cases[3],()=>{open('options',1440,950);render('desktop-webgl');});
- it(cases[4],()=>{open('options',1440,950);cy.get('.finish-dock-add-button').click();menuItem('Screen room');let initial;fields().should('have.length',6).then($f=>{initial=[...$f].map(s=>s.value);});fields().eq(1).select('open');fields().eq(2).select('sunroom');fields().should($f=>{const a=[...$f].map(s=>s.value);expect(a[1]).eq('open');expect(a[2]).eq('sunroom');a.forEach((v,i)=>{if(i!==1&&i!==2)expect(v).eq(initial[i]);});});readSaved(p=>{expect(p.coverWallSections['edge-1'].system).eq('open');expect(p.coverWallSections['edge-2'].system).eq('sunroom');});render('mixed-wall-sections');cy.get('.finish-dock-add-button').click();menuItem('Sunroom');cy.get('.elite-studio-options').should('be.visible');cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});});
+ it(cases[4],()=>{
+  open('options',1440,950);cy.get('.finish-dock-add-button').click();menuItem('Screen room');
+  const pick=()=>cy.get('[aria-label="Select screen wall"] button');
+  pick().should('have.length',6);
+  const editWall=id=>cy.get(`[aria-label="Select screen wall"] [data-room-section="${id}"]`).click();
+  editWall('edge-1');wallSystemField().select('open');
+  editWall('edge-2');wallSystemField().select('sunroom');
+  editWall('edge-1');wallSystemField().should('have.value','open');
+  editWall('edge-2');wallSystemField().should('have.value','sunroom');
+  readSaved(p=>{
+   expect(p.coverWallSections['edge-1'].system).eq('open');
+   expect(p.coverWallSections['edge-2'].system).eq('sunroom');
+   expect(Object.keys(p.coverWallSections)).to.have.members(['edge-1','edge-2']);
+  });
+  render('mixed-wall-sections');cy.get('.finish-dock-add-button').click();menuItem('Sunroom');
+  cy.get('.elite-studio-options').should('be.visible');
+  cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});
+ });
  it(cases[5],()=>{open('options',1440,950,'stairs');render('fascia-before','beforeFascia');exactButton('Fascia');chooseFinish('fasciaMaterial','Dark Hickory','TimberTech Vintage - Dark Hickory');render('fascia-changed','afterFascia','beforeFascia');exactButton('Stairs');exactButton('Side fascia');chooseFinish('stairFasciaMaterial','Boardwalk','TimberTech Landmark - Boardwalk');render('stair-fascia-changed',null,'afterFascia');});
  it(cases[6],()=>{
   open('options',1440,950,'lighting');
@@ -156,10 +173,13 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('.finish-dock-add-button').click();menuItem('Screen room');
   const enclosure=()=>cy.get('#studio-detail-options select[data-wood-field="woodEnclosure"]');
   enclosure().select('screen');readSaved(p=>expect(p.values.woodEnclosure).eq('screen'));
+  cy.get('[aria-label="Select screen wall"] button').should('have.length.at.least',2);
+  cy.contains('label','Screen / railing arrangement').find('select').select('integrated-kick');
+  readSaved(p=>expect(Object.values(JSON.parse(p.values.woodScreenWallOptions)).some(wall=>wall.treatment==='integrated-kick')).eq(true));
   render('wood-screen','woodScreen','woodFrame');
   enclosure().scrollIntoView().select('sunroom');readSaved(p=>expect(p.values.woodEnclosure).eq('sunroom'));
   cy.contains('.finish-dock-tabs [role="tab"]','Sunroom').should('have.attr','aria-selected','true');
-  cy.get('#studio-detail-options').find('h3,h4').contains(/^Sunroom$/).should('be.visible');
+  cy.get('#studio-detail-options .elite-studio-options h3').contains(/^Sunroom walls$/).should('be.visible');
   cy.contains('Configure the measured wood structure screen walls.').should('not.exist');
   render('wood-elite','woodElite','woodScreen');
   exactButton('Evening');render('wood-evening',null,'woodElite');
@@ -168,9 +188,16 @@ describe('EZTakeoff browser release gate',()=>{
   open('options',1440,950,'wood');render('wood-services-before','woodBare');
   cy.get('.finish-dock-add-button').click();menuItem('Wood roof');
   const field=id=>cy.get(`#studio-detail-options [data-wood-field="${id}"]`).scrollIntoView();
-  field('woodKneeBraces').check();exactButton('Finishes & drainage');field('woodGutter').check();field('woodGutterDownspouts').select('both');field('woodCeilingBacking').check();
+  field('woodKneeBraces').check();exactButton('Drainage');field('woodGutter').check();field('woodGutterDownspouts').select('both');
+  exactButton('Finishes');field('woodCeilingBacking').check();
   readSaved(p=>{expect(p.values.woodKneeBraces).eq(true);expect(p.values.woodGutter).eq(true);expect(p.values.woodGutterDownspouts).eq('both');expect(p.values.woodCeilingBacking).eq(true);});
   render('wood-services-after',null,'woodBare');
+  cy.viewport(390,844);
+  cy.contains('.finish-dock-tabs [role="tab"]','Lighting').scrollIntoView().click();
+  exactButton('Ceiling fans');
+  cy.get('[aria-label="Patio fan quantity"]').scrollIntoView().clear().should('have.value','').type('1').blur();
+  readSaved(p=>expect(p.values.woodFans).eq(1));
+  cy.document().should(doc=>expect(doc.documentElement.scrollWidth).at.most(392));
  });
  it(cases[10],()=>{
   open('layout',1440,950,'house');const panel=()=>cy.get('.property-site-plan');
@@ -224,12 +251,16 @@ describe('EZTakeoff browser release gate',()=>{
  it(cases[12],()=>{
   const rep='8b5cbe8e-a5fe-4ac9-a39d-59fe5818965d',id='e4d465a1-97ca-4a6a-8648-25b0a684b265',quote='26eee519-638e-4019-8985-89e46aaaa6af';
   const contact={id:'qa-lead',name:'Synthetic Lead',address1:'1 Example Road',city:'La Vergne',state:'TN',postal_code:'37086',email:'qa@example.invalid',phone:'555-0100'};
-  let savedDesign, targetedReads=0;
+  let savedDesign, targetedReads=0, leadFailures=0;
   cy.intercept('**/auth/v1/**',{access_token:'synthetic-only',refresh_token:'synthetic-only',expires_in:3600,user:{id:rep,email:'qa@example.invalid'}});
   cy.intercept('**/rest/v1/**',req=>{
    expect(req.headers.authorization).eq('Bearer synthetic-only');
    const u=new URL(req.url);
-   if(u.pathname.endsWith('/sns_ghl_customer_quickfill_v404')){expect(req.body).deep.eq({p_search:'',p_limit:12});return req.reply([contact]);}
+   if(u.pathname.endsWith('/sns_ghl_customer_quickfill_v404')){
+    expect(req.body.p_limit).eq(12);
+    if(leadFailures++===0)return req.reply({statusCode:503,body:{message:'Synthetic connection error'}});
+    return req.reply(contact.name.toLowerCase().includes(req.body.p_search.toLowerCase())?[contact]:[]);
+   }
    if(u.pathname.endsWith('/quotes')){expect(u.searchParams.get('ghl_contact_id')).eq('eq.qa-lead');expect(u.searchParams.get('or')).includes('owner_id.eq.'+rep);return req.reply([{id:quote,status:'Draft',created_at:'2026-11-23T12:00:00Z',updated_at:'2026-11-23T12:00:00Z',cash_price:1234.56,financing_price:null}]);}
    expect(u.pathname).to.match(/\/quote_designs$/);
    if(u.searchParams.has('id')){
@@ -241,13 +272,19 @@ describe('EZTakeoff browser release gate',()=>{
    return req.reply(savedDesign?[savedDesign]:[]);
   });
   cy.visit('/consultation/'+id+'?stage=photo',{onBeforeLoad(w){w.localStorage.setItem(KEY,JSON.stringify([{...fixture[0],id}]));}});
-  cy.contains('summary','Save & sync').click();
-  cy.contains('form','Estimator account email').within(()=>{
+  exactButton('Choose a GoHighLevel lead');
+  cy.get('.estimator-lead-picker').contains('form','Estimator account email').within(()=>{
    cy.get('input[type=email]').type('qa@example.invalid');cy.get('input[type=password]').type('fixture-only',{log:false});
    cy.contains('button','Sign in to Estimator cloud').click();
   });
-  exactButton('Choose a GoHighLevel lead');cy.contains('.estimator-lead-results button',contact.name).click();
+  exactButton('Retry lead lookup');
+  cy.contains('.estimator-lead-results button',contact.name).should('be.visible');
+  cy.contains('label','Search Estimator leads').find('input').type('Unmatched lead');
+  cy.contains('No matching leads.').should('be.visible');
+  cy.contains('label','Search Estimator leads').find('input').clear().type('Synthetic');
+  cy.contains('.estimator-lead-results button',contact.name).click();
   cy.contains('label','Property address').find('input').should('have.value','1 Example Road, La Vergne, TN 37086');
+  cy.contains('summary','Save & sync').click();
   cy.contains('label','Estimator quote for this lead').find('select').select(quote);
   cy.contains('.stored-estimator-price','Cash price · $1,234.56').should('be.visible');
   exactButton('Save this design to secure cloud');cy.contains('Design saved securely').should('exist');
@@ -281,7 +318,7 @@ describe('EZTakeoff browser release gate',()=>{
   }).then(contents=>cy.get('input[type=file][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'house.png',mimeType:'image/png'},{force:true}));
   const img='.photo-house-source img';
   const tap=(x,y)=>cy.get(img).scrollIntoView().then(el=>cy.wrap(el).click(el.width()*x,el.height()*y));
-  cy.contains('House draft created.').should('be.visible');
+  cy.contains('Draft ready.').should('be.visible');
   cy.get('.photo-house-preview canvas').should('be.visible').should(el=>{
    const gl=contexts.get(el[0]);expect(gl,'house preview WebGL').to.exist;
    const rgba=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
@@ -381,9 +418,9 @@ describe('EZTakeoff browser release gate',()=>{
   cy.contains('button',/^Clear PCA entry on /).should('be.visible').click();
   readSaved(p=>expect(p.coverWallDoors.front.enabled).eq(false));
   cy.get('.finish-dock-add-button').click();menuItem('Screen room');
-  cy.contains('strong','Per-wall Dolce screen entries').should('be.visible');
+  cy.contains('[aria-label="Select screen wall"] button',/^Right$/).click();
   cy.get('[data-wall-id^="right"]').first().within(()=>{
-   cy.contains('label','Include one PCA 3068 entry on this wall').find('input').check();
+   cy.contains('label','Include a screen door').find('input').check();
    const station=()=>cy.contains('label','Door center from wall start (in)').find('input');
    station().clear();
    station().should('have.value','').type('60');
@@ -429,7 +466,7 @@ describe('Property drawing and client presentation',()=>{
   cy.get(modal).contains('button','Save image').should('be.enabled').click();
   cy.get(modal).contains('Presentation image saved.').should('be.visible');
   cy.window().then(w=>{
-   const filename='SS-design-revision-'+saved(w).revision+'-evening.png';
+   const filename='EZTakeoff-design-'+saved(w).revision+'-evening.png';
    cy.readFile(Cypress.config('downloadsFolder')+'/'+filename,null,{timeout:30000}).should(data=>{
     expect(Array.from(data.subarray(0,8))).deep.eq([137,80,78,71,13,10,26,10]);
     expect(data.length,'rendered PNG byte length').greaterThan(10000);
@@ -471,14 +508,30 @@ describe('Property drawing and client presentation',()=>{
 describe('Client-ready workspace entry',()=>{
  it('workspace selection and mobile project library',()=>{
   cy.viewport(1440,950);cy.visit('/');
+  cy.get('a[aria-label="EZTakeoff home"] img').should($logo=>{
+   expect($logo[0].naturalWidth,'loaded brand logo').to.equal(540);
+  });
+  cy.get('link[rel="icon"]').should('have.attr','href','/brand/icon-32.png');
+  cy.get('link[rel="apple-touch-icon"]').should('have.attr','href','/brand/icon-180.png');
+  cy.get('link[rel="manifest"]').should('have.attr','href','/manifest.webmanifest');
+  cy.request('/manifest.webmanifest').its('body').then(body=>{
+   const manifest=typeof body==='string'?JSON.parse(body):body;
+   expect(manifest).to.include({name:'EZTakeoff',start_url:'/',display:'standalone'});
+   expect(manifest.icons.map(icon=>icon.sizes)).to.deep.equal(['192x192','512x512']);
+  });
+  [32,180,192,512].forEach(size=>{
+   cy.request('/brand/icon-'+size+'.png').its('headers.content-type').should('match',/^image\/png\b/);
+  });
   cy.get('.workspace-choice.sales-choice').should('be.visible');
   cy.get('.workspace-choice').should('have.length',2);
   cy.screenshot('workspace-entry',{capture:'viewport',overwrite:true});
-  cy.viewport(390,844);cy.contains('button','Dark view').click();
+  cy.viewport(390,844);cy.get('[aria-label="Workspace menu"]').click();cy.contains('button','Dark view').click();
   cy.get('html').should('have.attr','data-theme','dark');
   cy.get('.sales-choice').click();cy.url().should('include','/consultation');
   cy.document().should(doc=>expect(doc.documentElement.scrollWidth).at.most(392));
   cy.screenshot('mobile-library-dark',{capture:'viewport',overwrite:true});
+  cy.get('a[aria-label="EZTakeoff home"]').click();
+  cy.location('pathname').should('eq','/');
  });
 });
 

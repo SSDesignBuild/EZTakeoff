@@ -79,7 +79,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const elite=eliteWalls.length?eliteSunroomTakeoff(project,eliteWalls):null;
   const screens=screenWallMaterials(project,cover?.screenRuns??[],cover?.corners??[],deckY);
   const insulated=hasCover&&['solid-studio','solid-truss-ends','full-trusses'].includes(getCoverVisualProduct(project.coverFamily).family);
-  const roofModules=insulated&&cover?studioRoofPanelLayout(project,cover.plan.gable?cover.plan.roofProjectionFt:cover.plan.roofWidthFt):null;
+  const roofModules=insulated&&cover?studioRoofPanelLayout(project,cover.plan.gable?cover.plan.roofProjectionFt:cover.plan.roofWidthFt,0,cover):null;
   const roofRows:MaterialItem[]=[];
   const panelStock=roofModules&&cover?studioPanelStock(project,cover.plan,roofModules,lighting.fixtures):[];
   if(roofModules){

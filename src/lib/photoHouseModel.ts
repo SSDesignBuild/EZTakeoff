@@ -84,15 +84,15 @@ function visibleWall(p:PhotoPixels):PhotoPoint[]|null{
   }
   gray[y*101+x]=sum/9;
  }
- const luma=(x:number,y:number)=>gray[Math.round(y)*101+Math.round(x)];
+ const luma=(x:number,y:number)=>gray[Math.min(99,Math.max(1,Math.round(y)))*101+Math.round(x)];
  for(let y=1;y<99;y++)for(let x=1;x<99;x++){
   vertical[x*size+y]=Math.min(70,difference(rgb(x-1,y),rgb(x+1,y)));
   horizontal[y*size+x]=Math.min(70,difference(rgb(x,y-1),rgb(x,y+1)));
  }
- // A long, slightly tilted eave often survives clutter at the two outside
+ // A long eave often survives clutter at the two outside
  // wall corners. Follow its contrast to its ends before looking for the base.
  let eaveScore=0,eave:{y:number;slope:number;left:number;right:number}|null=null;
- for(let y=18;y<=64;y++)for(let slope=-.12;slope<=.121;slope+=.02){
+ for(let y=13;y<=64;y++)for(let slope=-.54;slope<=.541;slope+=.02){
   const contrast=(x:number)=>{const cy=y+(x-50)*slope;return luma(x,cy-1.15)-luma(x,cy+1.15);};
   const samples=Array.from({length:45},(_,i)=>contrast(28+i)).sort((a,b)=>a-b);
   const median=samples[22],direction=Math.sign(median);
@@ -100,7 +100,7 @@ function visibleWall(p:PhotoPixels):PhotoPoint[]|null{
   const hit=(x:number)=>contrast(x)*direction>Math.max(12,Math.abs(median)*.32);
   const endpoint=(step:number)=>{
    let misses=0,end=50;
-   for(let x=50;x>=4&&x<=96;x+=step){if(hit(x)){end=x;misses=0;}else if(++misses>=2)break;}
+   for(let x=50;x>=4&&x<=96;x+=step){if(hit(x)){end=x;misses=0;}else if(++misses>=4)break;}
    return end;
   };
   const left=endpoint(-1),right=endpoint(1);
@@ -109,16 +109,18 @@ function visibleWall(p:PhotoPixels):PhotoPoint[]|null{
  }
  if(eave){
   const {left,right,y,slope}=eave;
-  let base=0,baseScore=0;
-  for(let by=y+16;by<=88;by++){
+  let base=0,baseSlope=0,baseScore=0;
+  for(let by=y+14;by<=88;by++)for(let grade=-.40;grade<=.401;grade+=.025){
+   if([left,right].some(x=>by+(x-50)*grade<y+(x-50)*slope+10))continue;
    let sum=0,coverage=0;
-   for(let x=left+3;x<right-2;x++){const cy=by+(x-50)*slope;const d=Math.abs(luma(x,cy-1.3)-luma(x,cy+1.3));sum+=Math.min(65,d);if(d>15)coverage++;}
+   for(let x=left+3;x<right-2;x++){const cy=by+(x-50)*grade;const d=Math.abs(luma(x,cy-1.3)-luma(x,cy+1.3));sum+=Math.min(65,d);if(d>15)coverage++;}
    const n=right-left-5,score=sum/n*coverage/n;
-   if(score>baseScore){baseScore=score;base=by;}
+   if(score>baseScore){baseScore=score;base=by;baseSlope=grade;}
   }
   if(baseScore>12){
-   const pt=(x:number,cy:number)=>({x:x/100,y:(cy+(x-50)*slope)/100});
-   return [pt(left,y),pt(right,y),pt(right,base),pt(left,base)];
+   const pt=(x:number,cy:number,grade:number)=>({x:x/100,y:(cy+(x-50)*grade)/100});
+   const proposal=[pt(left,y,slope),pt(right,y,slope),pt(right,base,baseSlope),pt(left,base,baseSlope)];
+   if(proposal.every(point=>point.y>=0&&point.y<=1))return proposal;
   }
  }
  function strongest(grid:Float32Array,posMin:number,posMax:number,start:number,end:number){
@@ -143,7 +145,8 @@ function visibleWall(p:PhotoPixels):PhotoPoint[]|null{
 
 export function photoHouseFromPixels(p:PhotoPixels,edge:number,width:number,manual?:PhotoPoint[]):PhotoHouse|null{
  const detected=manual?validatePhotoQuad(manual):suggestFacadeCorners(p);
- const frame=detected&&detected[0].x<.05&&detected[0].y<.05&&detected[2].x>.95&&detected[2].y>.95;
+ const frame=detected&&(detected[2].y>.94||
+  detected[0].x<.05&&detected[0].y<.05&&detected[2].x>.95&&detected[2].y>.95);
  const quad=manual?detected:frame||!detected?visibleWall(p):detected;
  if(!quad)return null;
  const w=Math.hypot((quad[1].x-quad[0].x)*p.width,(quad[1].y-quad[0].y)*p.height);

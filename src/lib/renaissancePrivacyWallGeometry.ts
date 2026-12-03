@@ -63,6 +63,17 @@ export function planPrivacyTubeCourses(heightFt:number,gapIn:PrivacyWallClearGap
     };
   });
 }
+/** Use the lower soffit across the whole bay. The 3D receiver and CAD
+ * elevation share the same course stack and tube end setback. */
+export function planRenaissancePrivacyInfill(
+  extent: NonNullable<ReturnType<typeof privacyWallExtent>>, gapIn: PrivacyWallClearGapIn,
+) {
+  const length = Math.hypot(extent.to[0] - extent.from[0], extent.to[1] - extent.from[1]);
+  const height = Math.max(0, Math.min(extent.topFrom, extent.topTo) - .15 - extent.bottom);
+  const courses = planPrivacyTubeCourses(height, gapIn);
+  if (length < 1 || !courses.length) return null;
+  return { length, height, courses, setback: Math.max(.105, PRIVACY_RECEIVER_DEPTH_IN / 12 + .02) };
+}
 export function privacyWallHasDesign(sideGaps:Partial<Record<'front'|'left'|'right'|'rear',PrivacyWallClearGapIn>>|undefined){
   return !!sideGaps&&Object.values(sideGaps).some(g=>[2,4,6].includes(Number(g)));
 }

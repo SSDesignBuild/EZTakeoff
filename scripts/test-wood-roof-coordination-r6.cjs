@@ -37,6 +37,20 @@ assert.ok(pad.materials.some(p=>p.name==='Wood screws'&&p.notes.includes('head')
 const ground=planWoodRoof({...deckRoom,woodBase:'ground'}).coordination;
 assert.ok(!ground.materials.some(p=>p.name==='Concrete screws'));
 assert.ok(ground.issues.some(i=>i.includes('confirm receiver substrate')));
+const screenStyleValues={...base,woodEnclosure:'screen',woodEnclosureColor:'Bronze',
+ woodScreenWallOptions:JSON.stringify({'front:bay-1':{treatment:'integrated-picket'},'front:bay-2':{treatment:'integrated-kick'}})};
+const screenStyleModel=planWoodRoof(screenStyleValues);
+const screenStyleDrawings=buildWoodRoofReviewDrawings(screenStyleValues,screenStyleModel);
+const screenStyleEntities=screenStyleDrawings.sheets.flatMap(sheet=>sheet.entities);
+const picketCount=screenStyleEntities.filter(entity=>entity.sourcePartId?.startsWith('WE-FRONT:BAY-1-')&&entity.sourcePartId.includes('-PICKET-')).length;
+const picketRows=screenStyleModel.coordination.materials.filter(row=>row.name==='Dolce integrated pickets');
+assert.ok(picketCount>0);
+assert.equal(picketRows.reduce((sum,row)=>sum+row.quantity,0),picketCount);
+assert.ok(picketRows.every(row=>row.color==='Bronze'));
+const kickRun=screenStyleModel.coordination.screenRuns.find(run=>run.id==='front:bay-2');
+assert.ok(screenStyleEntities.some(entity=>entity.sourcePartId?.startsWith('WE-FRONT:BAY-2-')&&entity.sourcePartId.endsWith('-KICK')));
+const kickRows=screenStyleModel.coordination.materials.filter(row=>row.name==='Aluminum kick panel (net modeled area)');
+near(kickRows.reduce((sum,row)=>sum+row.quantity,0),Math.round(kickRun.widthFt*200)/100,.01);
 const ledger=planWoodRoof({...base,woodRoofShape:'lean-to',woodRoofMount:'wall',woodEnclosure:'screen'});assert.ok(ledger.coordination.runs.length);assert.ok(!ledger.coordination.runs.some(r=>r.id.startsWith('rear:')));for(const mount of ['fascia','roofline','wall']){const p=planWoodRoof({...base,woodRoofMount:mount,woodEnclosure:'sunroom'});assert.equal(p.parts.length,0);assert.equal(p.materials.length,0);assert.equal(p.coordination.runs.length,0);assert.equal(p.coordination.fixtures.length,0);assert.ok(p.issues.some(s=>s.includes('attachment')));}
 const q=planWoodRoof({...base,woodEnclosure:'sunroom',woodGableEnd:'queen-king-post'}).coordination;assert.equal(q.fixtures.length,6,q.issues.join(';'));assert.equal(q.outlets.length,2);for(const f of q.fixtures){const [x,y,z]=f.position;assert.ok(x>=0&&x<=16&&z>=0&&z<=12);assert.ok(y>7);for(const g of q.fixtures)if(g.id!==f.id)assert.ok(Math.hypot(x-g.position[0],z-g.position[2])+1e-7>=(f.sizeFt[0]+g.sizeFt[0])/2,f.id+' overlaps '+g.id);}
 const bad=planWoodRoof({...base,woodAccessoryPositions:JSON.stringify([{id:'wood-fan-1',x:-4,z:0}])});assert.ok(!bad.coordination.fixtures.some(f=>f.id==='wood-fan-1'));assert.ok(bad.issues.some(i=>i.includes('wood-fan-1')));assert.notEqual(woodScheduleKey(base),woodScheduleKey({...base,woodEnclosure:'screen'}));assert.notEqual(woodScheduleKey(base),woodScheduleKey({...base,woodAccessoryPositions:JSON.stringify([{id:'wood-fan-1',x:4,z:5}])}));

@@ -34,6 +34,7 @@ export function planRenaissanceDownspout(input:{
   coverPostWidthFt:number;deckPostWidthFt:number;
   deckHeightFt:number;groundFt?:number;exitDirection?:PostXZ;
   deckOutsideZFt?:number;deckRimDepthFt?:number;skirtingFaceZFt?:number;
+  pipeDepthFt?:number;extensionFt?:number;outletDropFt?:number;
 }):DownspoutLayout|null{
   const {outlet,coverPosts,deckPosts,deckHeightFt}=input;
   const ground=input.groundFt??0;
@@ -55,8 +56,9 @@ export function planRenaissanceDownspout(input:{
   if(deckPost&&distance(deckPost,coverPost)>2.5)return null;
   // 2x3 in rectangular pipe is secured directly to the FRONT face of the
   // cover/deck post, not floating diagonally beside both faces.
+  const halfDepth=(input.pipeDepthFt??3/12)/2;
   const face=(post:PostXZ,width:number):PostXZ=>
-    [post[0],post[1]+width/2+1.5/12+.015];
+    [post[0],post[1]+width/2+halfDepth+.015];
   const coverPostPipe=face(coverPost,input.coverPostWidthFt);
   const lowerPostPipe=deckPost?face(deckPost,input.deckPostWidthFt):null;
   const points:RoutePoint[]=[];
@@ -65,15 +67,17 @@ export function planRenaissanceDownspout(input:{
   const push=(p:RoutePoint)=>{points.push(p);return points.length-1;};
   push(outlet);
   // The A elbow turns the short outlet drop to the inclined offset.
-  const a=push([outlet[0],outlet[1]-.18,outlet[2]]);
+  const drop=input.outletDropFt??.18;
+  const a=push([outlet[0],outlet[1]-drop,outlet[2]]);
   elbows.push({type:'A',atIndex:a,location:'gutter'});
-  const upperPostY=Math.max(deckHeightFt+.75,outlet[1]-.85);
+  const upperPostY=Math.max(deckHeightFt+.75,outlet[1]-Math.max(.85,drop+.67));
   // B elbow completes the offset; downstream straight is ON the post face.
   const b=push([coverPostPipe[0],upperPostY,coverPostPipe[1]]);
   elbows.push({type:'B',atIndex:b,location:'post'});
   const exterior=typeof input.deckOutsideZFt==='number'&&Number.isFinite(input.deckOutsideZFt);
   const rimDepth=Math.max(.75,input.deckRimDepthFt??1);
-  const bypass=exterior&&coverPostPipe[1]<Math.max(input.deckOutsideZFt!,input.skirtingFaceZFt??-Infinity)+.19;
+  const clearance=.20+Math.max(0,halfDepth-1.5/12);
+  const bypass=exterior&&coverPostPipe[1]<Math.max(input.deckOutsideZFt!,input.skirtingFaceZFt??-Infinity)+clearance-.01;
   const coverBottomY=bypass?deckHeightFt+.55:elevated?deckHeightFt-.38:ground+.53;
   push([coverPostPipe[0],coverBottomY,coverPostPipe[1]]);
   straps.push({at:[coverPostPipe[0],Math.max(deckHeightFt+.4,(upperPostY+deckHeightFt)/2),
@@ -85,7 +89,7 @@ export function planRenaissanceDownspout(input:{
   if(bypass){
     // Both deck-crossing endpoints are outside the physical rim. The two
     // bends before crossing keep the pipe above the finished decking.
-    const outsideZ=Math.max(input.deckOutsideZFt!,input.skirtingFaceZFt??-Infinity)+.20;
+    const outsideZ=Math.max(input.deckOutsideZFt!,input.skirtingFaceZFt??-Infinity)+clearance;
     const a=points.length-1;elbows.push({type:'A',atIndex:a,location:'deck'});
     const b=push([coverPostPipe[0],deckHeightFt+.23,outsideZ]);elbows.push({type:'B',atIndex:b,location:'deck'});
     exit=[coverPostPipe[0],outsideZ];
@@ -127,6 +131,8 @@ export function planRenaissanceDownspout(input:{
   const kickIndex=push([exit[0]+dir[0]*.21,ground+.28,exit[1]+dir[1]*.21]);
   elbows.push({type:'B',atIndex:kickIndex,location:'kickout'});
   push([exit[0]+dir[0]*.8,ground+.14,exit[1]+dir[1]*.8]);
+  if(input.extensionFt&&input.extensionFt>0)
+    push([exit[0]+dir[0]*(.8+input.extensionFt),ground+.14,exit[1]+dir[1]*(.8+input.extensionFt)]);
   if(points.some(p=>!finite(p)))return null;
   return {points,elbows,straps,coverPost,deckPost,coverPostPipe,lowerPostPipe,elevated};
 }

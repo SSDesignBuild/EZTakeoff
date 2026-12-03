@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
 import {readHousePhoto,saveHousePhoto} from '../lib/consultationPhoto';
+import { EstimatorSignInForm } from './EstimatorSignInForm';
 import {
- cloudConfigured,currentCloudUser,signInEstimator,signOutEstimator,
+ cloudConfigured,currentCloudUser,signOutEstimator,
  listEstimatorDesigns,saveEstimatorDesign,isValidQuoteId,listContactQuotes,
  uploadEstimatorHousePhoto,downloadEstimatorHousePhoto,
  type CloudDesignRecord,
@@ -18,8 +19,6 @@ type Props={
 };
 export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimatorDesignId}:Props){
  const [user,setUser]=useState<User|null>(()=>currentCloudUser());
- const [email,setEmail]=useState('');
- const [password,setPassword]=useState('');
  const [quoteId,setQuoteId]=useState('');
  const [contactQuotes,setContactQuotes]=useState<Awaited<ReturnType<typeof listContactQuotes>>>([]);
  const [quoteStatus,setQuoteStatus]=useState('');
@@ -39,6 +38,17 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
+ useEffect(()=>{
+  const sessionChanged=()=>{
+   setUser(currentCloudUser());
+   setItems([]);
+   setLoadedVersions({});
+   setMessage('');
+   setError('');
+  };
+  window.addEventListener('estimator-session-changed',sessionChanged);
+  return ()=>window.removeEventListener('estimator-session-changed',sessionChanged);
+ },[]);
  useEffect(()=>{
   let active=true;
   setContactQuotes([]);setQuoteStatus('');
@@ -70,15 +80,6 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
   const fromEstimator=new URLSearchParams(window.location.search).get('quoteId')??'';
   setQuoteId(current?.quote_id??(isValidQuoteId(fromEstimator)?fromEstimator:''));
  },[project?.id,items]);
- const login=async(e:FormEvent)=>{
-  e.preventDefault();setBusy(true);setError('');setMessage('');
-  try{
-   const result=await signInEstimator(email,password);
-   setLoadedVersions({});setUser(result);setPassword('');
-   setMessage('Authenticated with your S&S Estimator account.');
-  }catch(e){setError(e instanceof Error?e.message:String(e));}
-  finally{setBusy(false);}
- };
  const open=(item:CloudDesignRecord)=>{
   if(!item.design_json||item.design_json.schemaVersion!==1||
     item.design_json.id!==item.id){
@@ -163,15 +164,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
     <p className="muted">{estimatorDesignId?'Use your Estimator account to open the saved Studio revision.':'Cross-device saved designs use the Estimator account and quote permissions. Estimator remains the source of selling prices.'}</p></div>
    {user&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={logout}>Sign out</button>}
   </div>
-  {!user?<form onSubmit={login} className="consultation-form">
-   <div className="consultation-form-two">
-    <label>Estimator account email<input type="email" required autoComplete="username" value={email}
-      onChange={e=>setEmail(e.target.value)} /></label>
-    <label>Password<input type="password" required autoComplete="current-password" value={password}
-      onChange={e=>setPassword(e.target.value)} /></label>
-   </div>
-   <button type="submit" className="secondary-btn" disabled={busy}>{busy?'Signing in…':'Sign in to Estimator cloud'}</button>
-  </form>:<>
+  {!user?<EstimatorSignInForm/>:<>
    <p className="muted">Signed in: {user.email??'Estimator team member'}</p>
    {project&&<div className="consultation-form" style={{maxWidth:720}}>
     {project.ghlContactId?<><label>Estimator quote for this lead

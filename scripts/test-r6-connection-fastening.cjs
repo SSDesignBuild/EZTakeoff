@@ -53,6 +53,9 @@ for(const shape of ['lean-to','gable']){
   for(const id of new Set(ns.map(n=>n.panelId))){const p=m.parts.find(x=>x.id===id);assert.ok(p&&p.kind==='sheathing');const [a,b,,e]=face.corners,u=b.map((x,i)=>(x-a[i])/face.lengthFt),w=e.map((x,i)=>(x-a[i])/face.slopeLengthFt);const t=p.vertices.map(q=>q.reduce((n,x,i)=>n+(x-a[i])*u[i],0));const s=p.vertices.slice(0,4).map(q=>q.reduce((n,x,i)=>n+(x-a[i])*w[i],0));for(const n of ns.filter(n=>n.panelId===id)){assert.ok(n.t>=Math.min(...t)+.03125-1e-7&&n.t<=Math.max(...t)-.03125+1e-7);assert.ok(n.s>=Math.min(...s)+.03125-1e-7&&n.s<=Math.max(...s)-.03125+1e-7);}}
  }
  const d=buildWoodRoofReviewDrawings(v,m),sh=d.sheets.find(s=>s.id==='W-SH2');assert.ok(sh);assert.equal(sh.entities.filter(e=>e.type==='circle'&&e.sourceConnectionId).length,m.sheathingFasteners.length);assert.ok(m.sheathingFasteners.every(n=>d.assemblyConnectionIds.includes(n.id)));
+ const framing=d.sheets.find(sheet=>sheet.id==='W-01');
+ assert.deepEqual(framing.entities.filter(e=>e.graphicRole==='connection-location').map(e=>e.sourceConnectionId).sort(),
+   m.contacts.filter(c=>['rafter-bearing','beam-post','post-base'].includes(c.kind)).map(c=>c.id).sort());
  assert.equal(planWoodRoof({...v,woodPitch:5}).sheathingFasteners.length,0,'Stale schedule');const rake={...v,woodRakeFt:1};rake.woodScheduleKey=woodScheduleKey(rake);assert.equal(planWoodRoof(rake).sheathingFasteners.length,0,'Unresolved rake');
 }
 assert.equal(planSheathingPanelFasteners({t0:0,t1:8,s0:0,s1:4},[],6,6).points.length,0);assert.ok(planSheathingPanelFasteners({t0:0,t1:8,s0:0,s1:4},[],6,6).issue);

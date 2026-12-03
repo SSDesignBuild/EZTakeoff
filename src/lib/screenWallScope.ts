@@ -3,7 +3,7 @@ import type { PcaDoorModel,PcaPetDoor,ScreenDoorWall } from './pcaScreenDoorGeom
 import { effectivePcaKickPlateIn,PCA_3068,planPcaDoorOnWall } from './pcaScreenDoorGeometry';
 import type { RenaissanceWallRun } from './renaissanceCoverWallLayout';
 import { wallBaseId,wallTreatment,wallUprights,wallOpenView,wallChairRail,type CornerFramePiece,type ScreenTreatment } from './enclosurePerimeter';
-import { planDolceScreenProfile,showDolceStandardIntermediateRail } from './renaissanceDetailGeometry';
+import { dolceScreenStyleSetout,planDolceScreenProfile } from './renaissanceDetailGeometry';
 import type { MaterialItem } from './types';
 type P=[number,number];
 export const screenDoorWallId=(project:ConsultationProject,runs:readonly RenaissanceWallRun[]):ScreenDoorWall|undefined=>{
@@ -182,12 +182,14 @@ export function screenWallMaterials(project:ConsultationProject,runs:readonly Re
    }
   }
   layout.pieces.forEach((p,i)=>{
-   const id=run.id+'-'+(i+1),profile=planDolceScreenProfile({...p,bottomFt:bottom,topFromFt:p.topFrom,topToFt:p.topTo,openView,interiorUprights:p.uprights,screenBottomOffsetFt:treatment==='integrated-kick'?2:0});if(!profile)return;
+   const id=run.id+'-'+(i+1);
+   const style=dolceScreenStyleSetout(Math.hypot(p.to[0]-p.from[0],p.to[1]-p.from[1]),openView,treatment,wallChairRail(project,run.id));
+   const profile=planDolceScreenProfile({...p,bottomFt:bottom,topFromFt:p.topFrom,topToFt:p.topTo,openView,interiorUprights:p.uprights,screenBottomOffsetFt:style.kickHeightFt});if(!profile)return;
    const l=profile.lengthFt;cut('1x2 7/8 screen base frame',l,id);cut('1x2 7/8 screen head frame',Math.hypot(l,p.topTo-p.topFrom),id);
    for(const m of profile.mullions.slice(1,-1))cut('2x2 7/8 screen intermediate upright',m.heightFt,id);
-   if((wallChairRail(project,run.id)??showDolceStandardIntermediateRail(openView,treatment))&&!['integrated-kick','integrated-picket'].includes(treatment))cut('2x2 7/8 screen chair rail',l,id);
-   if(treatment==='integrated-kick'){kickArea+=l*2;cut('2x2 7/8 kick-panel chair rail',l,id);}
-   if(treatment==='integrated-picket'){pickets+=Math.max(2,Math.ceil(l/.43)-1);cut('2x2 7/8 integrated picket top rail',l,id);}
+   if(style.kickHeightFt){kickArea+=l*style.kickHeightFt;cut('2x2 7/8 kick-panel chair rail',l,id);}
+   else if(style.picketStationsFt.length){pickets+=style.picketStationsFt.length;cut('2x2 7/8 integrated picket top rail',l,id);}
+   else if(style.railHeightFt)cut('2x2 7/8 screen chair rail',l,id);
    screenArea+=profile.screenAreaFt2;
   });
   for(const opening of layout.entries){

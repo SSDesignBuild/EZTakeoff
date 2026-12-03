@@ -1,5 +1,6 @@
 import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
-import {StudioWoodRoofControls} from './StudioWoodRoofControls';
+import {WoodRoofControls} from './WoodRoofControls';
+import {planStudioWoodRoof} from '../lib/studioWoodRoof';
 import {AddressParcelLookup} from './AddressParcelLookup';
 import {ClientPresentation} from './ClientPresentation';
 import {PropertySitePlan} from './PropertySitePlan';
@@ -28,10 +29,10 @@ import './ConsultationWorkbench.css';
 const Live3D=lazy(()=>import('./Consultation3D').then((module)=>({default:module.Consultation3D})));
 type Step='photo'|'layout'|'options'|'render';
 const STEPS:{id:Step;name:string;hint:string}[]=[
-  {id:'photo',name:'1 · Property',hint:'Customer & site reference'},
-  {id:'layout',name:'2 · Draw the design',hint:'Shape, stairs & outdoor areas'},
-  {id:'options',name:'3 · Choose finishes',hint:'Explore materials in live 3D'},
-  {id:'render',name:'4 · Review & export',hint:'Present, drawings & material list'},
+  {id:'photo',name:'Property',hint:'Customer & site reference'},
+  {id:'layout',name:'Draw the design',hint:'Shape, stairs & outdoor areas'},
+  {id:'options',name:'Choose finishes',hint:'Explore materials in live 3D'},
+  {id:'render',name:'Review & export',hint:'Present, drawings & material list'},
 ];
 function savePreview(photoUrl:string|null,calibration:PhotoCalibration){
   const webgl=document.querySelector<HTMLCanvasElement>('.consultation-3d-frame canvas');
@@ -107,12 +108,14 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const [bridgeError,setBridgeError]=useState('');
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
   const lowerModel=useMemo(()=>buildLowerTierDeckModel(project.values),[project.values]);
+  const woodReview=useMemo(()=>step==='render'?planStudioWoodRoof(project):null,[step,project.values,project.coverFamily]);
   const totalDeckArea=model.area+(lowerModel?.area??0);
   const totalStairs=model.stairCount+(lowerModel?.stairCount??0);
   const handoff=useMemo(()=>createEstimateHandoff(project),[project]);
   const currentTier=selectedPricedTier(project);
   useEffect(()=>{
-    const resize=()=>setViewportHeight(Math.max(220,Math.round(window.innerHeight*viewFraction)));
+    const resize=()=>setViewportHeight(Math.max(220,Math.round(window.innerHeight*
+      (window.innerWidth < 700 ? viewFraction * .72 : viewFraction))));
     resize();window.addEventListener('resize',resize);
     return ()=>window.removeEventListener('resize',resize);
   },[viewFraction]);
@@ -196,7 +199,6 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   return <div className="consultation-studio">
     <div className="consultation-titlebar">
       <div>
-        <p className="eyebrow">Design studio</p>
         <h2>{project.client.name?project.client.name+"'s outdoor living design":project.title}</h2>
         <p className="muted">{project.client.address||'Explore your outdoor living design together.'}</p>
       </div>
@@ -213,7 +215,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       </button>)}
     </nav>
     {step==='photo'&&<section className="consultation-panel">
-      <div className="consultation-panel-copy"><p className="eyebrow">Step 1 / Property</p><h3>Start with the client's actual home</h3>
+      <div className="consultation-panel-copy"><h3>Client & property</h3>
         <p>Add the customer's details and an optional property photo. You can start drawing at any time.</p></div>
       <div className="consultation-photo-grid">
         <div className="consultation-photo-drop">
@@ -247,7 +249,10 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
         </div>
       </div>
       {photoUrl&&<PhotoHouseBuilder key={photoUrl} url={photoUrl} model={model} stored={project.values.housePhotoModel}
-       onSave={house=>setValue('housePhotoModel',JSON.stringify(house))} onView={()=>{setOverlay(false);changeStep('options');}}/>}
+       onSave={house=>setValue('housePhotoModel',JSON.stringify(house))} onView={()=>{
+         setOverlay(false);setFitRequest(current=>current+1);changeStep('options');
+         setNotice('House added to the design and drawing.');
+       }}/>}
       {!!project.values.housePhotoModel&&<button type="button" className="ghost-btn small-btn" onClick={()=>{
        if(window.confirm('Remove the photo-built house from this design? Your property photo will be kept.')){
         setValue('housePhotoModel','');setPhotoVersion(n=>n+1);
@@ -255,7 +260,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       }}>Remove photo-built house from design</button>}
     </section>}
     {step==='layout'&&<section className="consultation-panel">
-      <div className="consultation-panel-copy"><p className="eyebrow">Step 2 / Footprint</p>
+      <div className="consultation-panel-copy">
         <h3>Draw the deck together</h3>
         <p>Start with the footprint. Then place stairs, choose railing sides and draw concrete areas. Select a dimension to adjust it.</p>
       </div>
@@ -278,13 +283,12 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     </section>}
     {(step==='options'||step==='render')&&<section className="studio-live-section" aria-label="Live design workbench">
       <div className="studio-workbench-intro">
-        <div><p className="eyebrow">{step==='options'?'Step 3 / Live materials':'Step 4 / Review & export'}</p>
-          <h3>{step==='options'?'Materials & finishes':'Design review'}</h3>
-        </div>
+        <h3>{step==='options'?'Materials & finishes':'Design review'}</h3>
         <button type="button" className="ghost-btn small-btn" onClick={()=>editLayout('points')}>Edit layout</button>
       </div>
       <div className="studio-workbench">
         <div className="studio-scene-column">
+          <div className="studio-preview-stage">
           <div className="studio-view-toolbar">
             <div className="studio-segmented" role="group" aria-label="Design view">
               <button type="button" aria-pressed={!overlay} onClick={()=>setOverlay(false)}>Interactive 3D</button>
@@ -306,11 +310,11 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <Live3D project={project} photoUrl={photoUrl} photoMode={overlay}
               viewportHeight={viewportHeight} lightingPreview={lightingPreview} fitRequest={fitRequest}/>
           </Suspense>
+          </div>
           <ConsultationFinishDock project={project} onChange={onChange} onRequestDetails={requestDetails} onShowFinishes={()=>setInspectorSection(null)}
-            detailSection={inspectorSection} woodLighting={(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')&&<StudioWoodRoofControls project={project} onChange={onChange} view="lighting"/>}
+            detailSection={inspectorSection}
             details={inspectorSection&&<ConsultationDetailsPanel key={inspectorSection} photoUrl={photoUrl} project={project} onChange={onChange}
-              section={inspectorSection}
-              onClose={()=>setInspectorSection(null)} onEditLayout={editLayout}/>}/>
+              section={inspectorSection} onEditLayout={editLayout}/>}/>
         </div>
       </div>
       {overlay&&<div className="consultation-calibration">
@@ -342,6 +346,15 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           </tr>)}</tbody>
         </table></div>
       </details>}
+      {step==='render'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')&&
+        <details className="studio-material-review">
+          <summary>Wood engineering settings</summary>
+          <WoodRoofControls values={woodReview?.values??project.values} model={woodReview?.model}
+            onValuesChange={updateValues} studio studioView="engineering"/>
+          {!!woodReview?.issues.length&&<details><summary>Construction and ordering checks</summary>
+            <ul>{woodReview.issues.map(issue=><li key={issue}>{issue}</li>)}</ul>
+          </details>}
+        </details>}
       {step==='render'&&<details className="studio-estimator-exchange">
         <summary><span>Pricing & scope exchange</span><small>Consultant tools · external estimator</small></summary>
       <div className="consultation-handoff">

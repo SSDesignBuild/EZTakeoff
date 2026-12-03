@@ -514,7 +514,7 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
       } catch (error) { setExportMessage('CAD export failed: ' + (error instanceof Error ? error.message : 'Review the model inputs.')); }
       return;
     }
-    const root = document.getElementById('service-export-root');
+    const root = document.getElementById('service-layout-export') ?? document.getElementById('service-export-root');
     // Include the deck plan and every configured skirting/railing elevation.
     // All these SVGs are driven by the same geometry as the supplier cuts.
     const drawings = Array.from(root?.querySelectorAll('svg:not([data-export-skirting]):not([data-construction-cad])') ?? []) as SVGSVGElement[];
@@ -566,10 +566,15 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
         {resetSnapshot && <button type="button" className="ghost-btn small-btn" onClick={undoReset}>Undo reset</button>}
       </div>
 
-      {validationIssues.length > 0 && <div role="alert" style={{ border: '1px solid #dc2626', borderRadius: 8, padding: 12, marginBottom: 12 }}>
-        <strong>Purchasing export blocked — resolve open design and material items</strong>
-        {validationIssues.map((issue, index) => <p key={index}>{issue}</p>)}
-      </div>}
+      {validationIssues.length > 0 && (serviceSlug === 'decks'
+        ? <p className="order-review-hint"><a href="#project-open-checks" onClick={() => {
+          const checks = document.querySelector<HTMLDetailsElement>('#project-open-checks');
+          if (checks) checks.open = true;
+        }}>Review checks before purchasing export</a></p>
+        : <details className="project-open-checks">
+          <summary>{new Set(validationIssues).size} checks before purchasing export</summary>
+          <ul>{[...new Set(validationIssues)].map(issue => <li key={issue}>{issue}</li>)}</ul>
+        </details>)}
       {hasBlockingIssues && !validationIssues.length && <p role="alert" className="order-review-error">{blockingMessage}</p>}
       <div className="material-review-filters" data-export-ignore="true">
         <label className="material-search">Find a material<input type="search" ref={searchRef} value={query} disabled={!!editingKey}

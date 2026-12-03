@@ -126,10 +126,8 @@ export function eliteWallDimensionWarnings(run:RenaissanceWallMeasure,
  if(!sections.length)return ['No valid Elite sections for '+run.id+' wall'];
  if(sections.length!==1)
    warnings.push(run.id+' wall has '+sections.length+
-     ' saved window-sized sections from the earlier Studio layout. The physical '+
-     'opening must be ONE section with internal uprights. Use "Rebuild as one '+
-     'measured opening" to correct it; existing saved settings are preserved '+
-     'until you explicitly rebuild this wall.');
+     ' saved window-sized sections from the earlier Studio layout. Review the '+
+     'saved sections and confirm one measured opening with internal uprights before quoting.');
  const measured=sections.reduce((sum,section)=>sum+section.width,0);
  if(Math.abs(measured-run.widthFt)>.065)
   warnings.push(run.id+' Elite sections total '+measured.toFixed(2)+
