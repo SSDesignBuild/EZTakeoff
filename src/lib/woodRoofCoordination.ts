@@ -25,22 +25,26 @@ function jsonObject(raw:unknown):Record<string,unknown>{try{const o=JSON.parse(S
 type Side='front'|'rear'|'left'|'right';
 export interface WoodAccessoryPosition {id:string;x:number;z:number;postId?:string;face?:'left'|'right'|'front'|'rear'}
 export interface WoodOutlet {id:string;postId:string;position:WoodPoint;yaw:number;sizeFt:WoodPoint;}
-export interface WoodCoordination {editorRuns:RenaissanceWallMeasure[];runs:RenaissanceWallMeasure[];screenRuns:RenaissanceWallMeasure[];eliteRuns:RenaissanceWallMeasure[];project:ConsultationProject;fixtures:LightingFixture[];outlets:WoodOutlet[];parts:WoodSolid[];materials:MaterialItem[];issues:string[];notes:string[];}
-export const GABLE_INFILL=['open','screen','fixed-glazing','siding','tongue-groove','coil'] as const;
+export interface WoodCoordination {gableOpenings:WoodGableOpening[];editorRuns:RenaissanceWallMeasure[];runs:RenaissanceWallMeasure[];screenRuns:RenaissanceWallMeasure[];eliteRuns:RenaissanceWallMeasure[];project:ConsultationProject;fixtures:LightingFixture[];outlets:WoodOutlet[];parts:WoodSolid[];materials:MaterialItem[];issues:string[];notes:string[];}
+export const GABLE_INFILL=['open','screen','fixed-glazing','siding','lap-siding','fiber-cement','cedar','tongue-groove','coil'] as const;
 type Infill=typeof GABLE_INFILL[number];
-const gableInfill=(v:unknown):Infill=>GABLE_INFILL.includes(v as Infill)?v as Infill:'open';
+export interface WoodGableOpening {id:string;end:'front'|'rear';areaSqFt:number;infill:Infill;}
+const gableInfill=(v:unknown,fallback:Infill='open'):Infill=>GABLE_INFILL.includes(v as Infill)?v as Infill:fallback;
 export function readWoodCoordination(values:WoodValues){
  const raw=String(values.woodAccessoryPositions??'[]');let positions:WoodAccessoryPosition[]=[];
  try{const a=JSON.parse(raw);if(Array.isArray(a))positions=a.filter(p=>p&&typeof p.id==='string'&&p.id.length<=40&&Number.isFinite(p.x)&&Number.isFinite(p.z)).slice(0,72).map(p=>({id:p.id,x:p.x,z:p.z,postId:typeof p.postId==='string'?p.postId:undefined,face:['left','right','front','rear'].includes(p.face)?p.face:undefined}));}catch{/* no guessed malformed coordinates */}
  const requestedSides=str(values.woodEnclosureSides,'front,left,right,rear').split(',').filter(s=>['front','left','right','rear'].includes(s)) as Side[];
  const finish=str(values.woodEnclosureColor,'White');
+ const defaultClosure=values.woodCeilingPlane!=='sloped'&&['tongue-groove','vinyl-beadboard'].includes(String(values.woodCeiling))?'siding':'open';
+ const openingFinishes=jsonObject(values.woodGableOpeningFinishes);
  return {sides:[...new Set(requestedSides)],finish:finish in COLORS?finish as keyof typeof COLORS:'White' as const,
   doorBay:str(values.woodEnclosureDoorBay,'none'),doorPercent:num(values.woodEnclosureDoorPercent,50,0,100),maxScreenBayIn:num(values.woodScreenBayIn,48,12,96),
   eliteSystem:values.woodEliteSystem==='2-nonthermal'?'2-nonthermal' as const:'3-thermal' as const,
   kickFt:num(values.woodEnclosureKickFt,2,0,3),mainHeadFt:num(values.woodSunroomMainHeadFt,7,5,14),
   siding:['lap-fiber-cement','vinyl','board-and-batten'].includes(String(values.woodClosureSiding))?String(values.woodClosureSiding):'lap-fiber-cement',
-  leftClosure:gableInfill(values.woodLeftUpperClosure),rightClosure:gableInfill(values.woodRightUpperClosure),
-  frontInfill:gableInfill(values.woodFrontGableInfill),rearInfill:gableInfill(values.woodRearGableInfill),
+  leftClosure:gableInfill(values.woodLeftUpperClosure,defaultClosure),rightClosure:gableInfill(values.woodRightUpperClosure,defaultClosure),
+  frontInfill:gableInfill(values.woodFrontGableInfill,defaultClosure),rearInfill:gableInfill(values.woodRearGableInfill,defaultClosure),
+  ...(Object.keys(openingFinishes).length?{openingFinishes}:{}),
   timberFaceIn:num(values.woodGableTimberFaceIn,5.5,3.5,9.25),timberDepthIn:num(values.woodGableTimberDepthIn,3.5,1.5,7.5),timberColor:/^#[0-9a-f]{6}$/i.test(str(values.woodGableTimberColor))?str(values.woodGableTimberColor):'#a87c50',
   fanDiameterIn:num(values.woodFanDiameterIn,52,24,96),fanDropIn:num(values.woodFanDropIn,12,6,48),fanLight:values.woodFanLight===true||values.woodFanLight==='true',
   canDiameterIn:num(values.woodCanDiameterIn,4,3,8),canDepthIn:num(values.woodCanDepthIn,4,2,12),fixtureFinish:values.woodFixtureFinish==='white'?'white':'black',
@@ -120,30 +124,34 @@ function clipPolygon(poly:XY[],evalLine:(p:XY)=>number){const result:XY[]=[];for
 /** Applied gable-end feature framing on the face of a supported-ridge roof.
  * The structural center column/beam stays in place for all styles. Members
  * are trimmed to measured bays; the feature framing is not a truss design. */
-function gableDetails(values:WoodValues,m:Pick<WoodRoofPlan,'config'|'parts'|'faces'>){const c=m.config,d=readWoodCoordination(values),parts:WoodSolid[]=[],issues:string[]=[];
- if(c.shape!=='gable')return {parts,issues};
- if(!m.faces.length)return {parts,issues};
+function gableDetails(values:WoodValues,m:Pick<WoodRoofPlan,'config'|'parts'|'faces'>){const c=m.config,d=readWoodCoordination(values),parts:WoodSolid[]=[],issues:string[]=[],openings:WoodGableOpening[]=[];
+ if(c.shape!=='gable'||!m.faces.length)return {parts,issues,openings};
  const posts=m.parts.filter(p=>p.kind==='post'||p.kind==='king-post').map(p=>({...bounds(p),id:p.id,seatY:p.postSeatY}));const centerX=c.x+c.width/2,face=ft(d.timberFaceIn),depth=ft(d.timberDepthIn);
   const roofHead=(x:number)=>{const f=m.faces.find(f=>x>=Math.min(f.corners[0][0],f.corners[3][0])-EPS&&x<=Math.max(f.corners[0][0],f.corners[3][0])+EPS);if(!f)return NaN;const [a,,,b]=f.corners;const rd=ft(({ '2x6':5.5,'2x8':7.25,'2x10':9.25,'2x12':11.25 })[c.rafterSize]);return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])-rd*Math.hypot(1,c.pitch/12);};
  const wrap=readWoodLayers(values);
- const addPanel=(name:string,side:string,infill:Exclude<Infill,'open'>,pane:XY[],z:number)=>{
-    const colors={screen:'#566465','fixed-glazing':'#aac8cf',siding:wrap.trimColor,'tongue-groove':wrap.ceilingColor,coil:wrap.wrapColor};
+ const addPanel=(name:'front'|'rear',side:string,endFinish:Infill,pane:XY[],z:number)=>{
+    const colors={screen:'#566465','fixed-glazing':'#aac8cf',siding:wrap.trimColor,'lap-siding':wrap.trimColor,'fiber-cement':wrap.trimColor,cedar:'#aa7852','tongue-groove':wrap.ceilingColor,coil:wrap.wrapColor};
 
      const clean=pane.filter((p,i)=>Math.hypot(p[0]-pane[(i+1)%pane.length][0],p[1]-pane[(i+1)%pane.length][1])>EPS);
      const area=Math.abs(clean.reduce((sum,[x,y],i)=>{const q=clean[(i+1)%clean.length];return sum+x*q[1]-y*q[0];},0))/2;
      if(clean.length<3||area<EPS)return;
+     const prefix=name+':'+side+':';
+     const id=prefix+(openings.filter(opening=>opening.id.startsWith(prefix)).length+1);
+     const infill=gableInfill(d.openingFinishes?.[id],endFinish);
+     openings.push({id,end:name,infill,areaSqFt:area});
+     if(infill==='open')return;
      const xs=clean.map(p=>p[0]);
-     parts.push({id:'WI-'+name.toUpperCase()+'-'+(parts.length+1),kind:'gable-infill',description:name+' '+side+' '+(infill==='siding'?d.siding:infill)+' gable infill',section:infill,
+     parts.push({id:'WI-'+id.toUpperCase().replaceAll(':','-'),kind:'gable-infill',description:name+' '+side+' '+(infill==='siding'?d.siding:infill)+' gable infill',section:infill,
       ...prism(clean.map(([x,y])=>[x,y,z-.005]),clean.map(([x,y])=>[x,y,z+.005])),areaSqFt:area,lengthFt:Math.max(...xs)-Math.min(...xs),color:colors[infill]});
  };
- if(c.mount!=='freestanding'&&d.rearInfill!=='open'){
+ if(c.mount!=='freestanding'){
   const receivers=m.parts.filter(p=>p.kind==='existing-bearing').map(bounds).sort((a,b)=>a.lo[0]-b.lo[0]);
   if(receivers.length===3){const [left,ridge,right]=receivers,sill=Math.max(left.hi[1],right.hi[1]),z=Math.max(...receivers.map(p=>p.hi[2]))+.005;
    for(const [side,start,end] of [['left',left.hi[0],ridge.lo[0]],['right',ridge.hi[0],right.lo[0]]] as const){
     const pane=clipPolygon([[start,sill],[end,sill],[end,roofHead(end)],[start,roofHead(start)]],p=>p[1]-sill);
     addPanel('rear',side,d.rearInfill,pane,z);
    }
-   issues.push('Rear gable closure follows the three surveyed receiving faces. Verify the existing wall finish, opening clearance, flashing and attachment before fabricating panels.');
+   if(openings.some(opening=>opening.end==='rear'&&opening.infill!=='open'))issues.push('Rear gable closure follows the three surveyed receiving faces. Verify the existing wall finish, opening clearance, flashing and attachment before fabricating panels.');
   }
  }
  const zc=posts.map(p=>middle(p.lo[2],p.hi[2]));const minZ=Math.min(...zc),maxZ=Math.max(...zc);
@@ -194,10 +202,11 @@ function gableDetails(values:WoodValues,m:Pick<WoodRoofPlan,'config'|'parts'|'fa
     if(dy>EPS){const axis:XY=[dx/length,dy/length];member(tied?'tied king-post brace':'raised king-post brace',p=>(p[1]-origin[1])*axis[0]-(p[0]-inner)*axis[1],axis);}
     else issues.push(name+' '+side+': increase pitch or reduce the timber face to fit the selected brace.');
    }
-   if(infill!=='open')for(const pane of panes)addPanel(name,side,infill,pane,z);
+   panes.sort((a,b)=>Math.min(...a.map(p=>p[0]))-Math.min(...b.map(p=>p[0])));
+   for(const pane of panes)addPanel(name,side,infill,pane,z);
   }
  }
- issues.push('Verify the gable crossbeam, decorative joinery and fastening against the project detail. The selected ridge support provides the structural bearing.');return {parts,issues};}
+ issues.push('Verify the gable crossbeam, decorative joinery and fastening against the project detail. The selected ridge support provides the structural bearing.');return {parts,issues,openings};}
 
 function fixturesForWood(values:WoodValues,m:Pick<WoodRoofPlan,'config'|'parts'|'faces'>){const c=m.config,d=readWoodCoordination(values),layer=readWoodLayers(values),issues:string[]=[],fixtures:LightingFixture[]=[],outlets:WoodOutlet[]=[];const posts=m.parts.filter(p=>p.kind==='post').map(p=>({...bounds(p),id:p.id,seatY:p.postSeatY}));const positions=new Map(d.positions.map(p=>[p.id,p]));
  const ceilingSurface=woodCeilingSurface(c,m.faces,m.parts,layer);
@@ -351,7 +360,7 @@ export function planWoodCoordination(values:WoodValues,m:Pick<WoodRoofPlan,'conf
  row(d.electrical.outletSku||'Weather-protected receptacle assembly allowance','electrical review',electrical.outlets.length,'ea','Measured post stations',electrical.outlets.map(o=>o.id+' @ '+o.postId).join(', ')+'; specify exact device, cover, box and circuit.');
  for(const sku of [d.electrical.outletBox,d.electrical.outletCover])if(sku)row(sku,'electrical review',electrical.outlets.length,'ea','One selected component per placed receptacle','Confirm weather exposure and product fit.');
  if(d.electrical.mountFastener&&d.electrical.mountFasteners)row(d.electrical.mountFastener,'electrical review',(electrical.fixtures.length+electrical.outlets.length)*d.electrical.mountFasteners,'ea',`${d.electrical.mountFasteners} selected fasteners per placed station`,'Candidate quantity only. Confirm fixture-specific fastening and substrate.');
- return {editorRuns,runs,screenRuns:c.enclosure==='screen'?runs:[],eliteRuns:c.enclosure==='sunroom'?runs:[],project,fixtures:electrical.fixtures,outlets:electrical.outlets,parts:gable.parts,materials,issues:[...new Set(issues)],notes};
+ return {gableOpenings:gable.openings,editorRuns,runs,screenRuns:c.enclosure==='screen'?runs:[],eliteRuns:c.enclosure==='sunroom'?runs:[],project,fixtures:electrical.fixtures,outlets:electrical.outlets,parts:gable.parts,materials,issues:[...new Set(issues)],notes};
 }
 export function woodRunEntry(run:RenaissanceWallMeasure,coord:WoodCoordination){
  if(coord.screenRuns.some(r=>r.id===run.id)){const pct=screenEntriesForRun(coord.project,run,coord.screenRuns);const layout=screenRunPieces(run,run.bottomY,false,0,pct);return layout.opening?{start:layout.opening.startFt,end:layout.opening.endFt,height:80/12}:null;}

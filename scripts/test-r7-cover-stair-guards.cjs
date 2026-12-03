@@ -44,10 +44,20 @@ for(const w of [12,18,24])for(const d of [8,12])for(const mount of ['wall-attach
 assert.ok(guards>20);
 const p=project(18,12),h=createEstimateHandoff(p);assert.ok(h.blockers.some(x=>x.includes('cover-column')));assert.equal(h.materials.find(x=>/aluminum posts\/kits/.test(x.name)).quantity,constructionRailPostCount(planConstructionRailing(buildDeckModel(p.values),p.values,5,{project:p})));
 for(const count of [2,3])for(const height of [1,3,5]){const a=skirtGateHingeStations(.2,.2+height,count);assert.equal(a.length,count);near(a[0]-.2,Math.min(.5,height/4));near(.2+height-a[count-1],Math.min(.5,height/4));if(count===3)near(a[1],.2+height/2);}
-const vals={...p.values,deckHeight:7,stairCount:1,stairEdgeIndex:2,stairWidth:6,stairOffset:4},deck=buildDeckModel(vals),placement=deck.stairPlacements[0],physical=planConstructionStair(deck,placement,7,vals);
+const vals={...p.values,deckHeight:7,stairCount:1,stairRailSideCount:2,stairRailingLeft:true,stairRailingRight:true,stairEdgeIndex:2,stairWidth:6,stairOffset:4},deck=buildDeckModel(vals),placement=deck.stairPlacements[0],physical=planConstructionStair(deck,placement,7,vals);
 const separate=planConstructionRailing(deck,vals,7,{project:{...p,values:vals}});
 assert.ok(separate.levels.some(l=>l.edgeIndex!==2&&l.supports?.some(Boolean)),'Unaffected full guard edges retain compatible cover columns');
-assert.ok(!separate.levels.some(l=>l.edgeIndex===2&&l.supports?.some(Boolean)),'Stair rail ends retain independent hardware');
+const divided=separate.levels.filter(l=>l.edgeIndex===2);
+assert.equal(divided.length,2,'Stairs split the level guard into separate runs');
+for(const run of divided){
+ const shared=run.posts.filter((_,i)=>run.supports?.[i]);
+ assert.equal(shared.length,1,'The outside corner uses the actual cover column');
+ assert.ok(run.posts.some((p,i)=>!run.supports?.[i]&&separate.stairs.some(s=>s.posts[0].every((v,j)=>Math.abs(v-p[j])<1e-7))),'Opening terminal retains the actual stair post');
+ for(const point of shared){
+  const touching=separate.levels.filter(other=>other.posts.some(p=>p.every((v,j)=>Math.abs(v-point[j])<1e-7)));
+  assert.equal(touching.length,2,'Both guard returns terminate at the same column');
+ }
+}
 const none=planIntermediateStairProposal(deck,placement,physical,7,vals);assert.ok(none.parts.some(p=>p.role==='post'),none.issues.join(' | '));
 for(const tier of [false,true])for(const material of ['kdat','composite']){
  const pref=k=>tier?'lower'+k[0].toUpperCase()+k.slice(1):k;

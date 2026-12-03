@@ -9,11 +9,28 @@ import { clipDeckFace,subtractDeckFace,deckFaceArea,type DeckFacePoint } from '.
 type SiteValues=Record<string,string|number|boolean>;
 /** Existing drawn-slab allowance stays independent of S&S stair-pad ordering. */
 const SITE_CONCRETE_WASTE_FACTOR=1.05;
+export interface SlabCorner extends DeckPoint {
+  /** Signed distance in feet from the straight edge to its curved midpoint. */
+  bowFt?:number;
+}
+export function slabEdgePoint(a:SlabCorner,b:DeckPoint,t:number):DeckPoint {
+  const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
+  const offset=length?4*t*(1-t)*(a.bowFt??0)/length:0;
+  return {x:a.x+t*dx-offset*dy,y:a.y+t*dy+offset*dx};
+}
+export function slabOutline(corners:SlabCorner[]):DeckPoint[] {
+  return corners.flatMap((a,i)=>{
+    const b=corners[(i+1)%corners.length];
+    if(!a.bowFt||!Number.isFinite(a.bowFt))return [{x:a.x,y:a.y}];
+    const segments=Math.min(64,Math.max(4,Math.ceil(Math.sqrt(Math.abs(a.bowFt)*96))));
+    return Array.from({length:segments},(_,j)=>slabEdgePoint(a,b,j/segments));
+  });
+}
 export interface SiteConcreteArea extends ConcreteAppearanceSelection {
   id:string;
   name:string;
   /** Same feet coordinates as the deck drawing; y becomes world z. */
-  points:DeckPoint[];
+  points:SlabCorner[];
   thicknessIn:number;
   /** Top of slab relative to the scene's grade datum. */
   elevationFt:number;
@@ -74,7 +91,7 @@ function segmentsIntersect(a:DeckPoint,b:DeckPoint,c:DeckPoint,d:DeckPoint){
 
 /** Accept a conventional repeated closing point, but never remove invalid
  * vertices or turn self-crossing drawings into a different slab. */
-function openRing(points:DeckPoint[]){
+function openRing<T extends DeckPoint>(points:T[]){
   const result=points.map(p=>({...p}));
   if(result.length>3&&distance(result[0],result[result.length-1])<EPS)result.pop();
   return result;
@@ -87,7 +104,9 @@ export function validateSiteConcreteArea(area:SiteConcreteArea):string[]{
   if(!area.points.every(p=>p&&typeof p.x==='number'&&typeof p.y==='number'&&
     Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<=10000&&Math.abs(p.y)<=10000))
     return [name+': every corner must have finite feet coordinates within the site drawing range.'];
-  const points=openRing(area.points);
+  if(area.points.some(p=>p.bowFt!==undefined&&(!Number.isFinite(p.bowFt)||Math.abs(p.bowFt)>1000)))
+    return [name+': enter a finite curve offset within 1,000 feet.'];
+  const points=slabOutline(openRing(area.points));
   const issues:string[]=[];
   if(!Number.isFinite(area.thicknessIn)||area.thicknessIn<=0||area.thicknessIn>60)
     issues.push(name+': slab thickness must be greater than zero and at most 60 inches.');
@@ -152,7 +171,7 @@ function readAreas(raw:unknown):{areas:SiteConcreteArea[];validAreas:SiteConcret
       typeof area.thicknessIn==='number'&&Number.isFinite(area.thicknessIn)&&
       typeof area.elevationFt==='number'&&Number.isFinite(area.elevationFt);
     if(editable)areas.push({...area,points:openRing(area.points)});
-    if(!errors.length)validAreas.push({...area,points:openRing(area.points)});
+    if(!errors.length)validAreas.push({...area,points:slabOutline(openRing(area.points))});
   });
   return {areas,validAreas,validationIssues};
 }

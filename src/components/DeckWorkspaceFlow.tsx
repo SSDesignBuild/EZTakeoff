@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { Link } from 'react-router-dom';
 import { FieldRenderer } from './FieldRenderer';
 import { SettingsGroup } from './SettingsGroup';
-import { RoomIcon, type RoomIconName } from './RoomConfiguration';
+import { RoomIcon, RoomSettingsCarousel, RoomSettingsGroup, type RoomIconName } from './RoomConfiguration';
 import { DeckTakeoffPreview } from './TakeoffPreview';
 import { TakeoffServiceTabs } from './TakeoffServiceTabs';
 import { DeckDesigner } from './DeckDesigner';
@@ -136,13 +136,14 @@ export function DeckWorkspaceFlow({ values, onValuesChange, estimate, visibleFie
       </div>}
 
       {(step === 'structure' || step === 'finishes' || step === 'stairs-railing') &&
-        <div className="settings-grid">
+        <RoomSettingsCarousel label="Deck settings">
           {sections[step].filter(section => section.keys.some(key => available.has(key))).map(section =>
-            <SettingsGroup key={section.title} title={section.title} icon={section.icon} summary={section.summary} description={section.note}>
+            <RoomSettingsGroup key={section.title} title={section.title} icon={section.icon} summary={section.summary}>
               {renderInputs(section.keys)}
-            </SettingsGroup>
+              {section.note && <p className="takeoff-card-help">{section.note}</p>}
+            </RoomSettingsGroup>
           )}
-        </div>}
+        </RoomSettingsCarousel>}
       {step === 'structure' && <DeckFastenerScheduleFields values={values} onChange={(key,value)=>onValuesChange(current=>({...current,[key]:value}))}/>}
       {step === 'finishes' && hasSkirting && <DeckSkirtingEditor values={values} onValuesChange={onValuesChange}/>}
       {step === 'stairs-railing' && <>

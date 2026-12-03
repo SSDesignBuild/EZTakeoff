@@ -12,10 +12,12 @@ import {
 } from './deckTrimSelection';
 import { currentEliteSunroomSettings, type EliteSunroomFinish } from './eliteSunroomStudio';
 import { readSiteConcreteAreas } from './siteConcrete';
+import { parseDeckGates } from './deckGates';
+import { readLightingSettings } from './lightingAddons';
 
 export type FinishDockValues = ConsultationProject['values'];
 export type FinishDockCategory = 'deck'|'picture-frame'|'breaker'|'stairs'|'fascia'|
-  'risers'|'drink-rail'|'railing'|'cover'|'wood'|'screen'|'sunroom'|'concrete'|'add-ons';
+  'risers'|'drink-rail'|'railing'|'cover'|'wood'|'screen'|'sunroom'|'concrete'|'add-ons'|'skirting'|'privacy'|'gates'|'house';
 export interface FinishDockTab {
   id:string;
   label:string;
@@ -53,7 +55,7 @@ export const FINISH_DOCK_LABELS:Record<FinishDockCategory,string> = {
   stairs:'Stairs', fascia:'Fascia', risers:'Risers', 'drink-rail':'Drink rail',
   railing:'Railing', wood:'Wood roof', cover:'Patio cover',
   screen:'Screen room', sunroom:'Sunroom',
-  concrete:'Concrete', 'add-ons':'Lighting',
+  concrete:'Concrete', 'add-ons':'Lighting', skirting:'Skirting', privacy:'Privacy wall', gates:'Gates', house:'House context',
 };
 const flag=(value:unknown,fallback=false)=>value===undefined?fallback:
   value===true||String(value)==='true';
@@ -119,7 +121,13 @@ export function getFinishDockTabs(project:ConsultationProject):FinishDockTab[] {
     if(project.values.woodEnclosure==='screen')result.push(tab('screen'));
     if(project.values.woodEnclosure==='sunroom')result.push(tab('sunroom'));
   }
-  result.push(tab('add-ons'));
+  if(flag(project.values.skirtingEnabled)||flag(project.values.lowerSkirtingEnabled))result.push(tab('skirting'));
+  if(parseDeckGates(project.values.deckGateEntries).length)result.push(tab('gates'));
+  if(project.coverFamily!=='none'&&Object.values(project.coverPrivacyWallGaps??{}).some(Boolean))result.push(tab('privacy'));
+  if(flag(project.values.houseContextEnabled))result.push(tab('house'));
+  const lights=readLightingSettings(project.values);
+  if([lights.lightingPostFixture,lights.lightingPostCapFixture,lights.lightingStairFixture,lights.lightingDeckFixture].some(id=>id!=='none')||
+    lights.patioFanCount||lights.patioCanLightCount||Number(project.values.woodFans)||Number(project.values.woodLights)||Number(project.values.woodOutlets))result.push(tab('add-ons'));
   return result;
 }
 

@@ -8,7 +8,7 @@ import { planRenaissanceCoverWalls,spanConfigurationKey } from '../lib/renaissan
 import { measuredWallLabels,wallLabel,wallTreatment } from '../lib/enclosurePerimeter';
 import { screenDoorPrivacyConflictWalls,screenDoorSelectionForRun } from '../lib/screenWallScope';
 import { StudioScreenRoomEditor } from './StudioScreenRoomEditor';
-import { RoomActions, RoomHeader, RoomSettingsGroup, type RoomSaveState } from './RoomConfiguration';
+import { RoomActions, RoomHeader, RoomSettingsCarousel, RoomSettingsGroup, type RoomSaveState } from './RoomConfiguration';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { railingPhotos, coverPhotos, type PhotoReference } from '../data/consultationPhotos';
 import { hasRenaissanceReferenceChart, maxReferenceOverhangFt } from '../lib/renaissanceGuidance';
@@ -262,7 +262,7 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
       </select></label>;
     if(!project.coverScreenStyle||project.coverScreenStyle==='none')return <section className="room-config room-config--reference">
       <RoomHeader title="Screen rooms" icon="layers" selector={null}/>
-      <div className="room-settings-grid"><RoomSettingsGroup title="System" summary="No screens" wide>{system}</RoomSettingsGroup></div>
+      <RoomSettingsCarousel label="Enclosure settings"><RoomSettingsGroup title="System" summary="No screens" wide>{system}</RoomSettingsGroup></RoomSettingsCarousel>
       <RoomActions save={roomSave}/>
     </section>;
     return <StudioScreenRoomEditor project={project} rawRuns={wallPlan.rawRuns} screenRuns={wallPlan.screenRuns}

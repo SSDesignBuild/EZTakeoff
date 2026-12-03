@@ -1,19 +1,24 @@
 /* The owner’s workbench mockups set the visual hierarchy and shared palette. */
 :root, :root[data-theme='dark'] {
-  --bg: #062928;
-  --bg-2: #0a3331;
-  --panel: #0e3836;
-  --panel-strong: #154441;
-  --border: #3c625d;
-  --ink: #f7f5ec;
-  --muted: #bfceca;
-  --accent: #edca7c;
-  --accent-strong: #f6d898;
-  --accent-soft: #204a44;
-  --accent-action: #ecc172;
-  --accent-ink: #222b20;
-  --field-surface: #faf6e9;
+  --bg: #101617;
+  --bg-2: #171e20;
+  --panel: #1b2224;
+  --panel-strong: #252d2f;
+  --border: #556063;
+  --ink: #faf9f5;
+  --muted: #c6ccca;
+  --accent: #f4cb72;
+  --accent-strong: #ffe5a3;
+  --accent-soft: #333127;
+  --accent-action: #f2bc55;
+  --accent-ink: #241a08;
+  --field-surface: #faf9f6;
   --field-ink: #183230;
+  --gold-line: #b79147;
+  --gold-fill: linear-gradient(155deg,#fff0b1 0%,#f7ce78 34%,#e5aa40 78%,#fbd67c 100%);
+  --card-heading: linear-gradient(125deg,#1b2223 8%,#2c302d 64%,#675434 90%,#edbc60 100%);
+  --chrome: linear-gradient(118deg,#161c1d,#0c1112 65%,#1b2223);
+  --card-face: linear-gradient(135deg,#282f30,#171d1e 75%);
   --green-strong: #b4dbcb;
   --text: var(--ink);
   --shadow: none;
@@ -22,20 +27,36 @@
   font-family: "Inter", system-ui, -apple-system, sans-serif;
 }
 :root[data-theme='light'] {
-  --bg: #f2f2e9;
-  --bg-2: #e7ede5;
-  --panel: #faf9f0;
-  --panel-strong: #fffdf4;
-  --border: #bccfc5;
-  --ink: #153431;
-  --muted: #465e58;
-  --accent: #78551a;
-  --accent-strong: #644512;
-  --accent-soft: #e6eddf;
+  --bg: #faf9f6;
+  --bg-2: #f1f0ed;
+  --panel: #fff;
+  --panel-strong: #f4f3ef;
+  --border: #bdbbb3;
+  --ink: #172c27;
+  --muted: #505953;
+  --accent: #805906;
+  --accent-strong: #624202;
+  --accent-soft: #f7eedb;
+  --chrome: linear-gradient(110deg,#fff,#faf9f6 75%,#f4f2ed);
+  --card-face: linear-gradient(135deg,#fff,#f8f7f5);
+  --card-heading: linear-gradient(125deg,#103b32 12%,#193e33 65%,#426145 81%,#d5a441 82%,#f8d279 100%);
   --green-strong: #185748;
   color-scheme: light;
 }
 body {background:var(--bg);color:var(--ink);}
+.workspace-header {
+  background:var(--chrome);
+  border-bottom:1px solid var(--gold-line);
+  margin-bottom:8px;
+}
+.workspace-header::after {
+  content:"";position:absolute;inset:auto 0 -1px;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,transparent 8%,#ad8339 32%,#fff4c6 58%,#bd8f3a 66%,transparent 94%);
+}
+.workspace-header::before {
+  content:"";position:absolute;top:0;bottom:0;left:clamp(210px,34%,440px);
+  border-right:1px solid var(--gold-line);transform:skewX(-33deg);pointer-events:none;
+}
 .workspace-sr-only {
   position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
   white-space:nowrap;
@@ -189,13 +210,19 @@ body {background:var(--bg);color:var(--ink);}
   display:flex;min-width:0;flex:1;gap:3px;scrollbar-width:none;
   border:0;padding:0;background:transparent;
 }
-.workspace-app .studio-room-navigation .finish-dock-tabs {flex:0 1 auto;}
+.workspace-app .studio-room-navigation .finish-dock-tabs {flex:1;}
 .workspace-app .studio-room-navigation .finish-dock-add {margin-left:auto;}
 .workspace-app .finish-dock-navigation .finish-dock-add-button {
   width:36px;min-width:36px;min-height:35px;padding:0;background:transparent;
   border-color:var(--border);color:var(--accent);justify-content:center;
 }
-.workspace-app .finish-dock-add-menu {background:var(--panel);color:var(--ink);border-color:var(--border);}
+.workspace-app .finish-dock-add-menu {
+  background:var(--panel);color:var(--ink);border-color:var(--gold-line);
+  max-height:45dvh;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  max-width:calc(100vw - 24px);bottom:calc(100% + 6px);
+}
+.workspace-app .finish-dock-add-menu[data-side="below"] {top:calc(100% + 6px);bottom:auto;}
+.workspace-app .finish-dock-add:has(.finish-dock-add-menu) {z-index:10;}
 .studio-project-menu {position:relative;flex:none;}
 .studio-project-menu[open] {z-index:9;}
 details:not([open]) > .workspace-popover {display:none;}
@@ -234,6 +261,48 @@ details:not([open]) > .workspace-popover {display:none;}
 .client-presentation button {border-color:var(--border);color:var(--ink);background:var(--panel);}
 .client-presentation button[aria-pressed=true] {background:var(--field-surface);color:var(--field-ink);}
 .client-presentation header h2 {font-family:inherit;}
+.workspace-app :is(.primary-btn,.room-save-button),.client-presentation .primary-btn,
+.workspace-app .consultation-footer button:last-child:not(:first-child),
+.workspace-app .finish-dock-panel .finish-dock-modes > button.is-active,
+.workspace-app .room-section-picker > button[aria-pressed="true"] {
+  color:var(--accent-ink);background:var(--gold-fill);border-color:var(--gold-line);
+  box-shadow:inset 0 1px 0 #fff7;
+}
+.workspace-app .finish-dock-panel {
+  padding:clamp(12px,2vw,25px);border:1px solid var(--gold-line);
+  background:var(--card-face);border-radius:16px;
+}
+.workspace-app .finish-dock-selection > span {color:var(--accent);}
+.workspace-app .finish-dock-toolbar {margin-bottom:clamp(10px,1.3vw,20px);}
+.workspace-app .finish-dock-selection > strong {color:var(--ink);font-size:clamp(1.15rem,2vw,1.75rem);}
+.workspace-app .finish-dock-panel .finish-dock-modes {padding:2px;border-radius:12px;}
+.workspace-app .finish-dock-modes > button {color:var(--ink);padding:.55rem .8rem;}
+.workspace-app .finish-dock-panel .finish-dock-choice {
+  flex-basis:clamp(115px,15%,190px);background:var(--card-face);border-radius:12px;
+}
+.workspace-app .finish-dock-choice > strong {color:var(--ink);font-size:.91rem;}
+.workspace-app .finish-dock-choice > small {font-size:.76rem;}
+.workspace-app .finish-dock-sample {height:auto;aspect-ratio:1.7;border-radius:8px;}
+.workspace-app .finish-dock-panel .finish-dock-choice.is-selected {
+  border-color:var(--gold-line);outline:2px solid var(--gold-line);outline-offset:-1px;
+}
+.workspace-app .finish-dock-check {background:var(--gold-fill);color:var(--accent-ink);}
+.workspace-app .finish-dock-panel .finish-dock-arrow {color:var(--accent);border-color:var(--gold-line);}
+.workspace-app .finish-dock-options {scrollbar-color:var(--gold-line) var(--bg-2);}
+.workspace-app .finish-dock-footer {border-color:var(--border);margin-top:12px;}
+.workspace-app .finish-dock-note a {color:var(--ink);}
+.workspace-app .studio-preview-modes button[aria-pressed=true]::after {background:#bd8520;box-shadow:0 0 0 1px #fff;}
+.workspace-app .consultation-footer,.workspace-app .takeoff-actions,.workspace-app .room-config-actions {
+  border-top:1px solid var(--gold-line);background:var(--chrome);
+}
+.workspace-app :is(.workspace-choice,.settings-group,.consultation-project-row,.consultation-option-card,.metric-card) {
+  background:var(--card-face);
+}
+.workspace-app .takeoff-workspace .settings-group > summary {
+  background:var(--card-heading);color:#fff;border-radius:inherit;
+}
+.workspace-app .takeoff-workspace .settings-group > summary :is(svg,small) {color:#f8e6b8;}
+.workspace-app .workspace-choice {border-block-start-color:var(--gold-line);}
 @media (max-width:639px) {
   .workspace-header {gap:3px;}
   .workspace-app .studio-room-navigation {gap:0;}

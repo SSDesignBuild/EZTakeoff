@@ -1,14 +1,16 @@
-# EZTakeoff artwork
+﻿# EZTakeoff brand artwork
 
-The owner supplied these two JPEGs on December 2, 2026. The originals are stored here alongside the application source. Vite serves the resized copies in `public/brand`.
+The owner supplied the champagne-gold logo and app icon on December 3, 2026. The originals below are preserved byte for byte.
 
-| Source file | Dimensions | SHA-256 |
+| Source in `brand/originals/` | Dimensions | SHA-256 |
 | --- | --- | --- |
-| `originals/eztakeoff-logo.jpg` | 1774 × 887 | `4ba29cdd0f2ef83f8714b6b9fdc9f7b6233a98ee2e4b1e6273baf06ba0f12378` |
-| `originals/eztakeoff-app-icon.jpg` | 1254 × 1254 | `b7d99e8ee08cdb979b0de1a03f9adf56133a2a6e4712e4cd05f91ef4591ed387` |
+| `eztakeoff-logo-gold.png` | 1536 × 1024 | `3b1a644a125d1df14a69423e5eba9db05c04d6e8b4d10db97c9dbcba71aab184` |
+| `eztakeoff-app-icon-gold.png` | 1254 × 1254 | `2ea32ecc80254b84c5bedc4463bb69f730ca7cbbb34c68a1b4e6c79319c0185d` |
 
-The in-app mark is a 540 × 270 JPEG. The app icon supplies the 32 px favicon, the 180 px Apple touch icon, and the 192 and 512 px manifest icons. The assets were resized with Windows System.Drawing using bicubic interpolation.
+The logo already has an alpha channel. The shared logo component uses its transparent 600 × 400 copy for the presentation, client review, and staff invitation. The workspace header uses the original EZTAKEOFF lettering, cropped at (39, 759) with a 1464 × 176 source rectangle and resized to 720 × 87.
 
-Safari uses the Apple touch icon when both icon declarations are present. The web app manifest sets the launch URL to the workspace chooser and requests a standalone window. [WebKit Home Screen web app behavior](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) · [Chrome installable manifest requirements](https://developer.chrome.com/docs/lighthouse/pwa/installable-manifest)
+The favicon uses the roof and EZ monogram from the transparent logo, cropped at (16, 80) with a 1474 × 655 source rectangle. The 32 px PNG is declared in the document. The root favicon.ico also contains 16, 32 and 48 px versions.
 
-On an iPhone or iPad, open the EZTakeoff home page in Safari, choose **Share → Add to Home Screen**, and enable **Open as Web App** if Safari shows the option.
+The square icon supplies the 180 px Apple Home Screen icon and the 192 and 512 px manifest icons. The separate 512 px maskable version centers 356 px of the square artwork on opaque black to keep the foreground within the circular safe zone. The derivatives use Windows System.Drawing with high-quality bicubic interpolation.
+
+On iPhone or iPad, open the app in Safari, choose **Share → Add to Home Screen**, and enable **Open as Web App** when offered.

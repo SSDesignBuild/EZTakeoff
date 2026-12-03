@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RoomActions, RoomHeader, RoomSectionPicker, RoomSettingsGroup } from './RoomConfiguration';
+import { RoomActions, RoomHeader, RoomSectionPicker, RoomSettingsCarousel, RoomSettingsGroup } from './RoomConfiguration';
 import { createGableSection, createSection, parseGableSections, parseSections } from '../lib/sectioning';
 import { GableSectionConfig, SectionConfig } from '../lib/types';
 
@@ -67,7 +67,7 @@ export function SectionEditor({ renaissance = false, values, onValuesChange, onS
             sections={sections.map((item,index)=>({id:index,label:item.label}))}/>}
           summary={`${section.width} × ${section.height} ft · ${section.uprights} ${section.uprights===1?'upright':'uprights'} · ${section.doorType==='none'?'no door':section.doorType==='french'?'French pair':'single entry'}`}
           addLabel="Add section" onAdd={()=>addSection()}/>
-        <div className="room-settings-grid room-settings-grid--screen">
+        <RoomSettingsCarousel label="Screen room settings">
           <RoomSettingsGroup title="Basics" summary={section.width + ' × ' + section.height + ' ft'}>
             <label className="form-field"><span>Width (ft)</span><input type="number" step="0.1" value={section.width} onChange={(event) => updateSection({ width: Number(event.target.value) })} /></label>
             <label className="form-field"><span>Height (ft)</span><input type="number" step="0.1" value={section.height} onChange={(event) => updateSection({ height: Number(event.target.value) })} /></label>
@@ -102,7 +102,7 @@ export function SectionEditor({ renaissance = false, values, onValuesChange, onS
           {section.uprights > 0 && <RoomSettingsGroup title="Advanced" summary="Upright placement" advanced>
             {Math.max(0, section.uprights) > 0 && <div className="room-settings-fields">{Array.from({ length: section.uprights }, (_, index) => (<label key={`upright-${index}`} className="form-field"><span>{`Upright ${index + 1} from left (ft)`}</span><input type="number" min="0" max={section.width} step="0.1" value={Array.isArray(section.uprightOffsets) && section.uprightOffsets[index] !== undefined ? section.uprightOffsets[index] : Number((((index + 1) * section.width) / (section.uprights + 1)).toFixed(2))} onChange={(event) => { const next = Array.isArray(section.uprightOffsets) ? section.uprightOffsets.slice() : []; next[index] = Math.max(0, Math.min(section.width, Number(event.target.value) || 0)); updateSection({ uprightOffsets: next }); }} /></label>))}</div>}
           </RoomSettingsGroup>}
-        </div>
+        </RoomSettingsCarousel>
         <RoomActions onDuplicate={()=>addSection(section)} onApply={sections.length>=2?applyStyle:undefined}/>
         {sections.length>=2&&<button type="button" className="ghost-btn room-remove-action" onClick={removeSection}>Remove section</button>}
       </section>

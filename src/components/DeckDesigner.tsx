@@ -5,7 +5,7 @@ import { housePlacement,readPhotoHouse,retainedOpenings,retainedSections } from 
 import { parseSitePlan,sitePointOnDrawing } from '../lib/propertySitePlan';
 import { DeckPoint, LockedPostPoint } from '../lib/types';
 import { planStairFootprints } from '../lib/stairPlanGeometry';
-import { readSiteConcreteAreas, planSiteConcrete, type SiteConcreteArea } from '../lib/siteConcrete';
+import { readSiteConcreteAreas, planSiteConcrete, slabEdgePoint, slabOutline, type SiteConcreteArea } from '../lib/siteConcrete';
 import { ExactBeamPostLayout, ExactSupportPost, evenlySpacedPosts, parseExactPostLayouts, shiftPostLayoutIndices } from '../lib/exactPostLayouts';
 
 const GRID_SIZE = 1 / 12;
@@ -64,15 +64,16 @@ const feetAndInches = (value: number) => {
   return inches ? `${feet}' ${inches}"` : `${feet}'`;
 };
 
-const snapPointFromAnchor = (anchor: DeckPoint, point: DeckPoint) => {
+const snapPointFromAnchor = (anchor: DeckPoint, point: DeckPoint, previous?:DeckPoint) => {
   const dx = point.x - anchor.x;
   const dy = point.y - anchor.y;
   const distance = Math.hypot(dx, dy);
   if (distance < 0.0001) return { x: snap(point.x), y: snap(point.y) };
   const rawAngle = Math.atan2(dy, dx);
-  const snappedAngle = Math.round(rawAngle / (Math.PI / 4)) * (Math.PI / 4);
+  const base=previous?Math.atan2(anchor.y-previous.y,anchor.x-previous.x):0;
+  const snappedAngle = base+Math.round((rawAngle-base)/(Math.PI/4))*(Math.PI/4);
   if (Math.abs(rawAngle - snappedAngle) <= Math.PI / 18) {
-    return { x: snap(anchor.x + Math.cos(snappedAngle) * distance), y: snap(anchor.y + Math.sin(snappedAngle) * distance) };
+    return { x: anchor.x + Math.cos(snappedAngle) * snap(distance), y: anchor.y + Math.sin(snappedAngle) * snap(distance) };
   }
   return { x: snap(point.x), y: snap(point.y) };
 };
@@ -161,6 +162,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   const [concretePointIndex, setConcretePointIndex] = useState<number | null>(null);
   const [concreteFeedback, setConcreteFeedback] = useState('');
   const [draggingConcretePoint, setDraggingConcretePoint] = useState<number | null>(null);
+  const curveDrag=useRef<number|null>(null);
   const activeConcrete = concreteAreas.find(area => area.id === activeConcreteId) ?? null;
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [mode, setMode] = useState<EditMode>('points');
@@ -199,7 +201,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   const extentPoints = [...points, ...stairFootprints.flatMap(flight => flight.corners),
     ...(lotView?parcel:[]),
     ...(!drawingSequence?existingHouse.flatMap(wall=>wall.roof):[]),
-    ...(allowSiteConcrete ? concreteAreas.flatMap(area => area.points) : [])];
+    ...(allowSiteConcrete ? concreteAreas.flatMap(area => slabOutline(area.points)) : [])];
   const originX = Math.min(0, Math.floor(Math.min(0, ...extentPoints.map(p => p.x))) - (extentPoints.some(p => p.x < 0) ? 1 : 0));
   const originY = Math.min(0, Math.floor(Math.min(0, ...extentPoints.map(p => p.y))) - (extentPoints.some(p => p.y < 0) ? 1 : 0));
   const fittedFeet = Math.max(BASE_VIEW_FEET,
@@ -324,7 +326,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
 
   const constrainedPoint = (index: number, point: DeckPoint) => {
     const anchor = points[(index - 1 + points.length) % points.length] ?? points[0] ?? point;
-    const angled = snapPointFromAnchor(anchor, point);
+    const angled = snapPointFromAnchor(anchor, point,points[(index-2+points.length)%points.length]);
     if (points.length < 3) return angled;
     const prev = points[(index - 1 + points.length) % points.length];
     const next = points[(index + 1) % points.length];
@@ -339,7 +341,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   const suppressTouchClick=useRef(false);
   const [lastTouchSpan,setLastTouchSpan]=useState<number|null>(null);
   const appendPoint = (point: DeckPoint) => {
-    const resolved = points.length ? snapPointFromAnchor(points[points.length - 1], point) : { x: snap(point.x), y: snap(point.y) };
+    const resolved = points.length ? snapPointFromAnchor(points[points.length - 1], point,points[points.length-2]) : { x: snap(point.x), y: snap(point.y) };
     const previous=points[points.length-1];
     if(previous&&touchDrawing.current!==null)setLastTouchSpan(Math.hypot(resolved.x-previous.x,resolved.y-previous.y));
     const next = [...points, resolved];
@@ -363,7 +365,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
     if (mode === 'concrete') {
       if (concreteDraft) {
         const last = concreteDraft[concreteDraft.length - 1];
-        const next = last ? snapPointFromAnchor(last, point) : point;
+        const next = last ? snapPointFromAnchor(last, point,concreteDraft[concreteDraft.length-2]) : point;
         if (!last || Math.hypot(last.x - next.x, last.y - next.y) > .01)
           setConcreteDraft([...concreteDraft, next]);
       }
@@ -786,18 +788,26 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
     const point = fromClientToModelPoint(event.clientX, event.clientY);
     if (!point) return;
     if (mode === 'concrete') {
-      if (draggingConcretePoint !== null && activeConcrete) {
+      if(curveDrag.current!==null&&activeConcrete){
+        const i=curveDrag.current,a=activeConcrete.points[i],b=activeConcrete.points[(i+1)%activeConcrete.points.length];
+        const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
+        if(length){
+          const bowFt=snap(((point.y-a.y)*dx-(point.x-a.x)*dy)/length);
+          onValuesChange(current=>({...current,siteConcreteAreas:JSON.stringify(concreteAreas.map(area=>area.id===activeConcrete.id?
+            {...area,points:area.points.map((p,j)=>j===i?{...p,bowFt}:p)}:area))}));
+        }
+      } else if (draggingConcretePoint !== null && activeConcrete) {
         const next = concreteAreas.map(area => area.id === activeConcrete.id ? {...area,
-          points: area.points.map((existing, index) => index === draggingConcretePoint ? point : existing)} : area);
+          points: area.points.map((existing, index) => index === draggingConcretePoint ? {...existing,...snapPointFromAnchor(area.points[(index-1+area.points.length)%area.points.length],point,area.points[(index-2+area.points.length)%area.points.length])} : existing)} : area);
         onValuesChange(current => ({...current, siteConcreteAreas: JSON.stringify(next)}));
       } else if (concreteDraft) {
         const last = concreteDraft[concreteDraft.length - 1];
-        setPreviewPoint(last ? snapPointFromAnchor(last, point) : point);
+        setPreviewPoint(last ? snapPointFromAnchor(last, point,concreteDraft[concreteDraft.length-2]) : point);
       }
       return;
     }
     if (drawingSequence && mode === 'points') {
-      const preview = points.length ? snapPointFromAnchor(points[points.length - 1], point) : point;
+      const preview = points.length ? snapPointFromAnchor(points[points.length - 1], point,points[points.length-2]) : point;
       setPreviewPoint({ x: clamp(preview.x, limits.minX, limits.maxX), y: clamp(preview.y, limits.minY, limits.maxY) });
       return;
     }
@@ -847,6 +857,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
       setDraggingPost(null);
       setDraggingStair(false);
       setDraggingConcretePoint(null);
+      curveDrag.current=null;
     };
     window.addEventListener('pointerup', release);
     window.addEventListener('pointercancel', release);
@@ -961,7 +972,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
               </g>;
             })()}
             {allowSiteConcrete && concreteAreas.map(area => <g key={area.id} data-concrete-area={area.id}>
-              <polygon points={area.points.map(toSvgPoint).map(p => p.x + ',' + p.y).join(' ')}
+              <polygon points={slabOutline(area.points).map(toSvgPoint).map(p => p.x + ',' + p.y).join(' ')}
                 fill={area.id === activeConcreteId ? '#adc8ce' : '#bdc0be'} fillOpacity={mode === 'concrete' ? .8 : .45}
                 stroke={area.id === activeConcreteId ? '#136c7c' : '#858e8a'} strokeWidth={2}
                 pointerEvents={mode === 'concrete' && !concreteDraft ? 'auto' : 'none'}
@@ -1111,7 +1122,14 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
             })}
             {mode === 'concrete' && activeConcrete && !concreteDraft && activeConcrete.points.map((point, index) => {
               const p = toSvgPoint(point);
+              const midpoint=toSvgPoint(slabEdgePoint(point,activeConcrete.points[(index+1)%activeConcrete.points.length],.5));
               return <g key={'concrete-point-' + index}>
+                <circle cx={midpoint.x} cy={midpoint.y} r={7} fill="#ffd98a" stroke="#54401b" strokeWidth={2}
+                  style={{cursor:'grab',touchAction:'none'}} aria-label={'Curve edge '+(index+1)}
+                  onPointerDown={event=>{
+                    event.stopPropagation();event.preventDefault();pushHistory();setFuture([]);
+                    curveDrag.current=index;setConcretePointIndex(index);svgRef.current?.setPointerCapture(event.pointerId);
+                  }}><title>Drag to curve this edge</title></circle>
                 <circle cx={p.x} cy={p.y} r={concretePointIndex === index ? 9 : 7}
                   fill={concretePointIndex === index ? '#dfb95f' : '#136c7c'} stroke="#ffffff" strokeWidth={2}
                   style={{cursor: 'move'}} role="button" tabIndex={0}
@@ -1319,7 +1337,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
                 className={area.id === activeConcreteId ? 'secondary-btn small-btn' : 'ghost-btn small-btn'}
                 aria-pressed={area.id === activeConcreteId} onClick={() => {
                   setActiveConcreteId(area.id); setConcretePointIndex(null); setConcreteDraft(null);
-                }}>{area.name} · {polygonArea(area.points).toFixed(1)} sq ft</button>)}
+                }}>{area.name} · {polygonArea(slabOutline(area.points)).toFixed(1)} sq ft</button>)}
             </div>}
             {activeConcrete && !concreteDraft && <div className="stack-list" style={{marginTop:12}}>
               <label className="form-field">Area name<input aria-label="Concrete area name" value={activeConcrete.name}
@@ -1342,6 +1360,10 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
                 {activeConcrete.points.map((_,i) => <option key={i} value={i}>C{i+1}</option>)}
               </select></label>
               {concretePointIndex !== null && activeConcrete.points[concretePointIndex] && <>
+                <label className="form-field">Curve to next corner (ft)
+                  <input type="number" step=".25" value={activeConcrete.points[concretePointIndex].bowFt??0}
+                    onChange={event=>updateConcrete({points:activeConcrete.points.map((p,i)=>i===concretePointIndex?{...p,bowFt:Number(event.target.value)}:p)})}/>
+                </label>
                 <div className="form-grid compact-grid">
                   <label className="form-field">Corner X (ft)<input aria-label="Concrete corner X" type="number" step={GRID_SIZE}
                     value={activeConcrete.points[concretePointIndex].x}

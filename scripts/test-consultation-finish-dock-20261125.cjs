@@ -31,7 +31,9 @@ base.values={...base.values,deckShape:rectangle(),attachment:'freestanding',deck
   pictureFrameCount:0,breakerBoardCount:0,stairCount:0,stairEdgeIndex:-1,
   additionalStairs:'[]',manualRailingEdges:'[]',perimeterRailingFt:0};
 const categories=project=>getFinishDockTabs(project).map(tab=>tab.category);
-assert.deepEqual(categories(base),['deck','fascia','add-ons'],'Lighting is always accessible; absent material finishes stay hidden');
+assert.deepEqual(categories(base),['deck','fascia'],'Only configured features appear in the rail');
+assert.ok(categories({...base,values:{...base.values,skirtingEnabled:true,lightingPostFixture:'tt-small-accent'}}).includes('skirting'));
+assert.ok(categories({...base,values:{...base.values,lightingPostFixture:'tt-small-accent'}}).includes('add-ons'));
 assert.equal(getFinishDockTabs(base)[0].label,'Main deck');
 assert.equal(finishDockDetailSection(base,'sunroom'),'cover',
   'Add / edit Sunroom on an open design opens the cover/enclosure selector, not an empty sunroom inspector');

@@ -525,15 +525,17 @@ describe('Client-ready workspace entry',()=>{
  it('workspace selection and mobile project library',()=>{
   cy.viewport(1440,950);cy.visit('/');
   cy.get('a[aria-label="EZTakeoff home"] img').should($logo=>{
-   expect($logo[0].naturalWidth,'loaded brand logo').to.equal(540);
+   expect($logo[0].naturalWidth,'loaded gold wordmark').to.equal(720);
+   expect($logo[0].naturalHeight).to.equal(87);
   });
-  cy.get('link[rel="icon"]').should('have.attr','href','/brand/icon-32.png');
-  cy.get('link[rel="apple-touch-icon"]').should('have.attr','href','/brand/icon-180.png');
+  cy.get('link[rel="icon"]').should('have.attr','href','/brand/icon-32.png?v=gold');
+  cy.get('link[rel="apple-touch-icon"]').should('have.attr','href','/brand/icon-180.png?v=gold');
   cy.get('link[rel="manifest"]').should('have.attr','href','/manifest.webmanifest');
   cy.request('/manifest.webmanifest').its('body').then(body=>{
    const manifest=typeof body==='string'?JSON.parse(body):body;
    expect(manifest).to.include({name:'EZTakeoff',start_url:'/',display:'standalone'});
-   expect(manifest.icons.map(icon=>icon.sizes)).to.deep.equal(['192x192','512x512']);
+   expect(manifest.icons.map(icon=>[icon.sizes,icon.purpose])).to.deep.equal([['192x192','any'],['512x512','any'],['512x512','maskable']]);
+   manifest.icons.forEach(icon=>cy.request(icon.src).its('headers.content-type').should('match',/^image\/png\b/));
   });
   [32,180,192,512].forEach(size=>{
    cy.request('/brand/icon-'+size+'.png').its('headers.content-type').should('match',/^image\/png\b/);

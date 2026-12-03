@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { createSunroomSection, parseSunroomSections } from '../lib/sectioning';
 import type { SunroomSectionConfig } from '../lib/types';
 import { sunroomDoorWidthFeet } from '../lib/sunroomSectionGeometry';
-import { RoomActions, RoomHeader, RoomMeasuredSummary, RoomSectionPicker, RoomSettingsGroup } from './RoomConfiguration';
+import { RoomActions, RoomHeader, RoomMeasuredSummary, RoomSectionPicker, RoomSettingsCarousel, RoomSettingsGroup } from './RoomConfiguration';
 import { SERVICES } from '../data/services';
 import { FieldRenderer } from './FieldRenderer';
 
@@ -27,11 +27,9 @@ const attachOptions: { label: string; value: SunroomSectionConfig['bottomAttach'
 ];
 
 const sunroomFields = SERVICES.find(item => item.slug === 'sunrooms')?.fields ?? [];
-export function SunroomProjectSettings({ values, onChange, showStructure = false, fixedStructure = false }: {
+export function SunroomProjectSettings({ values, onChange }: {
   values: Values;
   onChange: (key: string, value: string | number | boolean) => void;
-  showStructure?: boolean;
-  fixedStructure?: boolean;
 }) {
   const fields = (keys: string[]) => sunroomFields.filter(field => keys.includes(field.key))
     .map(field => <FieldRenderer key={field.key} field={field} value={values[field.key]} onChange={onChange} />);
@@ -45,9 +43,6 @@ export function SunroomProjectSettings({ values, onChange, showStructure = false
       .filter(Boolean).map(value=>String(value).replace(/^./,letter=>letter.toUpperCase())).join(' · ')}>
       {fields(['framingColor', 'panelColor', 'windowColor'])}
     </RoomSettingsGroup>
-    {(showStructure||fixedStructure) && <RoomSettingsGroup title="Structure" summary={values.buildMode === 'new-structure' ? 'New structure' : 'Existing structure'}>
-      {fixedStructure ? <label>Structure type<output>Existing structure</output></label> : fields(['buildMode'])}
-    </RoomSettingsGroup>}
   </>;
 }
 
@@ -97,7 +92,7 @@ export function SunroomSectionEditor({
       {onePhysicalOpening ? sections.length>1&&<div className="room-config-toolbar">{selector}<RoomMeasuredSummary>{summary}</RoomMeasuredSummary></div>
         : <RoomHeader title="Sunrooms" subtitle="Configure wall layouts and openings" icon="enclosure" selector={selector}
           summary={summary} addLabel="Add section" onAdd={()=>addSection()}/>}
-      <div className="room-settings-grid room-settings-grid--sunroom">
+      <RoomSettingsCarousel label="Sunroom settings">
         {projectGroups}
         <RoomSettingsGroup title="Layout" slot="layout" summary={section.uprights + (section.uprights===1?' upright · ':' uprights · ') + section.mainSection.replace(/-/g, ' ')}>
           {!onePhysicalOpening&&dimensions}
@@ -143,7 +138,7 @@ export function SunroomSectionEditor({
           <label className="form-field"><span>Electric chase</span><select value={section.electricChase ? 'yes' : 'no'} onChange={(e)=>updateSection({electricChase:e.target.value === 'yes'})}><option value="no">No</option><option value="yes">Yes</option></select></label>
           {supplementalGroups}
         </RoomSettingsGroup>
-      </div>
+      </RoomSettingsCarousel>
       {onePhysicalOpening ? actions : <>
         <RoomActions onDuplicate={()=>addSection(section)} onApply={sections.length>=2?applyStyle:undefined}/>
         {sections.length>=2&&<button type="button" className="ghost-btn room-remove-action" onClick={removeSection}>Remove section</button>}

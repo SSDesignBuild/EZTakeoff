@@ -38,6 +38,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#faf9f6' : '#101617');
     window.localStorage.setItem('sns-workspace-theme', theme);
   }, [theme]);
   useEffect(() => {setMenu(null);}, [location.pathname]);
@@ -51,7 +52,7 @@ export default function App() {
         <button type="button" className="workspace-icon-button" aria-label="Workspace menu" aria-expanded={menu==='workspace'}
           onClick={()=>setMenu(current=>current==='workspace'?null:'workspace')}><WorkspaceIcon name="menu"/></button>
         <Link className="workspace-wordmark ez-brand-home" to="/" aria-label="EZTakeoff home">
-          <EZTakeoffLogo decorative/><span>eztakeoff</span>
+          <EZTakeoffLogo decorative wordmark/>
         </Link>
         <Link className="workspace-icon-button" to={(onSales?location.pathname+location.search:'/consultation')+'#studio-sync'}
           aria-label="Save and sync"><WorkspaceIcon name="cloud"/></Link>

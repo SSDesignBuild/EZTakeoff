@@ -10,7 +10,7 @@ import { ConsultationSkirtingOptions } from './ConsultationSkirtingOptions';
 import { EliteSunroomStudioOptions } from './EliteSunroomStudioOptions';
 import { DeckGateEditor } from './DeckGateEditor';
 import { deckVisualProducts } from '../data/visualCatalog';
-import { RoomIcon, RoomSettingsGroup, type RoomSaveState } from './RoomConfiguration';
+import { RoomIcon, RoomSettingsCarousel, RoomSettingsGroup, type RoomSaveState } from './RoomConfiguration';
 
 export type ConsultationDetailSection='deck'|'railing'|'stairs'|'skirting'|'cover'|'sunroom'|'gates'|'house'|'wood'|'privacy'|'screen'|'notes';
 const sections:{id:ConsultationDetailSection;label:string}[]=[
@@ -48,7 +48,7 @@ export function ConsultationDetailsPanel({project,onChange,section,onEditLayout,
       {section==='railing'&&<><button type="button" className="studio-draw-link" onClick={()=>onEditLayout('railing')}>Edit railing sides on the plan →</button>
         <ManufacturerRailPicker values={project.values} onValues={values=>onChange({values})}/></>}
       {section==='stairs'&&<><button type="button" className="studio-draw-link" onClick={()=>onEditLayout('stairs')}>Edit stair locations & railing sides →</button>
-        <div className="room-config room-config--reference"><div className="room-settings-grid">
+        <div className="room-config room-config--reference"><RoomSettingsCarousel label="Stair settings">
           <RoomSettingsGroup title="Basics" icon="basics" summary={number(project.values.stairWidth,4)+' ft wide'}>
           <label>Stair width (ft)<input type="number" min={2} step={.5}
             value={number(project.values.stairWidth,4)} onChange={(e)=>setValue('stairWidth',Number(e.target.value))}/></label>
@@ -111,7 +111,7 @@ export function ConsultationDetailsPanel({project,onChange,section,onEditLayout,
             </option>)}
           </select></label>
           </RoomSettingsGroup>
-        </div></div>
+        </RoomSettingsCarousel></div>
       </>}
       {section==='skirting'&&<ConsultationSkirtingOptions values={project.values} onValuesChange={updateValues}/>}
       {woodRoom&&(section==='screen'||section==='sunroom')&&<StudioWoodRoofControls project={project} onChange={onChange}

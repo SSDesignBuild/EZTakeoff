@@ -1,5 +1,6 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import './RoomConfiguration.css';
+export { RoomSettingsCarousel } from './RoomSettingsCarousel';
 
 export interface RoomSaveState { dirty: boolean; save: () => void }
 export interface RoomAddTargets<Id extends string> {
@@ -62,6 +63,8 @@ export function RoomActions({ onDuplicate, onApply, save }: {
   onApply?: () => void;
   save?: RoomSaveState;
 }) {
+  const [confirmed, setConfirmed] = useState(false);
+  const saved = confirmed && !save?.dirty;
   return <div className="room-config-actions room-reference-actions">
     <button type="button" className="ghost-btn" onClick={onDuplicate} disabled={!onDuplicate}>
       <RoomIcon name="duplicate"/><span>Duplicate</span>
@@ -69,8 +72,8 @@ export function RoomActions({ onDuplicate, onApply, save }: {
     <button type="button" className="ghost-btn" onClick={onApply} disabled={!onApply} title="Apply this wall’s style to other measured walls">
       <RoomIcon name="layers"/><span>Apply to all</span>
     </button>
-    {save ? <button type="button" className="primary-btn room-save-action" onClick={save.save} disabled={!save.dirty}>
-      <RoomIcon name="check"/><span>Save changes</span>
+    {save ? <button type="button" className="primary-btn room-save-action" onClick={() => { save.save(); setConfirmed(true); }} disabled={saved}>
+      <RoomIcon name="check"/><span aria-live="polite">{saved ? 'Changes saved' : 'Save changes'}</span>
     </button> : <small className="room-save-action" role="status">Changes save as you edit.</small>}
   </div>;
 }
@@ -101,9 +104,24 @@ export function RoomSectionPicker<Id extends string | number>({ label, sections,
   selected: Id;
   onSelect: (id: Id) => void;
 }) {
+  const picker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = picker.current;
+    const item = strip?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!strip || !item) return;
+    function reveal() {
+      const owner = strip!.getBoundingClientRect();
+      const button = item!.getBoundingClientRect();
+      strip!.scrollLeft += Math.min(0, button.left - owner.left) + Math.max(0, button.right - owner.right);
+    }
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(strip);
+    return () => resize.disconnect();
+  }, [selected, sections.length]);
   if (sections.length < 2) return null;
   return (
-    <div className="room-section-picker" role="group" aria-label={label}>
+    <div className="room-section-picker" ref={picker} role="group" aria-label={label}>
       {sections.map(section => (
         <button key={section.id} type="button" data-room-section={section.id} aria-pressed={section.id === selected}
           onClick={() => onSelect(section.id)}>{section.label}</button>
@@ -137,18 +155,12 @@ export function RoomSettingsGroup({ title, summary, children, wide = false, adva
   icon?: RoomIconName;
   slot?: string;
 }) {
-  const panelId = useId();
-  const [open, setOpen] = useState(false);
   return (
-    <section className={'room-settings-group' + (wide ? ' room-settings-group--wide' : '') + (advanced ? ' room-settings-group--advanced' : '')} data-room-slot={slot} data-room-group={title.toLowerCase()}>
-      <h4 className="room-settings-group-title"><RoomIcon name={icon??groupIcons[title.toLowerCase()]??'sliders'}/>{title}</h4>
-      <button className="room-settings-group-toggle" type="button" aria-expanded={open} aria-controls={panelId}
-        onClick={() => setOpen(value => !value)}>
-        <RoomIcon name={icon??groupIcons[title.toLowerCase()]??'sliders'}/>
-        <span className="room-settings-caption"><strong>{title}</strong>{summary && <small>{summary}</small>}</span>
-        <span className="room-settings-chevron" aria-hidden="true" />
-      </button>
-      <div id={panelId} className="room-settings-fields" data-expanded={open ? 'true' : 'false'}>{children}</div>
+    <section className={'room-settings-group' + (wide ? ' room-settings-group--wide' : '') + (advanced ? ' room-settings-group--advanced' : '')} data-card-title={title} data-room-slot={slot} data-room-group={title.toLowerCase()}>
+      <div className="room-card-content">
+        <h4 className="room-settings-group-title" title={summary}><RoomIcon name={icon??groupIcons[title.toLowerCase()]??'sliders'}/>{title}</h4>
+        <div className="room-settings-fields">{children}</div>
+      </div>
     </section>
   );
 }

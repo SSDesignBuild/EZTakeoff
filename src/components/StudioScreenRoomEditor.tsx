@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { RoomActions, RoomHeader, RoomSectionPicker, RoomSettingsGroup, RoomTargetPicker, roomWallSections, type RoomAddTargets, type RoomSaveState } from './RoomConfiguration';
+import { RoomActions, RoomHeader, RoomSectionPicker, RoomSettingsCarousel, RoomSettingsGroup, RoomTargetPicker, roomWallSections, type RoomAddTargets, type RoomSaveState } from './RoomConfiguration';
 import type { ConsultationProject, ScreenWallDoorChoice } from '../lib/consultationProject';
 import type { RenaissanceWallMeasure, RenaissanceWallRun } from '../lib/renaissanceCoverWallLayout';
 import { effectivePcaKickPlateIn, type ScreenDoorWall } from '../lib/pcaScreenDoorGeometry';
@@ -89,7 +89,7 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
       {targetAction&&<RoomTargetPicker key={targetAction} title={targetAction==='duplicate'?'Duplicate wall style':'Add a screen wall'}
         action={targetAction==='duplicate'?'Copy style':'Add wall'} targets={targetAction==='duplicate'?duplicateTargets:availableWalls}
         onCancel={()=>setTargetAction(null)} onChoose={pickTarget}/>}
-      <div className="room-settings-grid room-settings-grid--screen">
+      <RoomSettingsCarousel label="Screen room settings">
         <RoomSettingsGroup title="Basics" summary={`${dimensionLabel} · ${uprights} ${uprights===1?'upright':'uprights'}`}>
           {!!bay&&bays.length>1&&<RoomSectionPicker label="Select screen bay" selected={bay.id} onSelect={setSelectedBay}
             sections={bays.map((item,index)=>({id:item.id,label:'Bay '+(index+1)}))}/>}
@@ -146,7 +146,7 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
           </select></label>}
           {projectGroups}
         </RoomSettingsGroup>
-      </div>
+      </RoomSettingsCarousel>
       <RoomActions onDuplicate={bay&&duplicateTargets.length?()=>setTargetAction('duplicate'):undefined}
         onApply={bay&&screenRuns.length>1?copyStyle:undefined} save={roomSave}/>
     </section>

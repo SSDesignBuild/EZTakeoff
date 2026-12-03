@@ -90,7 +90,7 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
        return next;
      }} values={{sunroomSections:JSON.stringify(configured)}}
        onValuesChange={editWall} onePhysicalOpening
-       projectGroups={<SunroomProjectSettings values={{roomSystem:settings.roomSystem,framingColor:settings.framingColor,panelColor:settings.panelColor,windowColor:settings.windowColor}} onChange={changeSettings} fixedStructure/>}
+       projectGroups={<SunroomProjectSettings values={{roomSystem:settings.roomSystem,framingColor:settings.framingColor,panelColor:settings.panelColor,windowColor:settings.windowColor}} onChange={changeSettings}/>}
        supplementalGroups={<>{projectGroups}
          <details className="elite-studio-wall-status">
            <summary>Takeoff and review notes</summary>

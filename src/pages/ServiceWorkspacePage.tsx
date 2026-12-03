@@ -10,8 +10,7 @@ import { SectionEditor } from '../components/SectionEditor';
 import { SunroomProjectSettings, SunroomSectionEditor } from '../components/SunroomSectionEditor';
 import { WoodenStructureEditor } from '../components/WoodenStructureEditor';
 import { getServiceBySlug,type ServiceDefinition,type ServiceField } from '../data/services';
-import { SettingsGroup } from '../components/SettingsGroup';
-import { RoomIcon, type RoomIconName } from '../components/RoomConfiguration';
+import { RoomIcon, RoomSettingsCarousel, RoomSettingsGroup, type RoomIconName } from '../components/RoomConfiguration';
 import { TakeoffPreview } from '../components/TakeoffPreview';
 import { TakeoffServiceTabs } from '../components/TakeoffServiceTabs';
 import { useLocalProjectState } from '../hooks/useLocalProjectState';
@@ -170,25 +169,25 @@ function ServiceWorkspaceContent({service,values,setValues,snapshot}:{service:Se
         {screenRoom && <SectionEditor renaissance={service.slug === 'renaissance-screen-rooms'} values={values}
           onValuesChange={setValues} onSectionSelect={setPreviewSection}/>}
         {sunroom && <SunroomSectionEditor values={values} onValuesChange={setValues} onSectionSelect={setPreviewSection}
-          projectGroups={<SunroomProjectSettings values={values} showStructure
+          projectGroups={<SunroomProjectSettings values={values}
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}/>}/>}
         {!sunroom && <section className="service-settings" aria-labelledby="project-settings-heading">
           <div className="takeoff-heading">
             <RoomIcon name="enclosure"/>
             <div><h2 id="project-settings-heading">{screenRoom?'Room defaults':service.label}</h2></div>
           </div>
-          <div className="settings-grid">
+          <RoomSettingsCarousel label={service.label + " settings"}>
             {groupCards.map(({ title, icon, fields }) =>
-              <SettingsGroup key={title} title={title} icon={icon} summary={groupSummary(fields, values)}>
+              <RoomSettingsGroup key={title} title={title} icon={icon} summary={groupSummary(fields, values)}>
                 {fields.map(field => <FieldRenderer key={field.key} field={field} value={values[field.key]}
                   onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}/>)}
-              </SettingsGroup>
+              </RoomSettingsGroup>
             )}
-            {!!additionalFields.length && <SettingsGroup title="Job details" icon="basics" wide advanced>
+            {!!additionalFields.length && <RoomSettingsGroup title="Job details" icon="basics" wide advanced>
               {additionalFields.map(field => <FieldRenderer key={field.key} field={field} value={values[field.key]}
                 onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}/>)}
-            </SettingsGroup>}
-          </div>
+            </RoomSettingsGroup>}
+          </RoomSettingsCarousel>
         </section>}
         {service.slug === 'wooden-structures' && <>
           <button type="button" className="secondary-btn" onClick={()=>setValues(v=>({...v,woodRoofEnabled:true}))}>Open wood roof dimensional review</button>

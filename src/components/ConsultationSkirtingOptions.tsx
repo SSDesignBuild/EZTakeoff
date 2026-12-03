@@ -4,6 +4,8 @@ import { buildDeckSkirting, type SkirtOpening } from '../lib/deckSkirting';
 import { buildDeckStairSkirting } from '../lib/deckStairSkirting';
 import { deckVisualProducts } from '../data/visualCatalog';
 import { DeckSkirtingEditor } from './DeckSkirtingEditor';
+import { RoomSettingsCarousel, RoomSettingsGroup } from './RoomConfiguration';
+import './ConsultationSkirtingOptions.css';
 
 type V=Record<string,string|number|boolean>;
 type SetValues=(fn:(current:V)=>V)=>void;
@@ -45,9 +47,15 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
         ...(kind==='hinged-gate'?{heightFt:Math.max(.5,Math.min(3,Number(values.deckHeight??5)-1))}:{})}]),
       skirtingGradeConfirmed:false});
   };
+  const material=String(values.skirtingMaterial??'kdat');
+  const products=deckVisualProducts.filter(p=>p.family===material);
+  const selected=products.find(p=>p.label===values.skirtingColor);
+  const collection=selected?.collection??products[0]?.collection;
   const setMaterial=(material:'kdat'|'composite'|'pvc')=>{
+    const compatible=deckVisualProducts.filter(p=>p.family===material);
+    const preferred=compatible.find(p=>p.label===values.deckingMaterial)??compatible[0];
     change({skirtingMaterial:material,skirtingColor:material==='kdat'?'Natural / stain-ready':
-      String(values.deckingMaterial??'Select manufacturer color'),
+      preferred?.label??'',
       skirtingFaceIn:material==='kdat'?4.5:5.5,skirtingGradeConfirmed:false});
   };
   const onSyntheticColor=(name:string)=>change({skirtingColor:name,skirtingGradeConfirmed:false});
@@ -57,12 +65,13 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
         <p className="muted">Choose the look, sides, access, and whether to close the stair stringers. The exact S&S 2×4 supports and stock cuts are automatically calculated.</p></div>
       <label className="consultation-checkbox"><input type="checkbox" checked={enabled} onChange={enable}/>Add skirting</label>
     </div>
-    {enabled&&<>
+    {enabled&&<RoomSettingsCarousel label="Skirting settings">
+      <RoomSettingsGroup title="Board profile" icon="sliders">
       <div className="consultation-skirting-finish">
         <label>Finish material<select value={String(values.skirtingMaterial??'kdat')}
           onChange={e=>setMaterial(e.target.value as 'kdat'|'composite'|'pvc')}>
           <option value="kdat">Premium KDAT pressure-treated 1×5</option>
-          <option value="composite">TimberTech composite</option>
+          <option value="composite">Composite · Trex and TimberTech</option>
           <option value="pvc">TimberTech advanced PVC</option>
         </select></label>
         <label>Board direction<select value={String(values.skirtingOrientation??'vertical')}
@@ -78,17 +87,28 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
           <option value={.5}>Open modern look (½″)</option>
         </select></label>
       </div>
-      {values.skirtingMaterial!=='kdat'?<>
-        <strong className="consultation-small-heading">Matching TimberTech finish</strong>
+      </RoomSettingsGroup>
+      {products.length>0&&<RoomSettingsGroup title="Board finish" icon="palette">
+        <label>Collection<select value={collection} onChange={event=>{
+          const first=products.find(p=>p.collection===event.target.value);
+          if(first)onSyntheticColor(first.label);
+        }}>
+          {[...new Set(products.map(p=>p.collection))].map(name=><option key={name}>{name}</option>)}
+        </select></label>
+        <label>Color<select value={String(values.skirtingColor??'')} onChange={event=>onSyntheticColor(event.target.value)}>
+          {!selected&&<option value={String(values.skirtingColor??'')}>{String(values.skirtingColor||'Choose a finish')}</option>}
+          {products.filter(p=>p.collection===collection).map(item=><option key={item.id} value={item.label}>{item.color}</option>)}
+        </select></label>
         <div className="consultation-skirt-catalog">
-          {deckVisualProducts.filter(p=>p.family===values.skirtingMaterial).slice(0,26).map(item=>
+          {products.filter(p=>p.collection===collection).map(item=>
             <button type="button" key={item.id} className={String(values.skirtingColor)===item.label?'selected':''}
-              aria-pressed={String(values.skirtingColor)===item.label} onClick={()=>onSyntheticColor(item.label)}>
-              <img src={item.swatch} loading="lazy" alt={item.color+' true TimberTech grain'}/>
-              <span>{item.collection} · {item.color}</span>
+              aria-label={item.label} aria-pressed={String(values.skirtingColor)===item.label} onClick={()=>onSyntheticColor(item.label)}>
+              <img src={item.swatch} loading="lazy" alt=""/>
+              <span>{item.color}</span>
             </button>)}
         </div>
-      </>:<p className="consultation-visual-note">KDAT finish: natural / stain-ready. Final stain color selected with the homeowner.</p>}
+      </RoomSettingsGroup>}
+      <RoomSettingsGroup title="Deck and stairs" icon="layout">
       <div>
         <strong className="consultation-small-heading">Which deck sides receive skirting?</strong>
         <div className="consultation-side-chips">
@@ -109,11 +129,13 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
             lowerSkirtingColor:String(values.skirtingColor??'Natural / stain-ready'),
             lowerSkirtingGradeConfirmed:false})}/>
           Also enclose the lower deck tier</label>}
+      </div>
+      </RoomSettingsGroup>
+      <RoomSettingsGroup title="Access" icon="door">
         <div className="consultation-cover-pills">
           <button type="button" onClick={()=>addAccess('opening')}>+ Add access opening</button>
           <button type="button" onClick={()=>addAccess('hinged-gate')}>+ Hinged skirting gate</button>
         </div>
-      </div>
       {!!openings.length&&<div className="consultation-access-placement">
         <strong className="consultation-small-heading">Access openings & gates — exact location</strong>
         {openings.map((opening,index)=>{
@@ -159,6 +181,8 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
         })}
         <small className="muted">Offsets are measured from the start corner of the selected deck side. Changes update the cut plan and 3D.</small>
       </div>}
+      </RoomSettingsGroup>
+      <RoomSettingsGroup title="Measurements" icon="basics">
       <div className="consultation-skirt-summary">
         <span>{plan.sides.length} deck side(s)</span>
         <span>{stairs.sides.length} stair side panels</span>
@@ -174,6 +198,7 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
           <DeckSkirtingEditor values={values} onValuesChange={onValuesChange}/>
         </div>
       </details>
-    </>}
+      </RoomSettingsGroup>
+    </RoomSettingsCarousel>}
   </section>;
 }

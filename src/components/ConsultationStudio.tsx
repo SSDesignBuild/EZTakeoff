@@ -231,14 +231,6 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       <button type="button" onClick={()=>{saveRoom();navigate('/consultation');}}>All consultations</button>
     </div>
   </details>;
-  const openRoomDoor=()=>{
-    const group=document.querySelector<HTMLElement>('#studio-detail-options [data-room-group="door"]');
-    const toggle=group?.querySelector<HTMLButtonElement>('.room-settings-group-toggle');
-    if(toggle?.getClientRects().length&&toggle.getAttribute('aria-expanded')==='false')toggle.click();
-    group?.scrollIntoView({block:'nearest',behavior:'instant'});
-    if(toggle?.getClientRects().length)toggle.focus({preventScroll:true});
-    else group?.querySelector<HTMLElement>('select,input,button')?.focus({preventScroll:true});
-  };
   return <div className="consultation-studio">
     {!designing&&<><div className="consultation-titlebar">
       <div>
@@ -349,7 +341,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             </div>
           </div>
           <ConsultationFinishDock project={liveProject} onChange={onChange} onRequestDetails={requestDetails}
-            projectMenu={projectMenu} onOpenDoor={openRoomDoor} onEditLayout={()=>editLayout('points')}
+            projectMenu={projectMenu} onEditLayout={()=>editLayout('points')}
             onShowFinishes={()=>{saveRoom();setInspectorSection(null);}}
             detailSection={inspectorSection}
             details={inspectorSection&&<ConsultationDetailsPanel key={inspectorSection} photoUrl={photoUrl} project={liveProject}
