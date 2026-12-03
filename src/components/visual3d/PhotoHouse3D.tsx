@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import { photoHomography,rectifyFacade } from '../../lib/housePhotoFacade';
 import { localPhotoDigest } from '../../lib/consultationPhoto';
-import { openingMask, retainedOpenings, retainedSections, roofHeight, type PhotoHouse } from '../../lib/photoHouseModel';
+import { openingMask, retainedOpenings, retainedSections, roofHeight, visibleSide, type PhotoHouse } from '../../lib/photoHouseModel';
 
-function useFacadeTexture(h:PhotoHouse,url:string|null,upper=false){
+function useFacadeTexture(h:PhotoHouse,url:string|null,face:'front'|'upper'|'side'='front'){
  const [photo,setPhoto]=useState<{key:string;texture:THREE.CanvasTexture}|null>(null);
- const key=JSON.stringify([url,h.photoDigest,h.quad,h.width,h.height,h.siding,h.exclusions,h.openings.filter(o=>!o.keep),upper&&[h.roof,h.rise]]);
+ const upper=face==='upper',side=face==='side'?visibleSide(h):null;
+ const key=JSON.stringify([url,h.photoDigest,h.quad,h.width,h.height,h.siding,h.exclusions,h.openings.filter(o=>!o.keep),upper&&[h.roof,h.rise],side]);
  useEffect(()=>{
-  if(!url||(upper&&(!h.rise||h.roof==='flat')))return;
+  if(!url||(face==='side'&&!side)||(upper&&(!h.rise||h.roof==='flat')))return;
   let active=true,texture:THREE.CanvasTexture|undefined;
   const img=new Image();
   img.onload=()=>{
@@ -18,8 +19,8 @@ function useFacadeTexture(h:PhotoHouse,url:string|null,upper=false){
    ctx.fillStyle=upper&&h.roof==='ridge-parallel'?'#535657':h.siding;ctx.fillRect(0,0,32,32);ctx.fillStyle='rgba(0,0,0,.09)';ctx.fillRect(0,31,32,1);
    try{
     const project=photoHomography(h.quad);
-    const quad=upper?[project(0,-h.rise/h.height),project(1,-h.rise/h.height),h.quad[1],h.quad[0]]:h.quad;
-    const canvas=rectifyFacade(img,{version:1,edgeIndex:h.edge,quad,wallLengthFt:h.width,wallHeightFt:upper?h.rise:h.height,
+    const quad=side?.quad??(upper?[project(0,-h.rise/h.height),project(1,-h.rise/h.height),h.quad[1],h.quad[0]]:h.quad);
+    const canvas=rectifyFacade(img,{version:1,edgeIndex:h.edge,quad,wallLengthFt:side?.depth??h.width,wallHeightFt:upper?h.rise:h.height,
      exclusions:[...h.exclusions,...h.openings.filter(o=>!o.keep).map(o=>openingMask(h,o.box))]}, {canvas:tile,widthFt:1,heightFt:.6});
     texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;setPhoto({key,texture});
    }catch{setPhoto(null);}
@@ -33,9 +34,19 @@ type Vertex=[number,number,number];
 function facadeOpening(h:PhotoHouse,b:PhotoHouse['openings'][number]['box']){
  return {left:b.left*h.width,right:b.right*h.width,bottom:(1-b.bottom)*h.height,top:(1-b.top)*h.height};
 }
-function houseMeshes(h:PhotoHouse,depthSign:number){
+export function houseMeshes(h:PhotoHouse,depthSign:number){
  const front:number[]=[],uv:number[]=[],upper:number[]=[],upperUV:number[]=[],walls:number[]=[],roof:number[]=[];
+ const sideWall:number[]=[],sideUV:number[]=[],side=visibleSide(h);
  const face=(out:number[],a:Vertex,b:Vertex,c:Vertex,d:Vertex)=>out.push(...a,...b,...c,...a,...c,...d);
+ function endWall(w:number,z:number,y:number){
+  if(side&&w===(side.end==='left'?0:h.width)){
+   face(sideWall,[w,0,0],[w,0,z],[w,y,z],[w,y,0]);
+   const near=side.end==='left'?1:0,far=1-near;
+   sideUV.push(near,0,far,0,far,1,near,0,far,1,near,1);
+  }else{
+   face(walls,[w,0,0],[w,0,z],[w,y,z],[w,y,0]);
+  }
+ }
  const openings=retainedOpenings(h);
  for(const {from,to,depthFt=h.depth} of retainedSections(h)){
   const z=depthFt*depthSign;
@@ -63,7 +74,7 @@ function houseMeshes(h:PhotoHouse,depthSign:number){
    face(roof,[x,top,ridge],[end,top,ridge],[end,h.height,z],[x,h.height,z]);
    face(walls,[x,0,z],[end,0,z],[end,h.height,z],[x,h.height,z]);
    for(const w of [x,end]){
-    face(walls,[w,0,0],[w,0,z],[w,h.height,z],[w,h.height,0]);
+    endWall(w,z,h.height);
     walls.push(w,h.height,0,w,top,ridge,w,h.height,z);
    }
    continue;
@@ -79,7 +90,7 @@ function houseMeshes(h:PhotoHouse,depthSign:number){
    }
   }
   for(const u of [from,to]){
-   const w=u*h.width,y=roofHeight(h,u);face(walls,[w,0,0],[w,0,z],[w,y,z],[w,y,0]);
+   endWall(u*h.width,z,roofHeight(h,u));
   }
  }
  function geometry(positions:number[],tex?:number[]){
@@ -88,16 +99,18 @@ function houseMeshes(h:PhotoHouse,depthSign:number){
   if(tex)g.setAttribute('uv',new THREE.Float32BufferAttribute(tex,2));
   g.computeVertexNormals();return g;
  }
- return {front:geometry(front,uv),upper:geometry(upper,upperUV),walls:geometry(walls),roof:geometry(roof)};
+ return {front:geometry(front,uv),upper:geometry(upper,upperUV),side:geometry(sideWall,sideUV),walls:geometry(walls),roof:geometry(roof)};
 }
 export function PhotoHouse3D({house,photoUrl,depthSign=-1}:{house:PhotoHouse;photoUrl:string|null;depthSign?:number}){
  const texture=useFacadeTexture(house,photoUrl);
- const upper=useFacadeTexture(house,photoUrl,true);
+ const upper=useFacadeTexture(house,photoUrl,'upper');
+ const side=useFacadeTexture(house,photoUrl,'side');
  const meshes=useMemo(()=>houseMeshes(house,depthSign),[house,depthSign]);
  useEffect(()=>()=>{for(const g of Object.values(meshes))g.dispose();},[meshes]);
  return <group name="photo-derived-house">
   <mesh geometry={meshes.front} castShadow receiveShadow><meshStandardMaterial key={texture?'textured':'plain'} side={THREE.DoubleSide} color={texture?'white':house.siding} map={texture} roughness={.93}/></mesh>
   <mesh geometry={meshes.walls} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} color={house.siding} roughness={.95}/></mesh>
+  {meshes.side.getAttribute('position').count>0&&<mesh name="calibrated-side-wall" geometry={meshes.side} castShadow receiveShadow><meshStandardMaterial key={side?'textured':'plain'} side={THREE.DoubleSide} color={side?'white':house.siding} map={side} roughness={.95}/></mesh>}
   <mesh geometry={meshes.upper} castShadow receiveShadow><meshStandardMaterial key={upper?'textured':'plain'} side={THREE.DoubleSide} color={upper?'white':house.roof==='ridge-parallel'?'#535657':house.siding} map={upper} roughness={.94}/></mesh>
   <mesh geometry={meshes.roof} castShadow><meshStandardMaterial side={THREE.DoubleSide} color="#535657" roughness={.94}/></mesh>
   {retainedOpenings(house).map((o,i)=>{

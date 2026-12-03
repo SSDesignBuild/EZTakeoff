@@ -4,11 +4,11 @@ const STORE='home-photos';
 const MAX_INPUT_BYTES=18*1024*1024;
 const SUPPORTED=new Set(['image/jpeg','image/png','image/webp']);
 let lastDigest:{url:string;value:Promise<string>}|undefined;
+export const photoHash=async(blob:Blob)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
 export function localPhotoDigest(url:string){
  if(!url.startsWith('blob:'))throw Error('A local property photograph is required.');
  if(lastDigest?.url===url)return lastDigest.value;
- const value=fetch(url).then(response=>response.arrayBuffer()).then(bytes=>crypto.subtle.digest('SHA-256',bytes))
-  .then(hash=>Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join(''));
+ const value=fetch(url).then(response=>response.blob()).then(photoHash);
  lastDigest={url,value};return value;
 }
 const openDb=()=>new Promise<IDBDatabase>((resolve,reject)=>{
@@ -37,8 +37,23 @@ export const readHousePhoto=(projectId:string):Promise<Blob|null>=>transact('rea
   req.onerror=()=>{throw req.error;};
 });
 export const deleteHousePhoto=(projectId:string):Promise<void>=>transact('readwrite',(store,done)=>{
-  store.delete(projectId);done(undefined);
+  store.delete(projectId);store.delete([projectId,'depth']);store.delete([projectId,'photoVersion']);done(undefined);
 });
+export function readPhotoDepthState(projectId:string){
+ return transact<{photo?:Blob;version?:string;depth:unknown}>('readonly',(store,done)=>{
+  const source=store.get(projectId),version=store.get([projectId,'photoVersion']),depth=store.get([projectId,'depth']);
+  depth.onsuccess=()=>done({photo:source.result,version:version.result,depth:depth.result});
+ });
+}
+export function cachePhotoDepth(projectId:string,version:string|undefined,depth:unknown){
+ return transact<boolean>('readwrite',(store,done)=>{
+  const photo=store.getKey(projectId),generation=store.get([projectId,'photoVersion']);
+  generation.onsuccess=()=>{
+   if(photo.result===undefined||generation.result!==version){done(false);return;}
+   store.put(depth,[projectId,'depth']);done(true);
+  };
+ });
+}
 export const saveHousePhoto=async (projectId:string,file:File):Promise<{bytes:number;type:string}>=>{
   if(!SUPPORTED.has(file.type))throw new Error('Use a JPG, PNG or WebP photograph.');
   if(file.size>MAX_INPUT_BYTES)throw new Error('Photo exceeds 18 MB. Choose a smaller file.');
@@ -62,6 +77,8 @@ export const saveHousePhoto=async (projectId:string,file:File):Promise<{bytes:nu
       }
     }finally{bitmap.close();}
   }
-  await transact<void>('readwrite',(store,done)=>{store.put(blob,projectId);done(undefined);});
+  await transact<void>('readwrite',(store,done)=>{
+   store.put(blob,projectId);store.put(crypto.randomUUID(),[projectId,'photoVersion']);store.delete([projectId,'depth']);done(undefined);
+  });
   return {bytes:blob.size,type:blob.type};
 };

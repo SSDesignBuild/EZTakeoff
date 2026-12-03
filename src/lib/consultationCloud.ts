@@ -1,4 +1,4 @@
-import type { ConsultationProject } from './consultationProject';
+import type { ConsultationClient, ConsultationProject } from './consultationProject';
 import {createEstimateHandoff,parseEstimateResponse,type EstimateHandoffV1} from './estimatingBridge';
 import { estimatorContacts } from './estimatorContact';
 
@@ -70,6 +70,24 @@ const parseSession=(data:Record<string,unknown>|null):AuthSession=>{
 export const currentCloudUser=()=>read()?.user??null;
 type ContactQuote={id:string;status:string;created_at:string;updated_at:string;cash_price:number|null;financing_price:number|null};
 export class EstimatorLeadAccessError extends Error {}
+export interface EstimatorQuoteStart {
+ id:string;client:ConsultationClient;ghlContactId:string;sold:boolean;
+ designs:{id:string;current_revision:number}[];
+}
+export async function readEstimatorQuoteStart(id:string):Promise<EstimatorQuoteStart>{
+ if(!uuid.test(id))throw Error('Invalid Estimator quote link.');
+ const owned=await rest('rpc/sns_my_quote_ids_v404','POST',{});
+ if(!Array.isArray(owned)||!owned.includes(id))throw Error('This quote is unavailable to this Estimator account.');
+ const quoteQuery=new URLSearchParams({id:'eq.'+id,limit:'1',select:'id,customer_name,customer_phone,customer_email,address:quote_data->customer->>address,ghl_contact_id,status,sold_at'});
+ const designQuery=new URLSearchParams({quote_id:'eq.'+id,select:'id,current_revision',order:'updated_at.desc'});
+ const [quotes,designs]=await Promise.all([rest('quotes?'+quoteQuery),rest('quote_designs?'+designQuery)]);
+ if(!Array.isArray(quotes)||quotes.length!==1||quotes[0].id!==id||!Array.isArray(designs))throw Error('This quote is unavailable to this Estimator account.');
+ const row=quotes[0];
+ const field=(value:unknown)=>typeof value==='string'?value:'';
+ return {id,ghlContactId:field(row.ghl_contact_id),sold:!!row.sold_at||['sold','won','closed won','completed'].includes(field(row.status).toLowerCase()),
+  client:{name:field(row.customer_name),address:field(row.address),email:field(row.customer_email),phone:field(row.customer_phone)},
+  designs:designs.filter(d=>uuid.test(d.id)&&Number.isInteger(d.current_revision))};
+}
 export async function listContactQuotes(contactId:string,id?:string):Promise<ContactQuote[]>{
  const rep=(await session()).user.id;
  const params=new URLSearchParams({select:'id,status,created_at,updated_at,cash_price,financing_price',ghl_contact_id:'eq.'+contactId,
@@ -148,7 +166,8 @@ export async function listEstimatorDesigns(designId?:string):Promise<CloudDesign
  return designId?rows.filter(row=>row.id===designId&&row.design_json?.id===designId):rows;
 }
 export function publicDesignSnapshot(project:ConsultationProject):CloudDesignRecord['design_json']{
- const design={...project,estimatingResponse:null,photoPresent:false};
+ const {pendingEstimatorQuoteId:_localQuote,...saved}=project;
+ const design={...saved,estimatingResponse:null,photoPresent:false};
  const snapshot={...design,estimateHandoff:{...createEstimateHandoff(project),exportedAt:project.updatedAt}};
  // The existing server enforces 1 MiB on jsonb::text. Preserve the original
  // save path for large legacy designs. Review & export still has their full scope.
@@ -208,8 +227,8 @@ export const isValidQuoteId=(value:string)=>uuid.test(value);
 const PHOTO_BUCKET='sns-design-private';
 /** The Estimator backend opt-in confirms its immutable revision image policies are installed. */
 export async function prepareEstimatorDesignImage(record:CloudDesignRecord,expectedUser:string){
- if(!record.quote_id||!uuid.test(record.id)||record.id!==record.design_json.id||
-    !Number.isSafeInteger(record.current_revision)||record.current_revision<1)throw Error('Invalid linked design revision.');
+ if(!uuid.test(record.id)||record.id!==record.design_json.id||
+    !Number.isSafeInteger(record.current_revision)||record.current_revision<1)throw Error('Invalid saved design revision.');
  const revision=record.current_revision;
  const imageState=():Promise<unknown>=>rest('rpc/sns_design_image_state_v1','POST',{p_design:record.id,p_revision:revision});
  const state=await imageState();

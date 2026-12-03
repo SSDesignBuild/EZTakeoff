@@ -1,4 +1,6 @@
 import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
+import {EstimatorQuoteStart} from './EstimatorQuoteStart';
+import {currentCloudUser,type EstimatorQuoteStart as LinkedQuote} from '../lib/consultationCloud';
 import {WoodRoofControls} from './WoodRoofControls';
 import {planStudioWoodRoof} from '../lib/studioWoodRoof';
 import {AddressParcelLookup} from './AddressParcelLookup';
@@ -26,6 +28,7 @@ import { openConsultationInTakeoff } from '../lib/consultationTakeoffBridge';
 import { finishDockDetailSection,selectStudioWoodRoof } from '../lib/consultationFinishDock';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import './ConsultationWorkbench.css';
+const HouseDepthPreview=lazy(()=>import('./HouseDepthPreview'));
 
 const Live3D=lazy(()=>import('./Consultation3D').then((module)=>({default:module.Consultation3D})));
 type Step='photo'|'layout'|'options'|'render';
@@ -282,6 +285,8 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
          setOverlay(false);setFitRequest(current=>current+1);changeStep('options');
          setNotice('House added to the design and drawing.');
        }}/>}
+
+      {photoUrl&&<Suspense fallback={null}><HouseDepthPreview projectId={project.id} photoUrl={photoUrl}/></Suspense>}
       {!!project.values.housePhotoModel&&<button type="button" className="ghost-btn small-btn" onClick={()=>{
        if(window.confirm('Remove the photo-built house from this design? Your property photo will be kept.')){
         setValue('housePhotoModel','');setPhotoVersion(n=>n+1);
@@ -464,17 +469,24 @@ export function ConsultationStudio(){
   const project=projects.find((p)=>p.id===projectId);
   const [creating,setCreating]=useState(false);
   const [createError,setCreateError]=useState('');
-  const create=async()=>{
+  const create=async(linkedQuote?:LinkedQuote)=>{
     if(creating)return;
     setCreating(true);setCreateError('');
+    const account=currentCloudUser()?.id;
     let defaults;
     try { defaults=await companyConstructionDefaults(); }
     catch {setCreateError('Could not load your company standards. Check the staff connection and try again.');setCreating(false);return;}
     const id=crypto.randomUUID(),draft=makeConsultationProject(id,defaults?.preferences);
+    if(linkedQuote){
+      if(!account||account!==currentCloudUser()?.id){setCreating(false);return;}
+      draft.client=linkedQuote.client;
+      draft.ghlContactId=linkedQuote.ghlContactId;
+      draft.pendingEstimatorQuoteId=linkedQuote.id;
+      draft.title=linkedQuote.client.name||draft.title;
+    }
     setProjects(current=>[draft,...current]);
     setCreating(false);
-    const quoteId=new URLSearchParams(window.location.search).get('quoteId');
-    const linked=quoteId&&/^[0-9a-f-]{36}$/i.test(quoteId)?'?quoteId='+encodeURIComponent(quoteId):'';
+    const linked=linkedQuote?'?quoteId='+encodeURIComponent(linkedQuote.id):'';
     navigate('/consultation/'+id+linked);
   };
   const update=(changes:Partial<ConsultationProject>)=>{
@@ -504,11 +516,13 @@ export function ConsultationStudio(){
   if(estimatorDesignId)return <div className="consultations-shell">
     <ConsultationCloudPanel key={estimatorDesignId} project={null} estimatorDesignId={estimatorDesignId} onOpen={openRemote} onPhotoRestored={photoRestored}/>
   </div>;
+  const quoteStartId=new URLSearchParams(location.search).get('quoteId');
+  if(!projectId&&quoteStartId)return <div className="consultations-shell"><EstimatorQuoteStart key={quoteStartId} id={quoteStartId} creating={creating} onCreate={create}/>{createError&&<p role="alert">{createError}</p>}</div>;
   return <div className={'consultations-shell studio-workspace'+(project?' studio-workspace--editing':'')}>
     {!project&&<div className="consultations-banner">
       <h2>Sales Consultation Studio</h2>
       <div className="consultations-banner-actions">
-        <button type="button" className="primary-btn small-btn" disabled={creating} onClick={create}>+ New consultation</button>
+        <button type="button" className="primary-btn small-btn" disabled={creating} onClick={()=>create()}>+ New consultation</button>
       </div>
     </div>}
     {createError&&<p role="alert">{createError}</p>}

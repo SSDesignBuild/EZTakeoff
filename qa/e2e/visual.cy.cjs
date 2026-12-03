@@ -314,7 +314,11 @@ describe('EZTakeoff browser release gate',()=>{
     if(leadFailures++===0)return req.reply({statusCode:503,body:{message:'Synthetic connection error'}});
     return req.reply(contact.name.toLowerCase().includes(req.body.p_search.toLowerCase())?[contact]:[]);
    }
-   if(u.pathname.endsWith('/quotes')){expect(u.searchParams.get('ghl_contact_id')).eq('eq.qa-lead');expect(u.searchParams.get('or')).includes('owner_id.eq.'+rep);return req.reply([{id:quote,status:'Draft',created_at:'2026-11-23T12:00:00Z',updated_at:'2026-11-23T12:00:00Z',cash_price:1234.56,financing_price:null}]);}
+   if(u.pathname.endsWith('/sns_my_quote_ids_v404'))return req.reply([quote]);
+   if(u.pathname.endsWith('/quotes')){
+    if(u.searchParams.get('id')==='eq.'+quote&&!u.searchParams.has('ghl_contact_id'))return req.reply([{id:quote,ghl_contact_id:contact.id,customer_name:contact.name,customer_email:contact.email,customer_phone:contact.phone,address:contact.address1,status:'sent'}]);
+    expect(u.searchParams.get('ghl_contact_id')).eq('eq.qa-lead');expect(u.searchParams.get('or')).includes('owner_id.eq.'+rep);return req.reply([{id:quote,status:'Draft',created_at:'2026-11-23T12:00:00Z',updated_at:'2026-11-23T12:00:00Z',cash_price:1234.56,financing_price:null}]);
+   }
    if(u.pathname.endsWith('/sns_design_image_state_v1')){
     expect(req.body).deep.eq({p_design:id,p_revision:1});return req.reply({body:JSON.stringify(imageUploads?'ready':'pending'),headers:{'content-type':'application/json'}});
    }
@@ -335,7 +339,8 @@ describe('EZTakeoff browser release gate',()=>{
    cy.contains('button','Sign in to Estimator cloud').click();
   });
   exactButton('Retry lead lookup');
-  cy.contains('.estimator-lead-results button',contact.name).should('be.visible');
+  cy.contains('.estimator-lead-results button',contact.name).should('be.visible').scrollIntoView();
+  cy.screenshot('estimator-lead-picker',{capture:'viewport',overwrite:true});
   cy.contains('label','Search Estimator leads').find('input').type('Unmatched lead');
   cy.contains('No matching leads.').should('be.visible');
   cy.contains('label','Search Estimator leads').find('input').clear().type('Synthetic');
@@ -343,7 +348,8 @@ describe('EZTakeoff browser release gate',()=>{
   cy.contains('label','Property address').find('input').should('have.value','1 Example Road, La Vergne, TN 37086');
   cy.get('[aria-label="Save and sync"]').click();
   cy.contains('label','Estimator quote for this lead').find('select').select(quote);
-  cy.contains('.stored-estimator-price','Cash price · $1,234.56').should('be.visible');
+  cy.contains('.stored-estimator-price','Cash price · $1,234.56').should('be.visible').scrollIntoView();
+  cy.screenshot('estimator-quote-price',{capture:'viewport',overwrite:true});
   exactButton('Save this design to secure cloud');cy.contains('and its job design image are saved.',{timeout:45000}).should('exist');
   cy.then(()=>{expect(imageUploads).eq(1);expect(savedDesign.design_json.client.email).eq(contact.email);expect(savedDesign.design_json.estimateHandoff.projectId).eq(id);});
   cy.contains('a','Staff link to saved design').should('have.attr','href','/consultation/from-estimator/'+id);
@@ -362,6 +368,14 @@ describe('EZTakeoff browser release gate',()=>{
   cy.contains('This design is unavailable to this Estimator account.').should('be.visible');
   cy.contains(contact.name).should('not.exist');
   cy.then(()=>expect(targetedReads).eq(2));
+  cy.visit('/consultation?quoteId='+quote);
+  cy.contains('h2',contact.name).should('be.visible');
+  cy.contains('a','Open saved design').should('have.attr','href','/consultation/from-estimator/'+id);
+  cy.contains('button','Create a design for this quote').click();
+  cy.window().should(w=>{
+   const created=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.pendingEstimatorQuoteId===quote);
+   expect(created.ghlContactId).eq(contact.id);expect(created.client.email).eq(contact.email);expect(created.client.address).eq(contact.address1);
+  });
  });
  it(cases[13],()=>{
   open('photo',1280,900);
@@ -371,6 +385,7 @@ describe('EZTakeoff browser release gate',()=>{
    g.beginPath();g.moveTo(30,63);g.lineTo(180,9);g.lineTo(330,63);g.fill();
    g.fillStyle='#ded3be';g.fillRect(30,63,300,147);g.fillStyle='#282f34';g.fillRect(80,95,40,52);g.fillRect(224,104,36,96);
    g.fillStyle='#ee0793';g.fillRect(134,105,46,26);
+   g.fillStyle='#16d136';g.fillRect(338,98,14,70);
    const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());
   }).then(contents=>cy.get('input[type=file][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'house.png',mimeType:'image/png'},{force:true}));
   const img='.photo-house-source img';
@@ -394,6 +409,48 @@ describe('EZTakeoff browser release gate',()=>{
   studioStage(0);cy.contains('label','Wall section 2').find('input').should('not.be.checked').check();
   exactButton('Restore existing deck 1');exactButton('Use house in Studio');
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sections.every(s=>s.keep)).eq(true);expect(h.exclusions).deep.eq([]);});
+  studioStage(0);
+  exactButton('Trace a visible side wall');
+  cy.contains('label','Measured side length (ft)').find('input').type('16');
+  tap(.99,.32);tap(.99,.78);
+  cy.contains('Side wall added.').should('be.visible');
+  cy.get('.photo-house-preview canvas').should(el=>{
+   const gl=contexts.get(el[0]);
+   const rgba=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
+   gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+   let green=0;for(let i=0;i<rgba.length;i+=4)if(rgba[i+1]>100&&rgba[i+1]>1.5*Math.max(rgba[i],rgba[i+2])&&rgba[i+3]>180)green++;
+   expect(green,'marker on the calibrated side wall').greaterThan(20);
+  });
+  render('photo-measured-side',null,null,'.photo-house-builder[aria-label="House from photo"] canvas');
+  exactButton('Use house in Studio');
+  readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sidePhoto.end).eq('right');expect(h.sections.at(-1).depthFt).eq(16);});
+  studioStage(0);exactButton('Remove side-wall photo');exactButton('Use house in Studio');
+  readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sidePhoto).eq(undefined);expect(h.sections.at(-1).depthFt).eq(16);});
+  // Restore a small, known depth field for the synthetic fixture. Model inference is a separate check.
+  cy.window().then(async win=>{
+   const request=operation=>new Promise((resolve,reject)=>{operation.onsuccess=()=>resolve(operation.result);operation.onerror=()=>reject(operation.error);});
+   const db=await request(win.indexedDB.open('sns-consultation-media',1));
+   try{
+    const blob=await request(db.transaction('home-photos').objectStore('home-photos').get('qa-L'));
+    const hash=await win.crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+    const digest=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+    const width=42,height=28,depth=Uint8Array.from({length:width*height},(_,i)=>80+Math.round(90*(i%width)/(width-1)));
+    const tx=db.transaction('home-photos','readwrite');
+    tx.objectStore('home-photos').put({width,height,depth,aspect:1.5,digest},['qa-L','depth']);
+    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+   }finally{db.close();}
+  });
+  studioStage(0);cy.contains('Saved preview restored.').should('exist');
+  const surface='[aria-label="Interactive photo depth surface"] canvas';
+  render('photo-depth-front','photoDepthFront',null,surface);
+  exactButton('View from right');render('photo-depth-orbit',null,'photoDepthFront',surface);
+  cy.window().then(async win=>{
+   const replacement=win.document.createElement('canvas');replacement.width=80;replacement.height=60;
+   const ctx=replacement.getContext('2d');ctx.fillStyle='#42494a';ctx.fillRect(0,0,80,60);
+   const blob=await new Promise(resolve=>replacement.toBlob(resolve,'image/png'));
+   return Cypress.Buffer.from(await blob.arrayBuffer());
+  }).then(contents=>cy.get('input[type=file][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'replacement.png',mimeType:'image/png'},{force:true}));
+  cy.contains('button','Generate 3D photo preview').should('exist');cy.get(surface).should('not.exist');
  });
  it(cases[14],()=>{
   const project=seed('stairs')[0],id='qa-cover-cad',now='2026-12-02T00:00:00.000Z';

@@ -39,6 +39,8 @@ export interface ConsultationProject {
   kind: ProjectKind;
   client: ConsultationClient;
   ghlContactId?: string;
+  /** Intended association until the first authenticated quote_designs save. */
+  pendingEstimatorQuoteId?: string;
   values: Record<string,string|number|boolean>;
   coverFamily: CoverFamily;
   coverColor: CoverColor; // Legacy field, retained as the aluminum FRAME finish.

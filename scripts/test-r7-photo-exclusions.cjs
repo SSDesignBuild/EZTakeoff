@@ -37,3 +37,61 @@ const photoValues={...p.values,housePhotoModel:JSON.stringify(part)};
 const priced=createEstimateHandoff({...p,values:photoValues});assert.deepEqual(priced.materials,createEstimateHandoff(p).materials);assert.equal(priced.selections.housePhotoModel,undefined);
 assert.equal(photoHouse.readPhotoHouse({...part,sections:[{end:.4,keep:true}]}),null);
 console.log('PASS photo-derived gable, facade openings, exterior footprint, selective geometry removal, polygon masks, private handoff and unchanged material quantities.');
+
+const {houseMeshes}=load('src/components/visual3d/PhotoHouse3D');
+const front=[{x:.25,y:.2},{x:.75,y:.2},{x:.75,y:.8},{x:.25,y:.8}];
+const model={...generated,quad:front,sections:[{end:.5,keep:true},{end:1,keep:true}]};
+for(const end of ['left','right']){
+ const farX=end==='left'?.08:.92;
+ const side={end,farEave:{x:farX,y:.28},farBase:{x:farX,y:.73}};
+ const calibrated=photoHouse.setMeasuredSide(model,side,19);
+ assert.deepEqual(photoHouse.readPhotoHouse(JSON.stringify(calibrated)),calibrated);
+ const visible=photoHouse.visibleSide(calibrated),project=photoHomography(visible.quad);
+ const nearU=end==='left'?1:0,nearPoint=project(nearU,0),farPoint=project(1-nearU,1);
+ assert.ok(Math.abs(nearPoint.x-front[nearU?0:1].x)<1e-9);
+ assert.ok(Math.abs(farPoint.x-side.farBase.x)<1e-9&&Math.abs(farPoint.y-side.farBase.y)<1e-9);
+ for(const sign of [-1,1])for(const roof of ['flat','gable-end','ridge-parallel']){
+  const geometry=houseMeshes({...calibrated,roof},sign);
+  const verts=geometry.side.getAttribute('position'),uv=geometry.side.getAttribute('uv');
+  assert.equal(verts.count,6);
+  for(let i=0;i<verts.count;i++){
+   assert.equal(verts.getX(i),end==='left'?0:model.width);
+   assert.ok(verts.getZ(i)===0||verts.getZ(i)===19*sign);
+   assert.equal(uv.getX(i),verts.getZ(i)===0?nearU:1-nearU);
+   assert.equal(uv.getY(i),verts.getY(i)===0?0:1);
+  }
+  Object.values(geometry).forEach(mesh=>mesh.dispose());
+ }
+ const omitted={...calibrated,sections:calibrated.sections.map((s,i)=>({...s,keep:i!==(end==='left'?0:1)}))};
+ assert.equal(photoHouse.visibleSide(omitted),null);
+ assert.throws(()=>photoHouse.setMeasuredSide(omitted,side,19));
+ assert.throws(()=>photoHouse.setMeasuredSide(model,side,0));
+ assert.equal(photoHouse.readPhotoHouse({...model,sidePhoto:{...side,farBase:side.farEave}}),null);
+ const estimate=createEstimateHandoff({...p,values:{...p.values,housePhotoModel:JSON.stringify(calibrated)}});
+ assert.equal(estimate.selections.housePhotoModel,undefined);
+ assert.deepEqual(estimate.materials,createEstimateHandoff(p).materials);
+}
+console.log('PASS oblique side-wall calibration, measured exterior mesh, UV orientation on both ends, three roof profiles, both drawing windings, save/reopen, hidden sections and estimate privacy.');
+
+const {houseDepthSurface,PHOTO_CAMERA_DISTANCE}=load('src/lib/houseDepthSurface');
+const depthField={width:5,height:3,aspect:1.8,digest:'a'.repeat(64),depth:new Uint8Array([0,10,15,210,214,5,12,25,209,220,9,18,28,202,219])};
+for(const viewAspect of [.65,1,2.5]){
+ const mesh=houseDepthSurface(depthField,viewAspect),positions=mesh.getAttribute('position'),uv=mesh.getAttribute('uv');
+ const at=i=>{const scale=PHOTO_CAMERA_DISTANCE/(PHOTO_CAMERA_DISTANCE-positions.getZ(i));return [positions.getX(i)*scale,positions.getY(i)*scale];};
+ const [left,top]=at(0),[right,bottom]=at(14);
+ assert.ok(left<0&&top>0&&right>0&&bottom<0);
+ assert.ok(Math.abs((right-left)/(top-bottom)-depthField.aspect)<1e-6);
+ for(let i=0;i<15;i++){
+  const [x,y]=at(i);
+  assert.ok(Math.abs((x-left)/(right-left)-uv.getX(i))<1e-6);
+  assert.ok(Math.abs((y-bottom)/(top-bottom)-uv.getY(i))<1e-6);
+ }
+ const indices=mesh.index.array;assert.ok(indices.length>0&&indices.length<48);
+ for(let i=0;i<indices.length;i+=3){
+  const depths=[...indices.slice(i,i+3)].map(v=>depthField.depth[v]);
+  assert.ok(Math.max(...depths)-Math.min(...depths)<=42,'Triangles stop at the foreground silhouette');
+ }
+ mesh.dispose();
+}
+assert.throws(()=>houseDepthSurface({...depthField,depth:new Uint8Array(3)},1));
+console.log('PASS projected photo-depth surface preserves source framing, aspect, orientation and UVs in three viewport shapes and removes triangles across occlusion edges.');

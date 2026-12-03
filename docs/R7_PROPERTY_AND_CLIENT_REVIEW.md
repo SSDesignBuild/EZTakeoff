@@ -69,3 +69,11 @@ The in-person presentation renders the saved design locally. In the staff librar
 Keep each new group versioned and bounded. Build its projection from the saved server revision and show staff that exact sanitized preview before issuing a link. Add private sentinel fields at the top level and inside every nested collection, then verify both the guest response and real-browser rendering. Run the existing dedicated synthetic staff/guest checks for access, expiry, revocation, revision conflicts and proposal acceptance. Include concurrent submits, revoked owner access, retention, throttling, log redaction and the activity disclosure in the staging acceptance run. Record the backend migration, corresponding Git preview and owner decision before changing the feature gate.
 
 This pass changed the local preflight, gated activity panel, guest presentation and contract tests. The dedicated SQL migration and its grants were unchanged; no new public snapshot fields or live links were created.
+
+## December photo depth and side-wall candidate
+
+A salesperson can calibrate a second visible wall from an oblique photo, choose the actual end of the house, and enter the measured side depth. The saved side uses its own perspective mapping and the same local image, including the existing foreground exclusions.
+
+The additional **Generate 3D photo preview** control runs the Apache-licensed Depth Anything V2 Small model in a local browser worker using ONNX Runtime Web. It projects the visible pixels onto a textured depth surface and limits the viewing angle around occluded edges. The image stays on the device. The first run downloads the verified 27,258,801-byte model and the app's WebAssembly runtime. A saved preview matches the local image digest. Replacing or deleting the photo clears its cached depth. Model predictions are relative; measured house walls and CAD dimensions continue to use the calibrated model. A complete reconstruction of hidden elevations requires additional observations.
+
+Sources: [official model](https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf), [pinned ONNX conversion](https://huggingface.co/onnx-community/depth-anything-v2-small/blob/f7421df0cc30f121782ab050d42f0a423291dcde/onnx/model_quantized.onnx), [ONNX Runtime Web](https://onnxruntime.ai/docs/get-started/with-javascript/web.html).

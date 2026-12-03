@@ -87,7 +87,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
  useEffect(()=>{
   if(!project){setQuoteId('');return;}
   const current=items.find(item=>item.id===project.id);
-  const fromEstimator=new URLSearchParams(window.location.search).get('quoteId')??'';
+  const fromEstimator=project.pendingEstimatorQuoteId??'';
   setQuoteId(current?.quote_id??(isValidQuoteId(fromEstimator)?fromEstimator:''));
  },[project?.id,items]);
  const open=async(item:CloudDesignRecord)=>{
@@ -126,7 +126,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
    setLoadedVersions(all=>({...all,[project.id]:saved.current_revision}));
    setMessage('Design saved securely · cloud revision '+saved.current_revision+
     '. Client home photographs remain on this device.');
-   if(saved.quote_id)await prepareImage(saved,user.id);
+   await prepareImage(saved,user.id);
    await reload();
   }catch(e){setError(e instanceof Error?e.message:String(e));}
   finally{setBusy(false);}
@@ -203,12 +203,12 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
     </button>
     {items.some(item=>item.id===project.id)&&<div className="consultation-form-two" style={{marginTop:12}}>
       <a className="ghost-btn" href={'/consultation/from-estimator/'+project.id}>Staff link to saved design</a>
-      {items.some(item=>item.id===project.id&&item.quote_id)&&<button type="button" className="ghost-btn" disabled={busy} onClick={async()=>{
+      <button type="button" className="ghost-btn" disabled={busy} onClick={async()=>{
        const saved=items.find(item=>item.id===project.id);
        if(!saved)return;
        setBusy(true);
        try{await prepareImage(saved,user.id);}finally{setBusy(false);}
-      }}>Prepare job image</button>}
+      }}>Prepare job image</button>
       <button className="ghost-btn" type="button" disabled={busy||!project.photoPresent} onClick={uploadPhoto}>
         Upload home photo privately
       </button>

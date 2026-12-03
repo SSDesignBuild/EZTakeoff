@@ -3,11 +3,34 @@ import { isExcludedPhotoPoint, photoHomography, validatePhotoExclusions, validat
 import { proposeVisibleFacade, suggestFacadeCorners, type PhotoPixels } from './housePhotoSuggestions';
 
 type Box={left:number;right:number;top:number;bottom:number};
+export type SidePhoto={end:'left'|'right';farEave:PhotoPoint;farBase:PhotoPoint};
 export type PhotoHouse={
  version:1; photoDigest?:string; edge:number; quad:PhotoPoint[]; width:number; height:number; depth:number;
  peak:number; rise:number; roof:'gable-end'|'ridge-parallel'|'flat'; siding:string; exclusions:PhotoExclusion[];
  sections:{end:number;keep:boolean;depthFt?:number}[]; openings:{kind:'door'|'window';box:Box;keep:boolean}[];
+ sidePhoto?:SidePhoto;
 };
+export function sidePhotoQuad(front:PhotoPoint[],side:SidePhoto){
+ if(side?.end!=='left'&&side?.end!=='right')throw Error('Choose the left or right end of the outlined wall.');
+ const corners=side.end==='left'?[side.farEave,front[0],front[3],side.farBase]:[front[1],side.farEave,side.farBase,front[2]];
+ const quad=validatePhotoQuad(corners);
+ photoHomography(quad);
+ return quad;
+}
+export function setMeasuredSide(h:PhotoHouse,side:SidePhoto,depthFt:number):PhotoHouse{
+ sidePhotoQuad(h.quad,side);
+ if(!between(depthFt,1,160))throw Error('Enter a measured side length from 1 to 160 feet.');
+ const index=side.end==='left'?0:h.sections.length-1;
+ if(!h.sections[index].keep)throw Error('Keep the adjoining wall section before tracing this side.');
+ if(h.sections.length===1)return {...h,depth:depthFt,sidePhoto:side,sections:[{end:1,keep:true}]};
+ return {...h,sidePhoto:side,sections:h.sections.map((section,i)=>i===index?{...section,depthFt}:section)};
+}
+export function visibleSide(h:PhotoHouse){
+ if(!h.sidePhoto)return null;
+ const section=h.sections[h.sidePhoto.end==='left'?0:h.sections.length-1];
+ if(!section.keep)return null;
+ return {end:h.sidePhoto.end,depth:section.depthFt??h.depth,quad:sidePhotoQuad(h.quad,h.sidePhoto)};
+}
 const between=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const rounded=(n:number)=>Math.round(n*10)/10;
 export function readPhotoHouse(raw:unknown):PhotoHouse|null{
@@ -22,7 +45,12 @@ export function readPhotoHouse(raw:unknown):PhotoHouse|null{
   if(h.photoDigest!==undefined&&!/^[a-f0-9]{64}$/.test(h.photoDigest))return null;
   const exclusions=validatePhotoExclusions(h.exclusions);
   if(exclusions.length>12)return null;
-  return {...h,quad:validatePhotoQuad(h.quad),exclusions};
+  const quad=validatePhotoQuad(h.quad);
+  if(h.sidePhoto!==undefined){
+   const side=sidePhotoQuad(quad,h.sidePhoto),left=h.sidePhoto.end==='left';
+   return {...h,quad,exclusions,sidePhoto:{end:h.sidePhoto.end,farEave:side[left?0:1],farBase:side[left?3:2]}};
+  }
+  return {...h,quad,exclusions};
  }catch{return null;}
 }
 

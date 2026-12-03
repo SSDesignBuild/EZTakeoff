@@ -86,7 +86,7 @@ export function ManufacturerBoardPicker({values,onValues}:{
 function ProductPhoto({photo,name,fallback}:{photo?:PhotoReference;name:string;fallback:string}){
   const [failed,setFailed]=useState(false);
   const container=useRef<HTMLDivElement>(null);
-  const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const timer=useRef<number|null>(null);
   const loaded=useRef(false);
   const cancelTimeout=()=>{
     if(timer.current!==null){window.clearTimeout(timer.current);timer.current=null;}
