@@ -161,6 +161,7 @@ export const SERVICES: ServiceDefinition[] = [
       drinkRailMaterial: 'match',
       woodDrinkRailSize: '2x6',
       railingSystem: 'standard',
+      railingMaxPanelFt: '8',
       railingTopProfile: 'classic',
       railingColor: 'black',
       railingInfill: 'aluminum',
@@ -398,6 +399,10 @@ export const SERVICES: ServiceDefinition[] = [
       { key: 'railingSystem', label: 'Railing product system', type: 'select', helper: 'TimberTech option generates coordinated panel/top rail/post schedules. Confirm all distributor specifications before order.', options: [
         { label: 'Standard railing (existing estimator)', value: 'standard' },
         { label: 'TimberTech Impression Rail Express', value: 'timbertech-ire' },
+      ] },
+      { key: 'railingMaxPanelFt', label: 'Maximum railing panel length', type: 'select', options: [
+        { label: '6 ft panels only', value: '6' },
+        { label: 'Allow 8 ft panels', value: '8' },
       ] },
       { key: 'railingTopProfile', label: 'Top rail profile (TimberTech)', type: 'select', showIf: { key: 'railingSystem', equals: 'timbertech-ire' }, options: [
         { label: 'Classic top rail', value: 'classic' },

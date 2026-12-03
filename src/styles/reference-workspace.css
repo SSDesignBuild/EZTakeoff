@@ -229,13 +229,14 @@ details:not([open]) > .workspace-popover {display:none;}
 .studio-project-menu > summary::-webkit-details-marker {display:none;}
 .studio-project-menu .workspace-popover {inset:calc(100% + 6px) auto auto 0;min-width:12rem;width:max-content;max-width:min(19rem,90vw);}
 .studio-project-menu .workspace-popover > strong {padding:8px 10px;font-size:.86rem;overflow-wrap:anywhere;}
-.studio-project-menu .workspace-popover .consultation-step-nav {display:grid;padding:0;border:0;overflow:visible;}
+.workspace-app .studio-project-menu .workspace-popover .consultation-step-nav {display:grid;grid-template-columns:minmax(0,1fr);padding:0;border:0;overflow:visible;}
 .studio-project-menu .consultation-step-nav button {justify-items:start;min-height:38px;}
 .workspace-app .consultation-finish-dock .finish-dock-details,
 .workspace-app .finish-dock-details .studio-inspector,
-.workspace-app .finish-dock-details .studio-inspector-heading {
+.workspace-app .studio-inspector-heading {
   background:transparent;color:var(--ink);border:0;
 }
+.workspace-app .studio-inspector-heading h3 {color:var(--ink);}
 .workspace-app .finish-dock-panel {background:var(--panel);border:1px solid var(--border);border-radius:11px;margin-top:10px;}
 .workspace-app .finish-dock-panel :is(.finish-dock-modes,.finish-dock-inline-setting,.finish-dock-arrow,.finish-dock-choice) {
   background:var(--panel-strong);border-color:var(--border);color:var(--ink);
@@ -309,8 +310,8 @@ details:not([open]) > .workspace-popover {display:none;}
   .workspace-app :is(.studio-room-navigation > button,.studio-room-navigation > details > summary,.studio-room-navigation .finish-dock-tabs > button) {padding-inline:6px;font-size:.76rem;}
   .workspace-app .studio-room-navigation .finish-dock-add-button {min-width:31px;width:31px;}
   .workspace-app .studio-room-navigation .finish-dock-add-button svg {width:19px;}
-  .workspace-app .studio-project-menu .consultation-step-nav {display:grid;grid-template-columns:minmax(0,1fr);}
   .workspace-app .workspace-tabs.consultation-step-nav {grid-template-columns:repeat(4,minmax(0,1fr));}
+  .workspace-app .studio-project-menu .workspace-tabs.consultation-step-nav {display:grid;grid-template-columns:minmax(0,1fr);}
   .workspace-app .consultation-step-nav:not(.studio-project-menu .consultation-step-nav)>button {padding-inline:3px;white-space:normal;}
   .workspace-app .studio-workspace :is(input,select,textarea) {font-size:16px;}
 }

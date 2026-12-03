@@ -19,6 +19,25 @@ for(const style of ['none','tied-kingpost','queen-king-post']){
 }
 const sideClosures=planWoodRoof({...base,woodRoofShape:'lean-to',woodCeilingPlane:'flat',woodLeftUpperClosure:'siding',woodClosureSiding:'vinyl',woodRightUpperClosure:'coil'});
 const upper=sideClosures.parts.filter(p=>p.kind==='gable-infill');assert.ok(upper.some(p=>p.description.includes('left:')&&p.description.includes('vinyl')));assert.ok(upper.some(p=>p.description.includes('right:')&&p.description.includes('coil')));upper.forEach(checkSolid);
+const mixedGable={...base,woodGableEnd:'queen-king-post',woodCeilingPlane:'sloped',woodEnclosure:'sunroom',
+ woodGableOpeningFinishes:JSON.stringify({'front:left:1':'screen','front:left:2':'fixed-glazing','rear:right:2':'cedar','rear:right:1':'open'})};
+const mixedRoof=planWoodRoof(mixedGable),mixedDrawings=buildWoodRoofReviewDrawings(mixedGable,mixedRoof);
+assert.equal(mixedRoof.coordination.gableOpenings.filter(p=>p.end==='front').length,4);
+assert.equal(mixedRoof.coordination.gableOpenings.filter(p=>p.end==='rear').length,4);
+for(const [id,finish,sheet] of [['WI-FRONT-LEFT-1','screen','W-UF'],['WI-FRONT-LEFT-2','fixed-glazing','W-UF'],['WI-REAR-RIGHT-2','cedar','W-UB']]){
+ const panel=mixedRoof.parts.find(part=>part.id===id);
+ assert.equal(panel.section,finish);checkSolid(panel);
+ assert.equal(mixedRoof.materials.find(row=>row.notes?.startsWith(id+';')).quantity,panel.areaSqFt);
+ assert.ok(mixedDrawings.sheets.find(s=>s.id===sheet).entities.some(entity=>entity.sourcePartId===id));
+}
+assert.ok(!mixedRoof.parts.some(part=>part.id==='WI-REAR-RIGHT-1'));
+assert.ok(!mixedDrawings.sheets.find(s=>s.id==='W-UF').entities.some(entity=>entity.sourcePartId?.startsWith('WI-REAR')));
+const leanTo={...base,woodRoofShape:'lean-to',woodCeilingPlane:'sloped',woodEnclosure:'screen'};
+const connected=planWoodRoof(leanTo),bayId=connected.coordination.gableOpenings.find(p=>p.end==='left').id;
+const split=planWoodRoof({...leanTo,woodGableOpeningFinishes:JSON.stringify({[bayId]:'screen'})});
+assert.equal(connected.coordination.gableOpenings.find(p=>p.id===bayId).infill,'follow-wall');
+const wall=split.coordination.runs.find(r=>r.id===bayId),infill=split.parts.find(p=>p.id==='WI-'+bayId.toUpperCase().replace(/:/g,'-'));
+near(Math.min(...infill.vertices.map(p=>p[1])),Math.max(wall.topFrom,wall.topTo));checkSolid(infill);
 const deckRoom={...base,woodRoofShape:'lean-to',woodRoofMount:'wall',woodBase:'deck',woodBaseY:5,woodEnclosure:'screen',deckShape:JSON.stringify([{x:0,y:0},{x:16,y:0},{x:16,y:12},{x:0,y:12}]),stairEdgeIndex:2,stairCount:1,stairWidth:4,stairOffset:10};
 const deck=load('src/lib/deckModel').buildDeckModel(deckRoom);
 const stairX=(deck.stairPlacement.start.x+deck.stairPlacement.end.x)/2;

@@ -40,6 +40,11 @@ function open(stage,w,h,mode='room'){
 }
 const exactButton=label=>cy.contains('button',new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')).should('be.enabled').scrollIntoView().click();
 const menuItem=label=>cy.get('.finish-dock-add-menu').contains('[role="menuitem"]',label).should('be.visible').click();
+const openFeature=label=>{
+ cy.get('.finish-dock-add-button').scrollIntoView().click();
+ return menuItem(label);
+};
+const houseContext=()=>cy.get('.house-context-settings').should('be.visible');
 const saved=win=>JSON.parse(win.localStorage.getItem(KEY)||'[]').find(p=>p.id==='qa-L');
 const readSaved=fn=>cy.window().should(win=>fn(saved(win)));
 const studioStage=index=>cy.get('body').then($body=>{
@@ -78,7 +83,7 @@ function render(name,alias,previous,selector=canvas,captureTop=false){
  if(captureTop)cy.scrollTo('top',{duration:0,ensureScrollable:false});
  cy.screenshot(name,{capture:'viewport',overwrite:true});
 }
-function wallSystemField(){return cy.contains('#studio-detail-options label','Wall system').find('select');}
+function wallSystemField(){return cy.contains('#studio-detail-options label','Wall system').find('select').scrollIntoView();}
 function chooseFinish(key,color,material){
  let prior;cy.window().then(w=>{prior=saved(w).values[key];});
  cy.contains('.finish-dock-choice strong',new RegExp('^'+color+'$')).parents('button.finish-dock-choice').should('be.enabled').should($b=>expect($b.attr('aria-pressed'),'distinct finish choice').eq('false')).click();
@@ -172,15 +177,22 @@ describe('EZTakeoff browser release gate',()=>{
  });
  it(cases[7],()=>{
   open('layout',1440,950,'house');
-  cy.contains('summary','House context').scrollIntoView().click();
-  cy.contains('label','Show house in 3D').find('input').should('be.checked');
-  cy.contains('label','Siding').find('select').select('vinyl');
+  houseContext().contains('label','Show house in 3D').find('input').should('be.checked');
+  houseContext().contains('label','Siding').find('select').scrollIntoView().select('vinyl');
   readSaved(p=>{expect(p.values.houseSiding).eq('vinyl');expect(JSON.parse(p.values.houseEdgeIndices)).deep.eq([0,5]);});
   studioStage(2);render('house-context');
   exactButton('Main deck');cy.get('select[aria-label="Decking collection"]').select('Trex Enhance Naturals');
   chooseFinish('deckingMaterial','Foggy Wharf','Trex Enhance Naturals - Foggy Wharf');
   cy.contains('.finish-dock-choice strong','Foggy Wharf').parents('button').should('contain.text','approximate 3D');
   render('trex-catalog');
+  cy.viewport(390,844);
+  openFeature('Gates');
+  const editor=()=>cy.get('#studio-detail-options .deck-gate-editor');
+  for(let i=0;i<2;i++)editor().contains('button',/^\+ Add gate$/).scrollIntoView().click();
+  const secondGate=()=>editor().find('[aria-label="Gate settings"] [data-card-title="Gate 2"]');
+  editor().find('[aria-label="Show Gate 2"]').scrollIntoView().click().should('have.attr','aria-current','true');
+  secondGate().contains('label','Gate location').find('select').scrollIntoView().select('edge');
+  readSaved(p=>expect(JSON.parse(p.values.deckGateEntries).map(gate=>gate.placement)).deep.eq(['stairs','edge']));
  });
  it(cases[8],()=>{
   open('options',1440,950,'wood');render('wood-frame','woodFrame');
@@ -189,13 +201,21 @@ describe('EZTakeoff browser release gate',()=>{
   const enclosure=()=>cy.get('#studio-detail-options select[data-wood-field="woodEnclosure"]');
   enclosure().select('screen');
   cy.get('[aria-label="Select screen wall"] button').should('have.length.at.least',2);
+  cy.get('#studio-detail-options .wood-setting-groups input[type="checkbox"]').should('not.exist');
   cy.contains('label','Screen / railing arrangement').find('select').select('integrated-kick');
+  cy.get('#studio-detail-options select[data-wood-opening^="front:"]').should('have.length',4);
+  cy.get('#studio-detail-options select[data-wood-opening="front:left:1"]').scrollIntoView().select('screen');
+  cy.get('#studio-detail-options select[data-wood-opening="front:left:2"]').scrollIntoView().select('fixed-glazing');
   saveRoom();
-  readSaved(p=>expect(Object.values(JSON.parse(p.values.woodScreenWallOptions)).some(wall=>wall.treatment==='integrated-kick')).eq(true));
+  readSaved(p=>{
+   expect(Object.values(JSON.parse(p.values.woodScreenWallOptions)).some(wall=>wall.treatment==='integrated-kick')).eq(true);
+   expect(JSON.parse(p.values.woodGableOpeningFinishes)).deep.eq({'front:left:1':'screen','front:left:2':'fixed-glazing'});
+  });
   render('wood-screen','woodScreen','woodFrame');
   enclosure().scrollIntoView().select('sunroom');saveRoom();readSaved(p=>expect(p.values.woodEnclosure).eq('sunroom'));
   cy.contains('.finish-dock-tabs [role="tab"]','Sunroom').should('have.attr','aria-selected','true');
   cy.get('#studio-detail-options .elite-studio-options h3').contains(/^Sunrooms$/).should('be.visible');
+  cy.get('#studio-detail-options select[data-wood-opening="front:left:1"]').should('have.value','screen');
   cy.contains('Configure the measured wood structure screen walls.').should('not.exist');
   render('wood-elite','woodElite','woodScreen');
   exactButton('Evening');render('wood-evening',null,'woodElite');
@@ -204,8 +224,9 @@ describe('EZTakeoff browser release gate',()=>{
   open('options',1440,950,'wood');render('wood-services-before','woodBare');
   cy.get('.finish-dock-add-button').click();menuItem('Wood roof');
   const field=id=>cy.get(`#studio-detail-options [data-wood-field="${id}"]`).scrollIntoView();
-  field('woodKneeBraces').check();exactButton('Drainage');field('woodGutter').check();field('woodGutterDownspouts').select('both');
-  exactButton('Finishes');field('woodCeilingBacking').check();
+  cy.get('[aria-label="Wood roof settings"] .room-carousel-track').find('[data-room-group]').should('have.length.at.least',6);
+  field('woodKneeBraces').check();field('woodGutter').check();field('woodGutterDownspouts').select('both');
+  field('woodCeilingBacking').check();
   readSaved(p=>{expect(p.values.woodKneeBraces).eq(true);expect(p.values.woodGutter).eq(true);expect(p.values.woodGutterDownspouts).eq('both');expect(p.values.woodCeilingBacking).eq(true);});
   render('wood-services-after',null,'woodBare');
   cy.viewport(390,844);
@@ -239,8 +260,7 @@ describe('EZTakeoff browser release gate',()=>{
   // no real property photo is copied into the test fixture or QA artifacts.
   cy.window().then(async w=>{const c=w.document.createElement('canvas');c.width=960;c.height=480;const ctx=c.getContext('2d');ctx.fillStyle='#d4cbbc';ctx.fillRect(0,0,960,480);ctx.fillStyle='#4e7185';ctx.fillRect(100,90,200,120);ctx.fillStyle='#a2613d';ctx.fillRect(230,215,500,170);ctx.fillStyle='#f5f2ea';for(let y=10;y<200;y+=26)ctx.fillRect(0,y,960,3);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());}).then(contents=>cy.get('input[type="file"][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'synthetic-property.png',mimeType:'image/png'},{force:true}));
   cy.get('img[alt="Client\'s house"]').should('be.visible');studioStage(1);
-  cy.contains('summary','House context').scrollIntoView().click();
-  const image=()=>cy.get('img[alt^="Private property photograph"]');
+  const image=()=>houseContext().find('img[alt^="Private property photograph"]');
   const clickPhoto=(u,v)=>image().scrollIntoView().should($img=>expect($img[0].naturalWidth).greaterThan(0)).then($img=>cy.wrap($img).click(Math.round($img[0].clientWidth*u),Math.round($img[0].clientHeight*v)));
   [[.05,.05],[.95,.05],[.95,.95],[.05,.95]].forEach(([u,v])=>clickPhoto(u,v));
   exactButton('Apply to measured 3D wall');readSaved(p=>expect(JSON.parse(p.values.housePhotoFacade).quad.length).eq(4));
@@ -248,8 +268,8 @@ describe('EZTakeoff browser release gate',()=>{
   readSaved(p=>{const f=JSON.parse(p.values.housePhotoFacade);expect(f.exclusions.length).eq(1);expect(f.exclusions[0].kind).eq('Existing deck');expect(f.exclusions[0].left).closeTo(.23,.02);});
   image().scrollIntoView();cy.screenshot('facade-exclusion-editor',{capture:'viewport',overwrite:true});
   studioStage(2);render('facade-masked','maskedFacade');
-  cy.get('.finish-dock-add-button').click();exactButton('House context');
-  cy.get('#studio-detail-options').contains('summary','House context').scrollIntoView().click();
+  openFeature('House context');
+  image().should('be.visible');
   exactButton('Restore item 1');readSaved(p=>expect(JSON.parse(p.values.housePhotoFacade).exclusions).deep.eq([]));
   render('facade-restored',null,'maskedFacade');
   studioStage(0);
@@ -260,7 +280,7 @@ describe('EZTakeoff browser release gate',()=>{
    const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());
   }).then(contents=>cy.get('input[type="file"][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'synthetic-window.png',mimeType:'image/png'},{force:true}));
   readSaved(p=>expect(p.values.housePhotoFacade).eq(''));
-  studioStage(1);cy.contains('summary','House context').click();
+  studioStage(1);image().should('be.visible');
   exactButton('Generate visible house facade');cy.contains('button',/^Apply facade and [1-9]/).click();
   readSaved(p=>{const openings=JSON.parse(p.values.houseOpenings);expect(openings[0].some(o=>o.kind==='window'&&o.measurement==='photo-inferred')).eq(true);expect(openings[0].some(o=>o.kind==='door')).eq(true);});
  });
@@ -387,8 +407,8 @@ describe('EZTakeoff browser release gate',()=>{
  });
  it('patio fan-beam panel layout',()=>{
   cy.viewport(1440,950);cy.visit('/service/patio-covers');
-  cy.contains('label','Width (ft)').find('input').clear().type('19.5');
-  cy.contains('label','Fan beam count').find('input').clear().type('2');
+  cy.contains('label','Width (ft)').find('input').scrollIntoView().clear().type('19.5');
+  cy.contains('label','Fan beam count').find('input').scrollIntoView().clear().type('2');
   cy.get('.patio-sheet-svg').scrollIntoView().should('be.visible');
   cy.get('.patio-sheet-svg [data-panel-kind="fan-beam"]').should('have.length',2);
   cy.get('.patio-sheet-svg [data-panel-kind="cut"]').should($panels=>expect($panels.length).at.least(2));
@@ -436,14 +456,14 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('.finish-dock-add-button').click();menuItem('Screen room');
   cy.contains('[aria-label="Select screen wall"] button',/^Right$/).click();
   cy.get('[data-wall-id^="right"]').first().within(()=>{
-   cy.contains('label','Include a screen door').find('input').check();
-   const station=()=>cy.contains('label','Door center from wall start (in)').find('input');
+   cy.contains('label','Include a screen door').find('input').scrollIntoView().check();
+   const station=()=>cy.contains('label','Door center from wall start (in)').find('input').scrollIntoView();
    station().clear();
    station().should('have.value','').type('60');
    station().should('have.value','60').blur();
    station().should('have.value','60');
-   cy.contains('label','PCA single-leaf door model').find('select').select('A-500');
-   cy.contains('label','Door finish').find('select').select('Bronze');
+   cy.contains('label','PCA single-leaf door model').find('select').scrollIntoView().select('A-500');
+   cy.contains('label','Door finish').find('select').scrollIntoView().select('Bronze');
   });
   saveRoom();
   readSaved(p=>{const [id,door]=Object.entries(p.coverWallDoors).find(([key,value])=>key.startsWith('right')&&value.enabled);expect(id).to.be.a('string');expect(door.positionInches).eq(60);expect(door.model).eq('A-500');expect(door.finish).eq('Bronze');});
@@ -494,10 +514,10 @@ describe('Property drawing and client presentation',()=>{
  });
  it('18 x 12 Town and Country centered moved and paired CAD',()=>{
   cy.viewport(1440,950);cy.visit('/service/patio-covers');
-  function setNumber(label,value){cy.contains('label',label).find('input').clear().type(String(value)).blur();}
+  function setNumber(label,value){cy.contains('label',label).find('input').scrollIntoView().clear().type(String(value)).blur();}
   const sheets=()=>cy.contains('summary','Town & Country installation drawings').parent();
   setNumber('Width (ft)',18); setNumber('Projection (ft)',12); setNumber('Fan beam count',1);
-  cy.contains('label','Projection overhang (ft)').find('select').select('1');
+  cy.contains('label','Projection overhang (ft)').find('select').scrollIntoView().select('1');
   const panels='.patio-sheet-svg [data-panel-kind]';
   cy.get(panels).should($p=>expect([...$p].map(p=>Number(p.dataset.panelWidthIn))).deep.equal([48,48,24,48,48]));
   cy.get(panels+'[data-panel-kind="fan-beam"]').should('have.attr','aria-label','2 ft fan beam, center');

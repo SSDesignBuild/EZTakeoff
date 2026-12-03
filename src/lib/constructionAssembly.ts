@@ -6,7 +6,7 @@ import {buildConstructionSkirting} from './constructionSkirting';
 import { buildDeckModel,buildLowerTierDeckModel,type DeckModel } from './deckModel';
 import type { DeckPoint } from './types';
 import type { ConsultationProject } from './consultationProject';
-import { planRimPlies,planJoistCuts,framingDepthFt,memberFootprint,FRAMING_PLY_FT,type FramingCut } from './constructionFraming';
+import { planRimPlies,planJoistCuts,planBeamPlies,framingDepthFt,memberFootprint,type FramingCut } from './constructionFraming';
 import { actualPostWidthFt } from './visualStructure';
 import { resolvePictureFrameMaterials,resolveBreakerBoardMaterials,resolveFasciaMaterial,resolveStairSideFasciaMaterial,hasDecorativeStairFascia,stairFasciaDimensionOverrides } from './deckTrimSelection';
 import { resolveBoardDimensions,resolveFasciaDimensions } from './deckProductDimensions';
@@ -88,25 +88,16 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
     a.parts.push(part);return part;
   };
   const rimParts=rims.map(c=>addCut(c,'rim')),joistParts=joists.map(c=>addCut(c,'joist'));
-  const beamParts:ConstructionPart[]=[];
-  const addBeam=(id:string,from:DeckPoint,to:DeckPoint)=>{
-    const l=length(from,to),normal={x:-(to.y-from.y)/l,y:(to.x-from.x)/l};
-    for(let ply=0;ply<2;ply++){
-      const offset=(ply===0?-1:1)*FRAMING_PLY_FT/2;
-      const p={x:from.x+normal.x*offset,y:from.y+normal.y*offset},q={x:to.x+normal.x*offset,y:to.y+normal.y*offset};
-      const part=partFor(tier,`${id}-P${ply+1}`,'beam','FR',deck.beamMemberSize==='PSL'?'Supplier-specified PSL':`Pressure-treated ${deck.beamMemberSize}`,
-        memberFootprint(p,q,FRAMING_PLY_FT),p,q,beamBottom,joistBottom,FRAMING_PLY_FT,l,
-        source('deckModel.ts / constructionFraming.ts','Selected beam stations and dressed independent plies',
-          deck.beamMemberSize==='PSL'?['PSL section is a representative envelope; supply approved width, depth, grade and ply detail before fabrication.']:[]),
-        {nominalSize:deck.beamMemberSize,stockReference:'Beam member cut schedule',geometryStatus:deck.beamMemberSize==='PSL'?'representative':'derived'});
-      if(l>20)a.notes.push(`${part.id}: continuous ${l.toFixed(3)}-ft beam exceeds ordinary 20-ft lumber; provide a supported splice or engineered member detail.`);
-      a.parts.push(part);beamParts.push(part);
-    }
-  };
-  deck.beamLines.forEach((line,index)=>line.segments.forEach((segment,i)=>addBeam(`B${index+1}-S${i+1}`,
-    deck.joistDirection==='vertical'?{x:segment.startX,y:line.y}:{x:line.y,y:segment.startX},
-    deck.joistDirection==='vertical'?{x:segment.endX,y:line.y}:{x:line.y,y:segment.endX})));
-  deck.angledBeamLines.forEach(line=>addBeam(`BA${line.edgeIndex+1}`,line.start,line.end));
+  const beamParts=planBeamPlies(deck).map(cut=>{
+    const part=partFor(tier,cut.id,'beam','FR',deck.beamMemberSize==='PSL'?'Supplier-specified PSL':`Pressure-treated ${deck.beamMemberSize}`,
+      cut.footprint,cut.from,cut.to,beamBottom,joistBottom,cut.widthFt,cut.lengthFt,
+      source('deckModel.ts / constructionFraming.ts','Selected beam stations and dressed independent plies',
+        deck.beamMemberSize==='PSL'?['PSL section is a representative envelope; supply approved width, depth, grade and ply detail before fabrication.']:[]),
+      {nominalSize:deck.beamMemberSize,stockReference:'Beam member cut schedule',geometryStatus:deck.beamMemberSize==='PSL'?'representative':'derived'});
+    if(cut.lengthFt>20)a.notes.push(`${part.id}: continuous ${cut.lengthFt.toFixed(3)}-ft beam exceeds ordinary 20-ft lumber; provide a supported splice or engineered member detail.`);
+    a.parts.push(part);
+    return part;
+  });
   for(const post of deck.postLocations){
     const p={x:post.x,y:post.y},w=actualPostWidthFt(deck.postSize),baseZ=0;
     const shape=oneSidedPostFootprints(post,w),topZ=Math.max(baseZ+.01,joistBottom),seatZ=Math.max(baseZ,Math.min(topZ,beamBottom));

@@ -1,6 +1,7 @@
 import { importParcel, type ParcelChoice, type SitePlan } from './propertySitePlan';
 import type {CountyParcelMetadata} from './parcelLibrary';
 import { normalizeParcelAddress, searchCountyLibrary } from './parcelLibrary';
+import {countyParcelChoices,type PublicCounty} from './publicCountyParcel';
 
 const layer='https://services2.arcgis.com/HdTo6HJqh92wn4D8/arcgis/rest/services/Parcels_view/FeatureServer/0';
 const metadata='https://www.arcgis.com/home/item.html?id=fa26cd9326c446179be059e00449cb1f';
@@ -15,9 +16,9 @@ export type ParcelMatch={choice:ParcelChoice;source:CountyParcelMetadata};
 export function useSavedParcel({choice,source}:ParcelMatch,address:string){
  return importParcel(choice,{...source,kind:'county-gis',parcelId:choice.id,address});
 }
-export async function findAddressParcel(address:string,online:boolean,signal:AbortSignal):Promise<{site?:SitePlan;choices?:ParcelMatch[];message:string}> {
+export async function findAddressParcel(address:string,online:boolean,signal:AbortSignal,county:PublicCounty='Davidson'):Promise<{site?:SitePlan;choices?:ParcelMatch[];message:string}> {
   let saved:ParcelMatch[]=[];
-  try{saved=await searchCountyLibrary(address);}catch(e){if(!online||!davidsonAddress(address))throw e;}
+  try{saved=await searchCountyLibrary(address);}catch(e){if(!online)throw e;}
   if(saved.length===1){
     const {choice,source}=saved[0];
     // A partial street match must never silently select a parcel.
@@ -25,6 +26,10 @@ export async function findAddressParcel(address:string,online:boolean,signal:Abo
     if(full===street)return {site:useSavedParcel({choice,source},address),message:'Parcel found in saved county data.'};
   }
   if(saved.length)return {choices:saved,message:'Select the correct parcel to add it to the drawing.'};
+  if(online&&county!=='Davidson'){
+    const choices=await countyParcelChoices(address,county,signal);
+    return {choices,message:choices.length?'Confirm the parcel below to add its boundary.':'No exact address match in '+county+' County. Check the street and county.'};
+  }
   const parsed=davidsonAddress(address);
   if(!online||!parsed)return {message:'No saved boundary for this address. Add authorized county data in Site plan.'};
   const query=new URLSearchParams({

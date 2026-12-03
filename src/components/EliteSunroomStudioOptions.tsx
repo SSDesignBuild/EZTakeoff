@@ -10,14 +10,16 @@ import { planRenaissanceCoverWalls } from '../lib/renaissanceCoverWallLayout';
 import { currentEliteSunroomSettings,eliteWallSections,eliteWallDimensionWarnings,
   eliteSunroomTakeoff,fitEliteTransom,copyEliteSectionStyle } from '../lib/eliteSunroomStudio';
 
-export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,displayWall,projectGroups,roomSave,roomSwitch,addWalls}:{
+export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,displayWall,projectGroups,settingsCards,roomSave,roomSwitch,addWalls,onRemoveWall}:{
  project:ConsultationProject;model:DeckModel;measuredRuns?:RenaissanceWallMeasure[];
  onChange:(changes:Partial<ConsultationProject>)=>void;
  displayWall?:(side:CoverWallSide)=>string;
  projectGroups?:ReactNode;
+ settingsCards?:ReactNode;
  roomSave?:RoomSaveState;
  roomSwitch?:ReactNode;
  addWalls?:RoomAddTargets<CoverWallSide>;
+ onRemoveWall?:(side:CoverWallSide)=>void;
 }){
  const [selectedSide,setSelectedSide]=useState<CoverWallSide>('front');
  const [targetAction,setTargetAction]=useState<'add'|'duplicate'|null>(null);
@@ -91,6 +93,7 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
      }} values={{sunroomSections:JSON.stringify(configured)}}
        onValuesChange={editWall} onePhysicalOpening
        projectGroups={<SunroomProjectSettings values={{roomSystem:settings.roomSystem,framingColor:settings.framingColor,panelColor:settings.panelColor,windowColor:settings.windowColor}} onChange={changeSettings}/>}
+       settingsCards={settingsCards}
        supplementalGroups={<>{projectGroups}
          <details className="elite-studio-wall-status">
            <summary>Takeoff and review notes</summary>
@@ -100,8 +103,9 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
            {!!estimate.dimensionWarnings.length&&<p role="alert">Resolve measured wall or roof warnings before client approval.</p>}
          </details></>}
        fixedAttachments={!!wall.receiverSurfaces}
-       actions={<RoomActions onDuplicate={configured.length===1&&duplicateTargets.length?()=>setTargetAction('duplicate'):undefined}
-         onApply={configured.length===1&&duplicateTargets.length?()=>copyRoomStyle():undefined} save={roomSave}/>}
+       actions={<>{onRemoveWall&&<button type="button" className="ghost-btn room-remove-action" onClick={()=>onRemoveWall(side)}>Remove wall side</button>}
+         <RoomActions onDuplicate={configured.length===1&&duplicateTargets.length?()=>setTargetAction('duplicate'):undefined}
+           onApply={configured.length===1&&duplicateTargets.length?()=>copyRoomStyle():undefined} save={roomSave}/></>}
        transomEndLabels={['left','right'].includes(wallBaseId(side))
          ?['Rear end','Front end']:['Left end','Right end']}/>
    </div> : <p>No measured sunroom wall openings are available.</p>}

@@ -102,20 +102,37 @@ export function planStairRailingRuns(model:DeckModel,
    const pitch=descent/Math.max(.001,finalStation);
    const slopedLengthFt=landingReturnFt+Math.hypot(finalStation-Math.max(0,firstStation),
     descent-pitch*Math.max(0,firstStation));
-   const count=Math.max(1,Math.ceil(slopedLengthFt/Math.max(.5,maxBayFt)));
    const cross=sign*(frame.widthFt/2-inset);
    const at=(z:number):StairRailPoint3D=>{
     return [frame.originX+Math.cos(frame.yaw)*cross+Math.sin(frame.yaw)*z,
       deckHeightFt-descent*Math.max(0,z)/Math.max(.001,runFt-inset),
       frame.originZ-Math.sin(frame.yaw)*cross+Math.cos(frame.yaw)*z];
    };
-   const stations=Array.from({length:count+1},(_,j)=>{
-    if(j===0)return firstStation;
-    if(j===count)return finalStation;
-    // Put an intermediate base at a tread centre, never astride a riser.
-    const desired=firstStation+(finalStation-firstStation)*j/count;
-    return (Math.floor(desired/treadDepth)+.5)*treadDepth;
-   });
+   const pathLength=(a:number,b:number)=>Math.max(0,Math.min(0,b)-a)+
+     Math.max(0,Math.max(0,b)-Math.max(0,a))*Math.hypot(1,pitch);
+   const limit=Math.max(.5,maxBayFt);
+   const treadCentres=Array.from({length:model.stairTreadsPerRun},(_,j)=>(j+.5)*treadDepth)
+    .filter(z=>z>firstStation+projectedHalf*2&&z<finalStation-projectedHalf*2);
+   let count=Math.max(1,Math.ceil(slopedLengthFt/limit));
+   let stations:number[]=[];
+   for(;count<=treadCentres.length+1;count++){
+    const centres=Array.from({length:count-1},(_,j)=>{
+     const desired=firstStation+(finalStation-firstStation)*(j+1)/count;
+     return treadCentres.reduce((best,z)=>Math.abs(z-desired)<Math.abs(best-desired)?z:best,Infinity);
+    });
+    stations=[firstStation,...centres,finalStation];
+    if(stations.every((z,j)=>j===0||(z>stations[j-1]&&pathLength(stations[j-1],z)<=limit+1e-7)))break;
+    stations=[];
+   }
+   if(!stations.length){
+    stations=[firstStation];
+    for(const z of [...treadCentres,finalStation]){
+     const from=stations[stations.length-1];
+     const next=[...treadCentres,finalStation].find(s=>s>z);
+     if(z>from&&(!next||pathLength(from,next)>limit))stations.push(z);
+    }
+    count=stations.length-1;
+   }
    const posts=stations.map(at);
    const postBaseYs=posts.map((_,j)=>{
     const z=stations[j];

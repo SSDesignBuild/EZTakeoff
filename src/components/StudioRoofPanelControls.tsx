@@ -11,6 +11,7 @@ export function StudioRoofPanelControls({project, frame, onChange}: {
   const {plan} = frame;
   const layout = studioRoofPanelLayout(project, plan.gable ? plan.roofProjectionFt : plan.roofWidthFt, 0, frame);
   const {fixtureCount,count} = layout;
+  const roofPlanes = plan.gable ? 2 : 1;
   const save = (patch: ConsultationProject['values']) => onChange({values: {...values, ...patch}});
   return <fieldset className="consultation-skirting-finish">
     <legend>Roof panels and fan beams</legend>
@@ -33,8 +34,8 @@ export function StudioRoofPanelControls({project, frame, onChange}: {
           .sort((a,b) => a.centerIn - b.centerIn).map(slot =>
             <option key={slot.centerIn} value={slot.centerIn}>{slot.label} · {slot.centerIn}″ from start</option>)}
       </select></label>) : <small role="status">Set the roof panel span to a whole inch between 2 and 120 feet.</small>}
-    {layout.supported && layout.selectedFanOptions.length < count && <small role="status">
-      This layout has {layout.selectedFanOptions.length} separate fan-beam panels. Increase the width or reduce the count.
+    {layout.supported && layout.selectedFanOptions.length * roofPlanes < count && <small role="status">
+      The selected stations can support up to {layout.selectedFanOptions.length * roofPlanes} separate fan-beam panels. Adjust roof size or fan count.
     </small>}
     {count > 0 && <button type="button" className="ghost-btn small-btn" onClick={() => save({fanBeamSelections: '[]'})}>Center fan beams automatically</button>}
   </fieldset>;

@@ -8,9 +8,10 @@ import { buildDeckModel } from '../lib/deckModel';
 import { planSiteConcrete } from '../lib/siteConcrete';
 import { readWoodRoof } from '../lib/woodRoofModel';
 import { studioWoodEnabled, planStudioWoodRoof } from '../lib/studioWoodRoof';
-import { WoodRoofControls } from './WoodRoofControls';
+import { WoodRoofControls, WoodUpperOpeningCards } from './WoodRoofControls';
 import { measuredWoodWallRuns, readWoodCoordination } from '../lib/woodRoofCoordination';
-import { RoomActions, RoomHeader, type RoomSaveState } from './RoomConfiguration';
+import { RoomActions, RoomHeader, RoomSettingsCarousel, RoomSettingsGroup, type RoomSaveState } from './RoomConfiguration';
+import { woodRoomRetainsDeckRailing } from '../lib/woodRoofCoordination';
 
 const roomWallName = (id: ScreenDoorWall) => wallLabel(id).replace(/ wall(?: · bay)?/, '');
 
@@ -28,6 +29,7 @@ export function StudioWoodRoofControls({ project, onChange, view = 'roof', onEdi
   const config = model?.config ?? readWoodRoof(values);
   const coord = model?.coordination;
   const set = (key: string, value: string | number | boolean) => onChange({ values: { ...values, [key]: value } });
+  const updateValues = (update: (current:typeof values)=>typeof values) => onChange({values:update(review?.values??values)});
   const changeScreen = (patch: Partial<ConsultationProject>) => {
     onChange({ values: {
       ...values,
@@ -41,9 +43,18 @@ export function StudioWoodRoofControls({ project, onChange, view = 'roof', onEdi
       onChange={event=>set('woodEnclosure',event.target.value)}>
       <option value="none">None</option><option value="screen">Screen room</option><option value="sunroom">Sunroom</option>
     </select></label>;
-    const projectGroups=<><WoodRoofControls values={review?.values??values} model={model}
-      onValuesChange={update=>onChange({values:update(review?.values??values)})} studio studioView="room" hideEnclosureChoice/>
-      {config.base==='deck'&&onEditRailing&&<button type="button" className="ghost-btn" onClick={onEditRailing}>Edit deck railing sides</button>}</>;
+    const projectGroups=<WoodRoofControls values={review?.values??values} model={model}
+      onValuesChange={updateValues} studio studioView="room" hideEnclosureChoice/>;
+    const settingsCards=<>
+      {config.base==='deck'&&<RoomSettingsGroup title="Deck railing" icon="rail">
+        <label>Railing along room walls<select data-wood-field="woodRoomDeckRailing" value={woodRoomRetainsDeckRailing(values)?'keep':'hide'}
+          onChange={event=>set('woodRoomDeckRailing',event.target.value)}>
+          <option value="keep">Keep deck railing</option><option value="hide">Remove along enclosed walls</option>
+        </select></label>
+        {onEditRailing&&<button type="button" className="ghost-btn" onClick={onEditRailing}>Edit deck railing sides</button>}
+      </RoomSettingsGroup>}
+      <WoodUpperOpeningCards model={model} onValuesChange={updateValues}/>
+    </>;
     const sides=readWoodCoordination(values).sides;
     const free=new Map<string,ScreenDoorWall>();
     if(model)for(const run of measuredWoodWallRuns(values,model).runs){
@@ -52,18 +63,26 @@ export function StudioWoodRoofControls({ project, onChange, view = 'roof', onEdi
     }
     const addWalls={targets:[...free].map(([side,id])=>({id,label:wallLabel(side as ScreenDoorWall)})),
       onAdd:(id:ScreenDoorWall)=>set('woodEnclosureSides',[...sides,wallBaseId(id)].join(','))};
+    const removeWall=(id:ScreenDoorWall)=>set('woodEnclosureSides',sides.filter(side=>side!==wallBaseId(id)).join(','));
     if(config.enclosure==='sunroom'&&coord?.editorRuns.length)return <EliteSunroomStudioOptions
       project={coord.project} model={buildDeckModel(values)} measuredRuns={coord.editorRuns}
       onChange={patch=>{if(patch.eliteSunroom)set('woodEliteSettings',JSON.stringify(patch.eliteSunroom));}}
-      displayWall={roomWallName} projectGroups={projectGroups} roomSave={roomSave} roomSwitch={roomSwitch} addWalls={addWalls}/>;
+      displayWall={roomWallName} projectGroups={projectGroups} settingsCards={settingsCards}
+      roomSave={roomSave} roomSwitch={roomSwitch} addWalls={addWalls} onRemoveWall={removeWall}/>;
     if(config.enclosure==='screen'&&coord?.screenRuns.length)return <StudioScreenRoomEditor
       project={coord.project} rawRuns={coord.screenRuns} screenRuns={coord.screenRuns} bottom={config.baseY}
-      displayWall={roomWallName} onChange={changeScreen} wood projectGroups={projectGroups}
-      roomSave={roomSave} roomSwitch={roomSwitch} addWalls={addWalls}/>;
+      displayWall={roomWallName} onChange={changeScreen} wood projectGroups={projectGroups} settingsCards={settingsCards}
+      roomSave={roomSave} roomSwitch={roomSwitch} addWalls={addWalls} onRemoveWall={removeWall}/>;
     return <section className="room-config room-config--reference">
       <RoomHeader title={config.enclosure==='sunroom'?'Sunrooms':'Screen rooms'} icon="enclosure" selector={null} roomSwitch={roomSwitch}/>
-      {config.enclosure!=='none'&&<p>Select a measured wall with clearance for the room.</p>}
-      {config.enclosure!=='none'&&projectGroups}
+      {config.enclosure!=='none'&&<RoomSettingsCarousel label="Wood room settings">
+        <RoomSettingsGroup title="Walls" icon="enclosure">
+          {addWalls.targets.length?<label>Add enclosure wall<select value="" onChange={event=>{
+            const id=event.target.value as ScreenDoorWall;if(id)addWalls.onAdd(id);
+          }}><option value="">Choose a wall</option>{addWalls.targets.map(wall=><option key={wall.id} value={wall.id}>{wall.label}</option>)}</select></label>:<small>No wall bays with measured clearance.</small>}
+        </RoomSettingsGroup>
+        {settingsCards}
+      </RoomSettingsCarousel>}
       <RoomActions save={roomSave}/>
     </section>;
   }
@@ -73,13 +92,14 @@ export function StudioWoodRoofControls({ project, onChange, view = 'roof', onEdi
     {!enabled
       ? <button type="button" className="ghost-btn" onClick={() => onChange(selectStudioWoodRoof(project))}>Add wood structure review</button>
       : <>
-        <WoodRoofControls values={review?.values ?? values} model={model}
-          onValuesChange={update => onChange({ values: update(review?.values ?? values) })} studio studioView={view}/>
+        <WoodRoofControls values={review?.values ?? values} model={model} onValuesChange={updateValues} studio studioView={view}
+          placementFields={<>
         {view === 'roof' && config.base === 'deck' && <label>Deck level<select value={String(values.woodDeckTier ?? 'main')}
           onChange={event => set('woodDeckTier', event.target.value)}><option value="main">Main deck</option><option value="lower">Lower deck</option></select></label>}
         {concrete && <label>Drawn concrete area<select value={String(values.woodConcreteId ?? '')}
           onChange={event => set('woodConcreteId', event.target.value)}><option value="">Select area</option>
           {concrete.areas.map(area => <option key={area.id} value={area.id}>{area.name} · {area.elevationFt} ft</option>)}</select></label>}
+          </>}/>
         {view === 'roof' && config.mount !== 'freestanding' && model && !model.parts.length &&
           <p role="status" className="consultation-visual-note">Attachment preview. Enter the measured bearing under Review &amp; export → Wood engineering settings.</p>}
         {view === 'roof' && !model && review?.issues[0] && <p role="status" className="consultation-visual-note">{review.issues[0]}</p>}

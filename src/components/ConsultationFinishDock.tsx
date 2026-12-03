@@ -22,6 +22,7 @@ import {
   DEFAULT_CONCRETE_BORDER_WIDTH_IN, resolveConcreteAppearance,
 } from '../lib/sikaConcreteCatalog';
 import { getLightingOptions, getOverheadAddonAvailability, planLightingAddons } from '../lib/lightingAddons';
+import { PATIO_FAN_DIAMETERS_IN, readPatioFanDiameterIn } from '../lib/studioOverheadLayout';
 import { getLightingProduct } from '../data/lightingCatalog';
 import './ConsultationFinishDock.css';
 
@@ -174,7 +175,9 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
       const box=anchor.getBoundingClientRect();
       const viewport=window.visualViewport;
       const top=viewport?.offsetTop??0;
-      const above=box.top-top, below=top+(viewport?.height??window.innerHeight)-box.bottom;
+      const headerBottom=document.querySelector('.workspace-header')?.getBoundingClientRect().bottom??top;
+      const above=box.top-Math.max(top,headerBottom);
+      const below=top+(viewport?.height??window.innerHeight)-box.bottom;
       menu.dataset.side=below>=above?'below':'above';
       menu.style.maxHeight=Math.max(0,Math.max(above,below)-16)+'px';
     };
@@ -260,6 +263,11 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
   };
   const requestDetails=(section:string)=>{
     setMenuOpen(false);onRequestDetails?.(section);
+    if(['deck','skirting','gates','stairs','railing','cover','privacy','wood','house','screen','sunroom','concrete'].includes(section)){
+      const category=section as FinishDockCategory;
+      setRevealed(category);
+      setActiveId((installedTabs.find(item=>item.category===category)??finishDockCategoryTabs(category)[0]).id);
+    }
     if(!onRequestDetails)setAnnouncement('Use the design settings to edit '+section.replace(/-/g,' ')+'.');
   };
 
@@ -474,9 +482,16 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
         </select></label>}
         {fan&&wood&&<label className="finish-dock-inline-setting">Drop (in) <DraftNumberInput min={6} max={48} step={1}
           value={Number(values.woodFanDropIn??12)} onValueChange={value=>updateValues({woodFanDropIn:clamp(value,6,48)},'Fan drop updated')}/></label>}
+        {fan&&!wood&&<label className="finish-dock-inline-setting">Blade diameter <select aria-label="Fan blade diameter"
+          disabled={!enabled} value={readPatioFanDiameterIn(values.patioFanDiameterIn)}
+          onChange={event=>updateValues({patioFanDiameterIn:readPatioFanDiameterIn(event.target.value)},'Fan blade diameter updated')}>
+          <option value="auto">Auto fit</option>
+          {PATIO_FAN_DIAMETERS_IN.map(diameter=><option key={diameter} value={diameter}>{diameter} inches</option>)}
+        </select></label>}
         {fan&&!wood&&<label className="finish-dock-inline-setting">Mount <select aria-label="Fan mounting style"
-          disabled={!enabled} value={String(values.patioFanMount??'standard')}
+          disabled={!enabled} value={String(values.patioFanMount??'auto')}
           onChange={event=>updateValues({patioFanMount:event.target.value},'Fan mounting style updated')}>
+          <option value="auto">Auto fit</option>
           <option value="standard">Standard · 12-inch preview drop</option>
           <option value="low-profile">Low profile · 8-inch preview drop</option>
         </select></label>}
@@ -540,6 +555,8 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     }
     if(lightingPlan&&addonMode!=='outlets'&&!(wood&&(addonMode==='fans'||addonMode==='can-lights'))){
       const category=addonMode==='fans'?'fan':addonMode==='can-lights'?'can-light':addonMode;
+      const fan=category==='fan'?lightingPlan.fixtures.find(fixture=>fixture.category==='fan'):undefined;
+      if(fan)selectedDetail=Math.round(fan.sizeFt[0]*12)+' in blades · '+Math.round(fan.sizeFt[1]*12)+' in drop';
       if(lightingPlan.requestedCounts[category]>0)selectedDetail=
         lightingPlan.placedCounts[category]+' of '+lightingPlan.requestedCounts[category]+' placed · '+selectedDetail;
     }

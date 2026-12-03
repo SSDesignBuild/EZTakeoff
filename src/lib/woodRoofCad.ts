@@ -2,7 +2,7 @@ import {cadScheduleText} from './cadScheduleText';
 import {planWoodRoof,woodScheduleKey,type WoodValues,type WoodSolid,type WoodPoint,type WoodRoofPlan} from './woodRoofModel';
 import {CAD_SHEET_WIDTH,CAD_SHEET_HEIGHT,dimension,text,rect,wrapped,poly,line,cadFeet,type CadLayer,type CadPoint,type ConstructionDrawingSet,type ConstructionSheet} from './constructionCadScene';
 import {readWoodLayers} from './woodRoofLayers';
-import {woodRunEntry} from './woodRoofCoordination';
+import {woodRunEntry,type WoodGableOpening} from './woodRoofCoordination';
 import {screenRunPieces,screenEntriesForRun,screenEndReceivers} from './screenWallScope';
 import {wallChairRail,wallTreatment,wallUprights} from './enclosurePerimeter';
 import {dolceScreenStyleSetout,planDolceScreenProfile} from './renaissanceDetailGeometry';
@@ -22,9 +22,9 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
  const m=model??planWoodRoof(values),sheets:ConstructionSheet[]=[];const parts=m.parts.filter(p=>['post','beam','ridge','transfer-beam','king-post','rafter','ledger','roof-blocking','purlin','gable-infill','gable-detail','existing-bearing','brace','rake-backing','ceiling-backing'].includes(p.kind));const issues=[...new Set([...m.issues,...contextIssues])];
  const nails=m.sheathingFasteners.length?m.sheathingFasteners:m.proposedSheathingFasteners;const proposedNails=!m.sheathingFasteners.length&&nails.length>0;
  const project=(v:WoodPoint,axis:'plan'|'front'|'side'):CadPoint=>axis==='plan'?{x:v[0],y:v[2]}:axis==='front'?{x:v[0],y:-v[1]}:{x:v[2],y:-v[1]};
- function draw(id:string,title:string,axis:'plan'|'front'|'side',selected:WoodSolid[],withFootprint=false){
+ function draw(id:string,title:string,axis:'plan'|'front'|'side',selected:WoodSolid[],withFootprint=false,openings:WoodGableOpening[]=[]){
   if(!selected.length)return;let loX=Infinity,hiX=-Infinity,loY=Infinity,hiY=-Infinity;
-  for(const solid of selected)for(const v of solid.vertices){const p=project(v,axis);loX=Math.min(loX,p.x);hiX=Math.max(hiX,p.x);loY=Math.min(loY,p.y);hiY=Math.max(hiY,p.y);}
+  for(const outline of [...selected.map(solid=>solid.vertices),...openings.map(opening=>opening.outline)])for(const v of outline){const p=project(v,axis);loX=Math.min(loX,p.x);hiX=Math.max(hiX,p.x);loY=Math.min(loY,p.y);hiY=Math.max(hiY,p.y);}
   const scale=chooseScale(hiX-loX,hiY-loY),f=864/scale;
   const s=sheet(id,title,scale),map=(p:CadPoint):CadPoint=>({x:90+(p.x-loX)*f,y:125+(p.y-loY)*f});
   // Project every actual solid edge, deduplicating coincident projected edges
@@ -58,6 +58,14 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
    wrapped(s,40,642,summary.join('  |  '),1130,8,9);
   }
   if(withFootprint&&axis==='plan'){for(const roof of m.faces)poly(s,roof.corners.map(v=>map(project(v,axis))),'HIDDEN',true);}
+  for(const opening of openings){
+   const outline=opening.outline.map(v=>map(project(v,axis)));
+   if(opening.infill==='open'||opening.infill==='follow-wall')poly(s,outline,'HIDDEN',true);
+   const center=outline.reduce((sum,point)=>({x:sum.x+point.x/outline.length,y:sum.y+point.y/outline.length}),{x:0,y:0});
+   const label=opening.id.split(':').slice(1).join(' ').replace(/-/g,' ').toUpperCase();
+   const finish=opening.infill==='fixed-glazing'?'fixed window':opening.infill.replace(/-/g,' ');
+   text(s,center.x,center.y,`${label} / ${finish}`,8,'TAGS',true,'center');
+  }
   dimension(s,map({x:loX,y:hiY}),map({x:hiX,y:hiY}),22);dimension(s,map({x:loX,y:loY}),map({x:loX,y:hiY}),22);
   if(selected.length===1&&selected[0].kind==='rafter'){
    const r=selected[0],bearings=m.contacts.filter(c=>c.kind==='rafter-bearing'&&c.partIds.includes(r.id));
@@ -71,6 +79,7 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
   text(s,40,663,`Pitch ${m.config.pitch}:12 | ${m.config.postSize} posts | ${m.config.beamPlies}-ply ${m.config.beamSize} | ${m.config.rafterSize} at max ${m.config.spacingIn} in OC`,10);
   text(s,40,681,id==='W-SH2'?'Dot = one proposed nail location. See W-SH1 for panel IDs and cuts. Plan dimensions are horizontal; spacing uses the actual sloped roof surface.':
     id==='W-01'?'Small circles mark rafter bearings. See W-HS for scheduled ties or hangers and fasteners, and W-HC for individual stations.':
+    openings.length?'Dashed lines indicate open bays or an opening continuing the adjoining wall. See W-Q for individual panel areas.':
     'Projected solid edges, including obscured members. Plan roof layers show effective coverage boundaries, not supplier seam/fastening details.',9);
   s.views=[{id:id+'-projection',projection:axis==='plan'?'plan':'elevation',axis:axis==='side'?'y':'x',modelOrigin:{x:loX,y:axis==='plan'?loY:-loY},originPaper:{x:90,y:125},pointsPerFt:f,partIds:selected.map(p=>p.id),connectionIds:[...m.contacts.filter(c=>selected.some(p=>c.partIds.includes(p.id))).map(c=>c.id),...(id==='W-SH2'?nails.map(n=>n.id):[])]}];sheets.push(s);
  }
@@ -84,6 +93,12 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
  draw('W-C1','Ceiling and soffit board setout','plan',select(['ceiling','ceiling-backing','soffit']));
  const finishes=select(['post','beam','ridge','transfer-beam','king-post','rafter','fascia','gutter','gutter-cap','downspout','post-wrap','beam-wrap','ceiling','soffit']);
  if(finishes.length>parts.length||m.config.fascia||m.config.gutter||m.config.ceiling!=='none'||m.config.postWrap!=='none'||m.config.beamWrap!=='none'||m.config.soffit){draw('W-T1','Trim and finish elevation','front',finishes);draw('W-T2','Trim and finish side elevation','side',finishes);}
+ for(const [end,axis,suffix] of [['front','front','F'],['rear','front','B'],['left','side','L'],['right','side','R']] as const){
+  const panels=select(['gable-infill']).filter(p=>p.id.startsWith('WI-'+end.toUpperCase()+'-'));
+  if(!panels.length)continue;
+  const features=select(['gable-detail']).filter(p=>p.id.startsWith('WG-'+end.toUpperCase()+'-'));
+  draw('W-U'+suffix,`${end[0].toUpperCase()+end.slice(1)} upper opening infill`,axis,[...features,...panels],false,m.coordination.gableOpenings.filter(opening=>opening.end===end));
+ }
   const rafters=parts.filter(p=>p.kind==='rafter'),axis=m.config.shape==='gable'?'front':'side';
  const first=rafters[0];if(first)draw('W-04','Rafter bearing cut profile',axis,[first]);
  if(m.config.shape==='gable'&&rafters[1])draw('W-05','Opposite rafter bearing cut profile',axis,[rafters[1]]);

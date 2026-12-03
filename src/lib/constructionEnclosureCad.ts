@@ -114,6 +114,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     partLine(overview, at(run.start[0], run.start[1]), at(run.end[0], run.end[1]), id, 'HARDWARE', 1.5);
     partIds.push(id);
   });
+  const insetLaneEnds: number[] = [];
   if (panelLayout?.supported) {
     const centerCross = plan.gable ? (roof.left + roof.right) / 2 : (roof.rear + roof.front) / 2;
     panelLayout.pieces.forEach((piece, i) => {
@@ -127,23 +128,29 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
         partIds.push(seamId);
       }
       const selected = panelLayout.selectedFanOptions.find(slot => slot.pieceIndex === i);
+      const mountedPanels=panels.filter(p=>p.pieceIndex===i&&p.fan&&p.plane!=='unassigned');
       const placement = selected?.placement;
       let labelStation = (startFt + endFt) / 2;
-      if (selected && piece.kind === 'fan-beam') {
+      if (selected && mountedPanels.length) {
         const beamIndex = String(panelLayout.selectedFanOptions.findIndex(slot => slot.pieceIndex === i) + 1).padStart(2, '0');
         const beamId = 'E-FAN-BEAM-' + beamIndex, beamStationFt = selected.centerIn / 12;
-        for(const p of panels.filter(p=>p.pieceIndex===i&&p.fan&&p.plane!=='unassigned')){
+        for(const p of mountedPanels){
           const id=plan.gable?beamId+'-'+p.plane.toUpperCase():beamId;
           const beamStart=plan.gable?at(p.plane==='right'?cover.xMid:roof.left,roof.rear+beamStationFt):at(roof.left+beamStationFt,roof.rear);
           const beamEnd=plan.gable?at(p.plane==='left'?cover.xMid:roof.right,roof.rear+beamStationFt):at(roof.left+beamStationFt,roof.front);
           partLine(overview,beamStart,beamEnd,id,'BEAMS',1.8);partIds.push(id);
         }
-        const insetIn = Math.min(selected.centerIn - piece.positionIn, piece.positionIn + piece.widthIn - selected.centerIn);
         const referenceFt = placement === 'male-offset' ? endFt : startFt;
         const low=Math.min(referenceFt,beamStationFt),high=Math.max(referenceFt,beamStationFt);
         const a=plan.gable?at(roof.right,roof.rear+low):at(roof.left+low,roof.rear);
         const b=plan.gable?at(roof.right,roof.rear+high):at(roof.left+high,roof.rear);
-        dimension(overview,a,b,-25,ft(insetIn/12)+' BEAM INSET');
+        const label=ft(high-low)+' BEAM INSET';
+        const labelCenter=plan.gable?(a.y+b.y)/2:(a.x+b.x)/2;
+        const labelHalfWidth=label.length*2.6+2;
+        const availableLane=insetLaneEnds.findIndex(end=>end<labelCenter-labelHalfWidth);
+        const lane=availableLane<0?insetLaneEnds.length:availableLane;
+        insetLaneEnds[lane]=labelCenter+labelHalfWidth;
+        dimension(overview,a,b,-25-14*lane,label);
         labelStation = placement === 'female-offset' ? startFt + piece.widthIn / 12 * .72
           : placement === 'male-offset' ? startFt + piece.widthIn / 12 * .28
             : startFt + piece.widthIn / 12 * .25;
@@ -155,7 +162,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
       partIds.push(panelId);
     });
   }
-  const widthOffset=!plan.gable&&panelLayout?.selectedFanOptions.length?-54:-34;
+  const widthOffset=!plan.gable&&insetLaneEnds.length?-54-14*(insetLaneEnds.length-1):-34;
   dimension(overview, at(roof.left, roof.rear), at(roof.right, roof.rear), widthOffset, ft(plan.roofWidthFt) + ' ROOF');
   dimension(overview, at(roof.left, roof.rear), at(roof.left, roof.front), 38, ft(plan.roofProjectionFt) + ' ROOF');
   const columns = [...cover.frontPosts, ...cover.rearPosts], half = cover.profile.postOutsideIn / 24;
@@ -222,6 +229,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     overview.entities.push({ type: 'circle', center: p, radius: Math.max(2.5, fixture.sizeFt[0] * factor / 2), layer: 'HARDWARE', sourcePartId: id, graphicRole: 'part-outline' });
     tag(overview, { x: p.x + 7, y: p.y - 8 }, id, id.slice(2));
   });
+  const fanSweeps=[...new Set(ceiling.filter(f=>f.category==='fan').map(f=>Math.round(f.sizeFt[0]*12)+' IN'))];
   const panelNotes = panelLayout?.supported ? [
     'PANEL MODULE SCHEDULE: ' + panelLayout.pieces.map((piece, i) => {
       const id = 'P' + String(i + 1).padStart(2, '0');
@@ -248,6 +256,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     ...(elite ? ['Elite wall extents follow the clear opening between seated post faces. Door position follows the saved wall section.'] : []),
     ...(cover.screenRuns.length ? ['Screen lines follow the selected physical perimeter. Highlighted entries use the saved openings. Confirm frame and receiver cuts with the supplier.'] : []),
     'CP = cover post. L = ceiling fixture. Exact X/Y/Z coordinates are in the enclosure register.',
+    ...(fanSweeps.length?['Fan circles show the selected blade sweep: '+fanSweeps.join(', ')+'.']:[]),
     'Roof outline is the outside roof envelope. Cover spans, fastener models and structural attachment remain manufacturer design items.',
   ]);
   // Cover envelope elevations use the same seated support stations and roof

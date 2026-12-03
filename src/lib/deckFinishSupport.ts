@@ -4,7 +4,7 @@ import { planMiteredPictureFrames,openPictureFrameMiterGaps,planVisiblePictureFr
 import { clipDeckFace, subtractDeckFace, mergeDeckFaces, deckFaceArea, triangulateDeckFace, type DeckFacePoint } from './deckSurfaceClipping';
 import { stockBoardSegments } from './finishStockGeometry';
 import { packSkirtCuts } from './deckSkirting';
-import { planJoistCuts,planRimPlies,framingDepthFt } from './constructionFraming';
+import { planJoistCuts,planRimPlies,framingDepthFt,FRAMING_PLY_FT } from './constructionFraming';
 import { planDirectFinishSupport } from './deckFinishSupportDirect';
 import { planFinishSupportCarriers,type FinishSupportCarrier,type FinishSupportConnection } from './deckFinishSupportCarriers';
 
@@ -37,6 +37,51 @@ const LUMBER:readonly {size:FinishSupportLumber;widthFt:number}[]=[
   {size:'2x10',widthFt:9.25/12},{size:'2x12',widthFt:11.25/12},
 ];
 const eps=1e-7;
+const supportLumber=(size:string|undefined)=>LUMBER.find(lumber=>lumber.size===size)??LUMBER[1];
+const finishWidth=(count:number,widths:number|readonly number[]=5.5/12)=>
+  Array.from({length:Math.min(3,count)},(_,i)=>typeof widths==='number'?widths:widths[i]??5.5/12)
+    .reduce((sum,width)=>sum+width,0)+Math.max(0,Math.min(3,count)-1)*.125/12;
+
+/** Set out straight rectangular backing bays with joist-stock widths and
+ * fit the field joists between their fixed faces at the normal maximum OC. */
+export function layoutFinishSupportJoists(model:Omit<SupportModel,'joistPositions'>,positions:number[],spacingFt:number):number[]{
+  if(model.points.length!==4||model.edgeSegments.some(edge=>edge.orientation==='angled')||
+    !(model.pictureFrameCount||model.breakerBoardCount))return positions;
+  const axis=model.joistDirection==='vertical'?'x':'y';
+  const min=Math.min(...model.points.map(p=>p[axis])),max=Math.max(...model.points.map(p=>p[axis]));
+  const ply=FRAMING_PLY_FT,band=2*ply,bay=Math.min(supportLumber(model.joistSize).widthFt,spacingFt-ply);
+  const anchors:number[]=[];
+  const reserved:[number,number][]=[];
+  for(const edge of model.pictureFrameSegments){
+    if(Math.abs(edge.start[axis]-edge.end[axis])>eps||!model.pictureFrameCount)continue;
+    const sign=Math.abs(edge.start[axis]-min)<eps?1:-1;
+    const depth=finishWidth(model.pictureFrameCount,model.pictureFrameFaceFts)-
+      (model.fasciaThicknessFt??.75/12)-.75/12+FINISH_SUPPORT_FIELD_END_BACKING_FT;
+    const bays=Math.max(1,Math.ceil((depth-band-eps)/(bay+ply)));
+    const far=edge.start[axis]+sign*(band-ply/2+(bay+ply)*bays);
+    reserved.push([Math.min(edge.start[axis],far),Math.max(edge.start[axis],far)]);
+    for(let i=1;i<=bays;i++)anchors.push(edge.start[axis]+sign*(band-ply/2+(bay+ply)*i));
+  }
+  for(const breaker of model.breakerBoardPositions){
+    const width=finishWidth(model.breakerBoardCount,model.breakerFaceFts)+2*FINISH_SUPPORT_FIELD_END_BACKING_FT;
+    const bays=Math.max(1,Math.ceil((width-ply-eps)/(bay+ply)));
+    reserved.push([breaker-bays*(bay+ply)/2,breaker+bays*(bay+ply)/2]);
+    for(let i=0;i<=bays;i++)anchors.push(breaker+(i-bays/2)*(bay+ply));
+  }
+  if(!anchors.length)return positions;
+  anchors.sort((a,b)=>a-b);
+  const required=anchors.filter((a,i)=>i===0||a-anchors[i-1]>eps);
+  if(required[0]<min+band+ply/2-eps||required[required.length-1]>max-band-ply/2+eps||
+    required.some((a,i)=>i>0&&a-required[i-1]<ply-eps))return positions;
+  const existing=positions.filter(p=>p>=min+band+ply/2&&p<=max-band-ply/2&&
+    !reserved.some(([lo,hi])=>p>lo-ply-eps&&p<hi+ply+eps));
+  const limits=[min+band-ply/2,...required,...existing,max-band+ply/2].sort((a,b)=>a-b);
+  return limits.slice(1).flatMap((high,i)=>{
+    const low=limits[i],count=Math.max(1,Math.ceil((high-low-eps)/spacingFt));
+    const middle=Array.from({length:count-1},(_,j)=>low+(high-low)*(j+1)/count);
+    return i<limits.length-2?[...middle,high]:middle;
+  });
+}
 const signedArea=(points:DeckPoint[])=>points.reduce((sum,p,i)=>{
   const q=points[(i+1)%points.length];return sum+p.x*q.y-q.x*p.y;
 },0)/2;
@@ -56,6 +101,7 @@ export function planDeckFinishSupport(model:SupportModel):DeckFinishSupportPlan 
   const pieces:DeckFinishSupportPiece[]=[],issues:string[]=[];
   if(model.points.length<3)return {pieces,stock:[],carriers:[],carrierStock:[],connections:[],attachmentScrews:0,totalLinearFt:0,coveredAreaSqFt:0,issues,notes:[]};
   const vertical=model.joistDirection==='vertical';
+  const lumber=supportLumber(model.joistSize);
   const uv=(p:DeckFacePoint):DeckFacePoint=>vertical?p:[p[1],p[0]];
   const xy=(u:number,v:number):DeckFacePoint=>vertical?[u,v]:[v,u];
   const points=model.points.map(p=>uv([p.x,p.y]));
@@ -180,8 +226,8 @@ export function planDeckFinishSupport(model:SupportModel):DeckFinishSupportPlan 
       const coords=face.map(project),lowU=Math.min(...coords.map(p=>p[0])),highU=Math.max(...coords.map(p=>p[0]));
       const lowV=Math.min(...coords.map(p=>p[1])),highV=Math.max(...coords.map(p=>p[1]));
       // Very wide residual bays become adjacent physical lumber strips.
-      for(let u=lowU;u<highU-eps;u+=LUMBER[3].widthFt){
-        const endU=Math.min(highU,u+LUMBER[3].widthFt);
+      for(let u=lowU;u<highU-eps;u+=lumber.widthFt){
+        const endU=Math.min(highU,u+lumber.widthFt);
         let v=lowV;
         for(const length of stockBoardSegments(highV-lowV)){
           const cut=clipBand(face,u,endU,v,v+length);v+=length;
@@ -190,7 +236,6 @@ export function planDeckFinishSupport(model:SupportModel):DeckFinishSupportPlan 
           const v0=Math.min(...c.map(p=>p[1])),v1=Math.max(...c.map(p=>p[1]));
           const width=u1-u0;
           if(width<.125/12||v1-v0<.1)continue;
-          const lumber=LUMBER.find(spec=>spec.widthFt>=width-eps)??LUMBER[3];
           const from=unproject((u0+u1)/2,v0),to=unproject((u0+u1)/2,v1);
           const id='FS-'+String(pieces.length+1).padStart(3,'0');
           pieces.push({id,kind:zone.kind,sourceIds:[zone.id],bayId:bay.id,from:{x:from[0],y:from[1]},to:{x:to[0],y:to[1]},
@@ -207,7 +252,7 @@ export function planDeckFinishSupport(model:SupportModel):DeckFinishSupportPlan 
   for(const lumber of LUMBER){
     const cuts=pieces.filter(piece=>piece.nominalSize===lumber.size).map(piece=>({
       id:piece.id,edgeIndex:-1,material:lumber.size,lengthFt:piece.lengthFt,
-      location:piece.sourceIds.join(', ')+'; flat rip '+(piece.widthFt*12).toFixed(3)+' in',
+      location:piece.sourceIds.join(', '),
     }));
     const packed=packSkirtCuts(cuts,[8,12,16,20]);
     issues.push(...packed.issues);
@@ -224,7 +269,7 @@ export function planDeckFinishSupport(model:SupportModel):DeckFinishSupportPlan 
   return {pieces,stock,...carrierPlan,totalLinearFt:pieces.reduce((sum,p)=>sum+p.lengthFt,0),
     coveredAreaSqFt:accepted.reduce((sum,face)=>sum+deckFaceArea(face),0),issues,
     notes:pieces.length?[
-      'Continuous pressure-treated flat nailers fill required clear framing bays: wide face horizontal, 1.5 in vertical thickness, top flush with joists. Actual dressed stock is ripped only to the scheduled footprint.',
+      'Pressure-treated flat nailers match the selected joist stock. Wide faces are horizontal and flush with the joist tops. Rectangular backing bays use full dressed widths where the joist spacing permits; fit irregular edges to the scheduled footprints.',
       ...(useCarriers?['Lowered transverse carrier blocks are explicitly selected; their depth fits within the joist cavity.']:[]),
       'Two exterior-grade screws per modeled attachment are an ordering allowance. Screw selection, embedment, narrow/custom cuts and connection capacity require the approved job detail; placement anchors are not drill-hole patterns.',
       ...(model.pictureFrameSegments.some(edge=>edge.orientation==='angled')?

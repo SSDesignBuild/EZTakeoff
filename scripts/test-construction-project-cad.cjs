@@ -100,8 +100,57 @@ for (const roofStyle of ['studio', 'gable']) for (const attachment of ['panel', 
   for(const f of fans)assert.equal(!!f.panelSupport, attachment === 'panel');
 }
 const constrained = {...panelProject, coverFamily:'Classico', coverWidthFt:10, coverProjectionFt:8,
-  values:{...panelValues, patioFanCount:3, fanBeamCount:0, patioFanAttachment:'panel'}};
+  values:{...panelValues, patioFanCount:3, fanBeamCount:0, patioFanAttachment:'panel', patioFanDiameterIn:52}};
 assert.ok(createEstimateHandoff(constrained).blockers.some(i=>i.includes('of 3 selected 52-inch fan')));
+
+for(const roofStyle of ['studio','gable'])for(const attachment of ['truss','panel'])for(const count of [2,3,4]){
+  const v={...initial.values,deckHeight:8,deckShape:JSON.stringify([{x:0,y:0},{x:16,y:0},{x:16,y:12},{x:0,y:12}]),
+    patioFanCount:count,patioFanAttachment:attachment,patioFanLight:true};
+  const p={...initial,kind:'covered-deck',values:v,coverFamily:'Classico',coverWidthFt:16,coverProjectionFt:12,
+    coverHeightFt:9,coverRoofStyle:roofStyle};
+  const handoff=createEstimateHandoff(p),room=planRenaissanceCoverWalls(buildDeckModel(v),p,[8,6],8);
+  const {plan}=room,fixtures=handoff.addOns.fixtures.filter(f=>f.category==='fan');
+  assert.equal(fixtures.length,count,roofStyle+' '+attachment+' fits '+count+' fans');
+  const diameter=fixtures[0].sizeFt[0];
+  if(count===2)assert.equal(diameter,52/12,'Auto fit prefers the full blade diameter when it fits');
+  if(count===4){
+    assert.equal(diameter,48/12,'The complete four-fan layout needs the smaller blade diameter');
+    const midZ=(room.back+room.frameFront)/2+6;
+    assert.equal(new Set(fixtures.map(f=>[f.position[0]>8,f.position[2]>midZ].join())).size,4,'Four fans fill all four quadrants');
+  }
+  const drawing=buildProjectConstructionDrawingSet(v,[],{mode:'crew',project:p}).sheets.find(s=>s.id==='E101');
+  const circles=drawing.entities.filter(e=>e.type==='circle'&&e.sourcePartId?.startsWith('E-L'));
+  assert.equal(circles.length,count);
+  assert.ok(circles.every(e=>Math.abs(e.radius-diameter/2*864/drawing.scale)<1e-8),'CAD uses the installed blade sweep');
+  const insetLabels=drawing.entities.filter(e=>e.type==='dimension'&&e.label.includes('BEAM INSET'))
+    .map(e=>dimensionGeometry(e).find(part=>part.type==='text'));
+  for(const [i,label] of insetLabels.entries())for(const previous of insetLabels.slice(0,i)){
+    const across=roofStyle==='gable'?'y':'x',lane=roofStyle==='gable'?'x':'y';
+    assert.ok(Math.abs(label.at[lane]-previous.at[lane])>label.height||
+      Math.abs(label.at[across]-previous.at[across])>(label.text.length+previous.text.length)*2.6,
+      'Adjacent fan-beam inset labels use distinct space on E101');
+  }
+  assert.equal(handoff.materials.find(row=>row.category==='Patio fans').quantity,count);
+  assert.equal(handoff.materials.filter(row=>row.name==='Fan-beam insulated roof panel').length,attachment==='panel'?count:0);
+  for(const [i,f] of fixtures.entries()){
+    const x=f.position[0]-8,y=f.position[1],z=f.position[2]-6,radius=diameter/2;
+    assert.ok(f.hasLight&&f.label.includes(Math.round(diameter*12)+'-inch'));
+    assert.ok(x-radius+1e-8>=room.frameLeft+1.5&&x+radius<=room.frameRight-1.5+1e-8);
+    assert.ok(z-radius+1e-8>=room.back+1.5&&z+radius<=room.frameFront-1.5+1e-8);
+    assert.ok(y-f.sizeFt[1]-.04>=8+.0625+7);
+    assert.ok(fixtures.slice(0,i).every(q=>Math.hypot(q.position[0]-f.position[0],q.position[2]-f.position[2])>=diameter+.1-1e-8));
+    const station=plan.gable?z-room.theoreticalBack+plan.rearOverhangFt:x-room.xMid;
+    const trusses=plan.gable?plan.gableTrussStationsFt:plan.projectionTrussStationsFt;
+    if(attachment==='truss')assert.ok(trusses.some(t=>Math.abs(t-station)<1e-8));
+    else assert.ok(f.panelSupport&&trusses.every(t=>Math.abs(t-station)>.23));
+  }
+  if(roofStyle==='studio'&&attachment==='truss'&&count===4){
+    assert.ok(fixtures.every(f=>f.mountStyle==='low-profile'),'Auto fits the lower ceiling using an 8-inch drop');
+    const explicit=createEstimateHandoff({...p,values:{...v,patioFanDiameterIn:52,patioFanMount:'standard'}});
+    assert.ok(explicit.addOns.fixtures.filter(f=>f.category==='fan').every(f=>f.sizeFt[0]===52/12&&f.mountStyle==='standard'));
+    assert.ok(explicit.blockers.some(i=>i.includes('of 4 selected 52-inch fan')),'Explicit sizing can limit placement and is reported');
+  }
+}
 
 const { ariaShadeTubeStations, RENAISSANCE_ANONYMIZED_REFERENCE_CASES } = load('src/lib/renaissanceManufacturer');
 const { buildEnclosureConstructionSheets } = load('src/lib/constructionEnclosureCad');

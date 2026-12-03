@@ -1,4 +1,4 @@
-import {SKIRT_FRAME_DEPTH_FT} from './skirtingPhysicalLayout';
+import {SKIRT_FRAME_DEPTH_FT,skirtFinishThicknessFt} from './skirtingPhysicalLayout';
 import type {DeckModel,StairPlacement} from './deckModel';
 import type {DeckPoint} from './types';
 import type {StairPhysicalGeometry} from './constructionStairs';
@@ -30,7 +30,7 @@ export function planIntermediateStairProposal(deck:DeckModel,placement:StairPlac
  const result:StairSupportProposal={status:'review-only',parts:[],stations,issues:[],notes:[],beamSize,postSize,footingDiaIn,footingDepthIn,gradeFt};
  if(!stations.length)return result;
  const beamDepth=({'2x8':7.25,'2x10':9.25,'2x12':11.25}[beamSize]??NaN)/12,postWidth=({'6x6':5.5,'8x8':7.5}[postSize]??NaN)/12,r=footingDiaIn/24,depth=footingDepthIn/12,ply=1.5/12,half=stair.widthFt/2;
- result.notes.push('PROPOSED only: two full-width beam plies, two posts and circular footings per modeled station. Defaults use the selected deck dimensions (PSL falls back to proposed 2x10), not a verified stair beam span or soil calculation. Edit sizes and grade for the engineering submission.','Saddle solids show the exact slope/contact envelope required between flat beam and unmodified stringer; material, bearing, uplift/lateral restraint, connector, post-base stand-off and fastening are not selected. No approved loads, anchor details or purchasing quantities are implied.','Grade defaults to the model zero datum. Survey actual grade, footing conflicts, other deck tiers, utilities and soil before engineering approval; this set is a geometry proposal only.');
+ result.notes.push('PROPOSED only: two beam plies, two posts and circular footings per modeled station. Defaults use the selected deck dimensions (PSL falls back to proposed 2x10), not a verified stair beam span or soil calculation. Edit sizes and grade for the engineering submission.','Saddle solids show the exact slope/contact envelope required between flat beam and unmodified stringer; material, bearing, uplift/lateral restraint, connector, post-base stand-off and fastening are not selected. No approved loads, anchor details or purchasing quantities are implied.','Grade defaults to the model zero datum. Survey actual grade, footing conflicts, other deck tiers, utilities and soil before engineering approval; this set is a geometry proposal only.');
  if(![beamDepth,postWidth,r,depth,gradeFt].every(Number.isFinite)||postWidth<=0||stair.widthFt<=postWidth+EPS){result.issues.push('Invalid proposed support section, footing, grade or stair width. No support solids generated.');return result;}
  // Keep the full support post inside the stair skirt BACKING, not merely
  // behind the finish plane. Actual beam bearing and footing spacing must
@@ -38,11 +38,15 @@ export function planIntermediateStairProposal(deck:DeckModel,placement:StairPlac
  const pref=(key:string)=>lowerTier?'lower'+key[0].toUpperCase()+key.slice(1):key;
  const enabled=(key:string)=>values[pref(key)]===true||values[pref(key)]==='true';
  const skirtEnabled=enabled('skirtingEnabled')&&enabled('skirtingStairsEnabled');
- const finishDepth=(String(values[pref('skirtingMaterial')]??'kdat')==='kdat'?.75:1)/12;
+ const finishDepth=skirtFinishThicknessFt({material:String(values[pref('skirtingMaterial')]??'kdat')});
  const skirtInset=skirtEnabled?finishDepth+SKIRT_FRAME_DEPTH_FT+.125/12:0;
- const crossStations=[-half+postWidth/2+skirtInset,half-postWidth/2-skirtInset];
+ const beamHalf=half-skirtInset,beamLength=2*beamHalf;
+ const crossStations=[-beamHalf+postWidth/2,beamHalf-postWidth/2];
  if(crossStations[1]-crossStations[0]<postWidth-EPS){result.issues.push('Proposed posts cannot clear stair skirting backing and each other at this width. Review support layout.');return result;}
- if(skirtEnabled)result.notes.push('Proposed intermediate posts are inset behind the selected finish thickness and dressed 2x4 skirt backing, plus 1/8-in clearance; recheck the changed beam cantilever and footing layout.');
+ if(skirtEnabled)result.notes.push('The proposed beam and posts fit behind the selected stair skirting finish and dressed 2x4 backing, with 1/8-in clearance.');
+ const stringers=stair.stringerStations.flatMap((face,index)=>face-stair.stringerThicknessFt>=-beamHalf-EPS&&face<=beamHalf+EPS?[{index,face}]:[]);
+ if(!stringers.length){result.issues.push('The available support width cannot seat any full stringer bearing envelope. Review the stair and skirting layout.');return result;}
+ if(stringers.length<stair.stringerStations.length)result.issues.push('The shortened beam leaves outer stringers outside its full bearing width. Provide a reviewed outer-stringer load transfer or revise the skirting and support layout.');
  const deckFoot=deck.points;
  const others=deck.stairPlacements.filter(p=>p!==placement&&!(p.edgeIndex===placement.edgeIndex&&p.start?.x===placement.start?.x&&p.start?.y===placement.start?.y&&p.end?.x===placement.end?.x&&p.end?.y===placement.end?.y)).flatMap(p=>{const f=stairFlightFrame(deck,p,[0,0]);if(!f)return [];const at=(x:number,z:number)=>({x:f.originX+Math.cos(f.yaw)*x+f.outwardX*z,y:f.originZ-Math.sin(f.yaw)*x+f.outwardZ*z});return [[at(-f.widthFt/2,0),at(f.widthFt/2,0),at(f.widthFt/2,deck.stairRunFt),at(-f.widthFt/2,deck.stairRunFt)]];});
  const oldFootings=deck.postLocations.map(p=>({x:p.x,y:p.y}));
@@ -59,16 +63,16 @@ export function planIntermediateStairProposal(deck:DeckModel,placement:StairPlac
   if(station-r<=0||station+r>=stair.runFt||footPolys.some(p=>areaOverlap(p,deckFoot)>EPS||others.some(o=>areaOverlap(p,o)>EPS))||footCenters.some(c=>oldFootings.some(p=>Math.hypot(c.x-p.x,c.y-p.y)<r+deck.footingDiameterIn/24-EPS))||result.parts.filter(p=>p.role==='footing').some(p=>Math.abs(p.stationFt-station)<2*r-EPS)){
    result.issues.push(`${prefix}: proposed footing conflicts with a deck, landing, adjacent stair or footing. No substitute support generated.`);continue;
   }
-  const beamFoot=[stair.at(-half,lo),stair.at(half,lo),stair.at(half,hi),stair.at(-half,hi)];
+  const beamFoot=[stair.at(-beamHalf,lo),stair.at(beamHalf,lo),stair.at(beamHalf,hi),stair.at(-beamHalf,hi)];
   if(areaOverlap(beamFoot,deckFoot)>EPS||others.some(o=>areaOverlap(beamFoot,o)>EPS)){result.issues.push(`${prefix}: beam envelope conflicts with adjacent geometry.`);continue;}
   const add=(id:string,role:StairProposalPart['role'],kind:WoodSolid['kind'],desc:string,vertices:WoodPoint[],faces:number[][],lengthFt:number,section:string,crossFt=0,volumeCuFt?:number)=>result.parts.push({id:`${prefix}-${id}`,role,kind,description:desc,vertices,faces,lengthFt,section,color:role==='footing'?'#a6a6a2':role==='saddle'?'#c9a254':'#b68d62',stationFt:station,crossFt,nominal:section,volumeCuFt});
-  for(let j=0;j<2;j++)add(`B${j+1}`,'beam-ply','beam','Proposed intermediate beam ply',prism(-half,half,lo+j*ply,lo+(j+1)*ply,beamBottom,beamTop,beamTop),boxFaces,stair.widthFt,beamSize);
+  for(let j=0;j<2;j++)add(`B${j+1}`,'beam-ply','beam','Proposed intermediate beam ply',prism(-beamHalf,beamHalf,lo+j*ply,lo+(j+1)*ply,beamBottom,beamTop,beamTop),boxFaces,beamLength,beamSize);
   for(const [j,x] of crossStations.entries()){
    add(`P${j+1}`,'post','post','Proposed intermediate post',prism(x-postWidth/2,x+postWidth/2,station-postWidth/2,station+postWidth/2,gradeFt,beamBottom,beamBottom),boxFaces,beamBottom-gradeFt,postSize,x);
    const ring=circle(x,station,r),n=ring.length,vertices=[...ring.map(([a,b])=>[a,gradeFt-depth,b] as WoodPoint),...ring.map(([a,b])=>[a,gradeFt,b] as WoodPoint)],faces=[Array.from({length:n},(_,k)=>n-1-k),Array.from({length:n},(_,k)=>n+k),...ring.map((_,k)=>[k,(k+1)%n,(k+1)%n+n,k+n])];
    add(`F${j+1}`,'footing','footing','Proposed circular footing',vertices,faces,depth,`${footingDiaIn} in dia x ${footingDepthIn} in deep`,x,Math.PI*r*r*depth);
   }
-  for(const [j,face] of stair.stringerStations.entries()){const x=face-stair.stringerThicknessFt/2;add(`S${j+1}`,'saddle','gable-detail','Bearing saddle envelope - specification pending',prism(x-stair.stringerThicknessFt/2,x+stair.stringerThicknessFt/2,lo,hi,beamTop,underNear,underFar),boxFaces,2*ply,'Unspecified reviewed bearing detail',x);}
+  for(const {index,face} of stringers){const x=face-stair.stringerThicknessFt/2;add(`S${index+1}`,'saddle','gable-detail','Bearing saddle envelope - specification pending',prism(face-stair.stringerThicknessFt,face,lo,hi,beamTop,underNear,underFar),boxFaces,2*ply,'Unspecified reviewed bearing detail',x);}
  }
  return result;
 }

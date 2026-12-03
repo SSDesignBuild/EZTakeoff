@@ -1,3 +1,4 @@
+import {RoomSettingsCarousel,RoomSettingsGroup} from './RoomConfiguration';
 import type { ConsultationProject } from '../lib/consultationProject';
 import { deckVisualProducts, getDeckVisualProduct } from '../data/visualCatalog';
 import {
@@ -54,9 +55,8 @@ export function ConsultationDeckFinishes({values,onValues}:{
     updated.borderSameBoard=all.every(v=>v==='match');
     onValues(updated);
   };
-  return <article className="consultation-option-card consultation-finish-card">
-    <h4>Picture frame, breaker & fascia finishes</h4>
-    <p className="muted">Every visible trim board can match the field decking or use a different manufacturer swatch.</p>
+  return <div className="consultation-finish-card"><RoomSettingsCarousel label="Deck trim settings">
+    <RoomSettingsGroup title="Picture frame" icon="layers">
     <label>Picture frame courses<select value={pictureCount}
       onChange={event=>change('pictureFrameCount',Number(event.target.value))}>
       {[0,1,2,3].map(n=><option key={n} value={n}>{n===0?'None':n+' course'+(n===1?'':'s')}</option>)}
@@ -70,6 +70,7 @@ export function ConsultationDeckFinishes({values,onValues}:{
       onChange={event=>change('pictureFrameHouseSide',event.target.checked)}/>
       Include picture frame on house side
     </label>
+    </RoomSettingsGroup><RoomSettingsGroup title="Breaker boards" icon="layout">
     <label>Breaker board courses<select value={breakerCount}
       onChange={event=>change('breakerBoardCount',Number(event.target.value))}>
       {[0,1,2,3].map(n=><option key={n} value={n}>{n===0?'None':n+' course'+(n===1?'':'s')}</option>)}
@@ -80,6 +81,7 @@ export function ConsultationDeckFinishes({values,onValues}:{
         value={String(values[key]??'match')} resolved={breaker[i]}
         onChange={next=>change(key,next)}/>;
     })}
+    </RoomSettingsGroup><RoomSettingsGroup title="Fascia" icon="panel">
     <label className="consultation-checkbox"><input type="checkbox"
       checked={values.fasciaHouseSide !== false && String(values.fasciaHouseSide ?? 'true') !== 'false'}
       onChange={event=>change('fasciaHouseSide',event.target.checked)}/>
@@ -89,8 +91,8 @@ export function ConsultationDeckFinishes({values,onValues}:{
       value={String(values.fasciaMaterial??'match')}
       resolved={resolveFasciaMaterial(values)}
       onChange={next=>change('fasciaMaterial',next)}/>
-    <p className="consultation-visual-note">Photo textures are manufacturer references; actual delivered board grain and color vary by lighting. Material cut lists are computed separately.</p>
-  </article>;
+    </RoomSettingsGroup>
+  </RoomSettingsCarousel></div>;
 }
 export function StairFasciaFinishSelect({values,onValues}:{
   values:Values;onValues:(values:Values)=>void;

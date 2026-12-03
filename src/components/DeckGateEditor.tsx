@@ -1,5 +1,6 @@
 import { parseDeckGates, planDeckGateHardware, guardGateHardwareReference, effectiveGateWidth, type DeckGate } from '../lib/deckGates';
 import { buildDeckModel } from '../lib/deckModel';
+import {RoomSettingsCarousel,RoomSettingsGroup} from './RoomConfiguration';
 
 type Values=Record<string,string|number|boolean>;
 type OnChange=(update:(current:Values)=>Values)=>void;
@@ -21,14 +22,14 @@ export function DeckGateEditor({values,onValuesChange}:{values:Values;onValuesCh
   const update=(id:string,key:keyof DeckGate,value:string|number|undefined)=>persist(gates.map((gate)=>gate.id===id?{...gate,[key]:value}:gate));
   return <article className="content-card deck-gate-editor">
     <div className="deck-workflow-section-heading">
-      <h4>4 · Deck railing gates and hardware</h4>
+      <h4>Deck railing gates and hardware</h4>
       <p className="muted">Specify each gate separately to order the right number of exterior self-closing hinges, slide bolts and cane bolts.</p>
     </div>
     <div className="gate-editor-actions">
       <strong>{gates.length} gate(s) · {plan.hinges} hinges · {plan.slideBolts} slide bolts · {plan.caneBolts} cane bolts</strong>
       <button type="button" className="secondary-btn small-btn" onClick={add}>+ Add gate</button>
     </div>
-    {gates.map((gate,index)=><div className="gate-editor-row" key={gate.id}>
+    {!!gates.length&&<RoomSettingsCarousel label="Gate settings">{gates.map((gate,index)=><RoomSettingsGroup title={gate.label||'Gate '+(index+1)} icon="door" key={gate.id}>
       <label className="form-field"><span>Gate label</span>
         <input type="text" value={gate.label} onChange={(event)=>update(gate.id,'label',event.target.value)}/></label>
       <label className="form-field"><span>Gate width (ft)</span>
@@ -66,8 +67,8 @@ export function DeckGateEditor({values,onValuesChange}:{values:Values;onValuesCh
         <small>1 slide bolt{gate.heightFt>4?' + 1 cane bolt':''}</small>
       </div>
       <button type="button" className="ghost-btn small-btn" onClick={()=>persist(gates.filter((_,i)=>i!==index))}>Remove</button>
-    </div>)}
-    {plan.issues.map((issue,index)=><p role="alert" style={{color:'#fca5a5'}} key={index}>{issue}</p>)}
-    <p className="muted">Gate placement now reserves a visible 3D opening and draws its frame at the selected edge/offset or across the stair entrance. Verify real gate swing, code clearance and manufacturer-compatible infill before ordering.</p>
+    </RoomSettingsGroup>)}</RoomSettingsCarousel>}
+    {plan.issues.map((issue,index)=><p role="alert" key={index}>{issue}</p>)}
+    <small className="muted">Confirm gate swing, clearance and compatible infill before ordering.</small>
   </article>;
 }

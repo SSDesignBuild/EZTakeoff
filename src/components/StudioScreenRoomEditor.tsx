@@ -17,7 +17,7 @@ const treatments = [
   { value: 'outside', label: 'Screen outside independent guard' },
 ] as const;
 
-export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, displayWall, onChange, wood = false, projectGroups, roomSave, roomSwitch, addWalls }: {
+export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, displayWall, onChange, wood = false, projectGroups, settingsCards, roomSave, roomSwitch, addWalls, onRemoveWall }: {
   project: ConsultationProject;
   rawRuns: RenaissanceWallRun[];
   screenRuns: RenaissanceWallMeasure[];
@@ -26,9 +26,11 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
   onChange: (patch: Partial<ConsultationProject>) => void;
   wood?: boolean;
   projectGroups?: ReactNode;
+  settingsCards?: ReactNode;
   roomSave?: RoomSaveState;
   roomSwitch?: ReactNode;
   addWalls?: RoomAddTargets<ScreenDoorWall>;
+  onRemoveWall?: (id:ScreenDoorWall) => void;
 }) {
   const [selectedWall, setSelectedWall] = useState<ScreenDoorWall | undefined>();
   const [selectedBay, setSelectedBay] = useState<ScreenDoorWall | undefined>();
@@ -146,7 +148,9 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
           </select></label>}
           {projectGroups}
         </RoomSettingsGroup>
+        {settingsCards}
       </RoomSettingsCarousel>
+      {bay&&onRemoveWall&&<button type="button" className="ghost-btn room-remove-action" onClick={()=>onRemoveWall(id)}>Remove wall side</button>}
       <RoomActions onDuplicate={bay&&duplicateTargets.length?()=>setTargetAction('duplicate'):undefined}
         onApply={bay&&screenRuns.length>1?copyStyle:undefined} save={roomSave}/>
     </section>

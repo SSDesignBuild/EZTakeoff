@@ -169,7 +169,7 @@
 .consultation-finish-dock .finish-dock-details { padding:0; color:#edf4f0; }
 .finish-dock-details .studio-inspector { display:block; background:#18342f; color:#edf4f0; border:0; border-radius:0; }
 .finish-dock-details .studio-inspector-heading { padding:.65rem 1rem; background:#193b35; align-items:center; }
-.finish-dock-details .studio-inspector-heading h3 { color:#f6f7f0; margin:0; }
+.finish-dock-details .studio-inspector-heading h3 { color:var(--ink); margin:0; }
 .finish-dock-details .studio-inspector-heading button { color:#e6f1eb; border:1px solid #7e9d92; background:transparent; }
 .finish-dock-details .studio-inspector-body { padding:1rem; max-height:clamp(15rem,34dvh,25rem); overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 .finish-dock-details .studio-inspector-body > .consultation-option-card,
@@ -198,6 +198,17 @@
 .studio-setting-tabs button[aria-pressed="true"],.elite-studio-side-tabs button[aria-pressed="true"] {color:var(--field-ink);background:var(--field-surface);}
 .wood-setting-groups .organized-config-grid { display:grid; grid-template-rows:repeat(2,auto); grid-auto-flow:column; grid-auto-columns:minmax(10rem,13rem); grid-template-columns:none; overflow-x:auto; gap:.6rem; }
 .wood-setting-groups:not(:has(.studio-setting-tabs)) .organized-config-grid { grid-auto-flow:row; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); grid-template-rows:auto; }
+.room-carousel .wood-setting-groups .organized-config-grid,.wood-setting-groups .room-carousel .organized-config-grid {grid-template-columns:minmax(0,1fr);overflow:visible;}
+.room-carousel .wood-setting-groups .organized-config-grid > *,.wood-setting-groups .room-carousel .organized-config-grid > * {grid-column:1;min-width:0;}
+.wood-setting-groups .room-carousel .organized-config-grid label {display:grid;gap:.2rem;}
+.wood-setting-groups .room-carousel .organized-config-grid > label {padding:.35rem .5rem;font-size:.82rem;}
+.wood-setting-groups .room-carousel .organized-config-grid label:has(input[type='checkbox']) {grid-template-columns:auto 1fr;align-items:center;}
+.wood-setting-groups .room-carousel .organized-config-grid fieldset {margin:0;}
+@container (min-width:40rem) {
+  .wood-setting-groups .room-carousel .organized-config-grid > label:not(:has(input[type='checkbox'],input[type='color'])) {
+    grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:center;
+  }
+}
 .photo-house-builder { display:grid; gap:.85rem; padding:1rem 0; margin-top:1rem; border-top:1px solid var(--border,#86948b); }
 .photo-house-builder h3,.photo-house-builder p { margin:0; }
 .photo-house-views { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; align-items:center; }

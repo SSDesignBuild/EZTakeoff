@@ -4,7 +4,7 @@ import type {WoodSheathingFastener} from './woodSheathingFasteners';
 import {planWoodRoofEdges,type WoodRoofEdgePlan} from './woodRoofEdges';
 import {planWoodFramingStock,readWoodStock} from './woodRoofStock';
 import {addWoodRoofLayers,readWoodLayers} from './woodRoofLayers';
-import {planWoodCoordination,readWoodCoordination,type WoodCoordination} from './woodRoofCoordination';
+import {planWoodCoordination,planWoodGableDetails,readWoodCoordination,type WoodCoordination} from './woodRoofCoordination';
 import {UNION_PROFILES,UNION_SIGNATURE_200,woodRoofProductIssues,type UnionColor,type UnionProfile} from './woodRoofCatalog';
 export type WoodValues=Record<string,string|number|boolean>;
 export type WoodPoint=[number,number,number]; // x, vertical y, plan z, feet
@@ -206,7 +206,9 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
  const schedule=currentSchedule;
  if(clearFront)notes.push('Front ridge carried through a short king, transverse transfer and two end posts. Apply reviewed detail '+detail.reference+' to continuous stock, ply fastening, bearing, uplift and end-post foundations.');
  const proposal=String(values.woodProposalScheduleKey??'')===woodScheduleKey(values);
- const layers=addWoodRoofLayers(values,c,faces,parts,schedule,proposal);
+ const gable=planWoodGableDetails(values,{config:c,parts,faces});
+ const ceilingStops=gable.parts.filter(part=>part.description.includes('gable crossbeam'));
+ const layers=addWoodRoofLayers(values,c,faces,parts,schedule,proposal,ceilingStops);
  parts.push(...layers.parts);materials.push(...layers.materials);issues.push(...layers.issues);notes.push(...layers.notes);
  const edgePlan=planWoodRoofEdges(values,c,faces);materials.push(...edgePlan.materials);issues.push(...edgePlan.issues);notes.push(...edgePlan.notes);
  const bay=(along-2*half)/c.bays,rafterSpan=c.shape==='gable'?W/2-half:D-half-(wall?tw/2:half);
@@ -221,7 +223,7 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
  issues.push('Roof profile seams, flashings, closures, sheathing cuts and roof fastener schedule remain unverified; no purchasing approval.');
  const braces=planWoodBraces(values,c,parts,contacts);parts.push(...braces.parts);materials.push(...braces.materials);issues.push(...braces.issues);notes.push(...braces.notes);
  const drainage=planWoodDrainage(values,c,parts.filter(p=>p.kind==='gutter'),parts);parts.push(...drainage.parts);materials.push(...drainage.materials);issues.push(...drainage.issues);notes.push(...drainage.notes);
- const coordination=planWoodCoordination(values,{config:c,parts,faces},schedule);parts.push(...coordination.parts);materials.push(...coordination.materials);issues.push(...coordination.issues);notes.push(...coordination.notes);
+ const coordination=planWoodCoordination(values,{config:c,parts,faces},schedule,gable);parts.push(...coordination.parts);materials.push(...coordination.materials);issues.push(...coordination.issues);notes.push(...coordination.notes);
  notes.push('All spans are horizontal bearing distances; roof area and cuts use actual pitch. Member quantities are measured cuts, not optimized lumber stock or engineered fabrication lengths.');
  notes.push('Ridge is a supported structural beam, not an unbraced ridge board. Surveyed receiving interfaces describe geometry, not structural capacity. Irregular footprints and structural truss joinery require separate verified details.');
  return {config:c,parts,contacts,faces,materials,issues:[...new Set(issues)],notes,areaSqFt,coordination,sheathingFasteners:layers.sheathingFasteners,proposedSheathingFasteners:layers.proposedSheathingFasteners,edgePlan,drainage:drainage.routes,footprint:[[c.x,c.z],[c.x+W,c.z],[c.x+W,c.z+D],[c.x,c.z+D]]};

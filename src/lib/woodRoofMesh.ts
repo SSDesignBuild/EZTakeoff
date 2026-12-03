@@ -45,14 +45,15 @@ export function woodGrainTexture(boardFace=false){
 
 /** Batch static opaque pieces without altering geometry or part attribution. */
 export function woodSolidBatches(parts:WoodSolid[]){
- const groups=new Map<string,{parts:WoodSolid[];color:string;metal:boolean;transparent:boolean;grain:boolean;boardFace:boolean}>();
+ const groups=new Map<string,{parts:WoodSolid[];color:string;metal:boolean;transparent:boolean;opacity:number;grain:boolean;boardFace:boolean}>();
  for(const p of parts){
   const transparent=p.kind==='polycarbonate'||(p.kind==='gable-infill'&&['screen','fixed-glazing'].includes(p.section));
+  const opacity=p.kind==='gable-infill'&&p.section==='fixed-glazing'?.26:transparent?.58:1;
   const metal=['gutter-cap','roof-panel','gutter','downspout','downspout-strap'].includes(p.kind);
   const grain=grainPart(p),boardFace=ceilingBoard(p);
   const key=transparent?p.id:`wood:${p.color}:${metal}:${grain}:${boardFace}`;
   let group=groups.get(key);
-  if(!group){group={parts:[],color:p.color,metal,transparent,grain,boardFace};groups.set(key,group);}
+  if(!group){group={parts:[],color:p.color,metal,transparent,opacity,grain,boardFace};groups.set(key,group);}
   group.parts.push(p);
  }
  return [...groups].map(([key,{parts,...appearance}])=>{

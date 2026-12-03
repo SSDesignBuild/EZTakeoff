@@ -115,14 +115,17 @@ for (const [id, length, width] of targets) {
 }
 assert.deepEqual(['field-board', 'picture-frame', 'breaker'].map(kind => exact.boards.filter(b => b.kind === kind).length), [75, 12, 2]);
 const materials = calculateEstimate('decks', exact.input).materials;
-const stock = materials.filter(m => m.cutPlan?.boards.some(b => b.cuts.some(c => c.id.startsWith('DECK-FIN-'))));
+const boardIds=new Set(exact.boards.map(board=>'M-'+board.id));
+const stock = materials.filter(m => m.cutPlan?.boards.some(b => b.cuts.some(c => boardIds.has(c.id))));
 assert.deepEqual(stock.map(m => [m.quantity, m.stockRecommendation]), [[23, '20 ft stock'], [1, '16 ft stock']], 'Triangle clipping must not change purchasable stock');
-const cuts = stock.flatMap(m => m.cutPlan.boards.flatMap(b => b.cuts)).filter(c => c.location.startsWith('TimberTech Legacy deck board / '));
+const allCuts=stock.flatMap(m=>m.cutPlan.boards.flatMap(b=>b.cuts));
+assert.deepEqual(allCuts.map(c=>c.id).sort(),[...boardIds].sort(),'The stock cut register contains every installed board exactly once');
+const cuts=allCuts.filter(c=>c.id.startsWith('M-D-R'));
+assert.ok(cuts.every(c=>c.location.startsWith('Main deck field decking')));
 const physicalLengths = exact.boards.filter(b => b.kind === 'field-board').map(b => b.lengthFt).sort((a, b) => a - b);
 const orderedLengths = cuts.map(c => c.lengthFt).sort((a, b) => a - b);
 assert.equal(orderedLengths.length, physicalLengths.length, 'Every field piece, including both triangles, stays in the stock cut plan');
-orderedLengths.forEach((length, i) => assert.ok(length + 1e-9 >= physicalLengths[i] && length - physicalLengths[i] <= 1 / 192 + 1e-9,
-  'Scheduled field cuts retain long points with only the existing 1/16-in upward rounding'));
+orderedLengths.forEach((length,i)=>near(length,physicalLengths[i],'Scheduled field cuts retain the exact long points'));
 
 const assembly = buildConstructionAssembly(exact.input);
 const drawing = buildConstructionDrawingSet(exact.input, materials, { mode: 'crew', computedItems: materials });

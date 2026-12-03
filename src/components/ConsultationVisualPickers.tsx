@@ -195,6 +195,10 @@ export function ManufacturerRailPicker({values,onValues}:{
           <select value={String(values.railingHeightIn??'36')} onChange={(e)=>onValues({...values,railingHeightIn:e.target.value})}>
             <option value="36">36 inches</option><option value="42">42 inches</option>
           </select></label>
+        {selected.family!=='wood'&&<label>Maximum railing panel length
+          <select value={String(values.railingMaxPanelFt??'8')} onChange={e=>onValues({...values,railingMaxPanelFt:e.target.value})}>
+            <option value="6">6 ft panels only</option><option value="8">Allow 8 ft panels</option>
+          </select></label>}
         {hasDrinkBoard&&<label>Drink rail board color
           <select aria-label="Drink rail board color" value={drinkBoardName}
             onChange={event=>onValues({...values,drinkRail:true,drinkRailMaterial:event.target.value,

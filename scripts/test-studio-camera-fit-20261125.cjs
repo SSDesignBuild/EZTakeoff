@@ -32,4 +32,15 @@ const narrow=fitStudioCamera([-10,0,-8],[10,12,8],[1,.5,1],.6);
 const wide=fitStudioCamera([-10,0,-8],[10,12,8],[1,.5,1],2);
 assert.ok(narrow.distance>wide.distance,'Narrower view must compensate for horizontal field of view');
 assert.ok(fitStudioCamera([-1,0,-1],[1,1,1],[0,0,0],NaN).position.every(Number.isFinite));
+// A roof above the deck and a stair at ground level do not occupy the empty
+// upper/front corners of their combined bounding box. Fit their real extents.
+const visible=[];
+for(const [min,max] of [[[-8,0,-8],[8,18,8]],[[-2,0,8],[2,5,28]]])
+  for(const x of [min[0],max[0]])for(const y of [min[1],max[1]])for(const z of [min[2],max[2]])visible.push([x,y,z]);
+const tight=fitStudioCamera([-8,0,-8],[8,18,28],[.6,.4,1],1.8,45,1.08,visible);
+const conservative=fitStudioCamera([-8,0,-8],[8,18,28],[.6,.4,1],1.8,45,1.08);
+assert.ok(tight.distance<conservative.distance,'Fit visible members without reserving empty box corners');
+const tightCamera=new THREE.PerspectiveCamera(45,1.8,.1,5000);
+tightCamera.position.set(...tight.position);tightCamera.lookAt(...tight.target);tightCamera.updateMatrixWorld(true);
+for(const point of visible){const ndc=new THREE.Vector3(...point).project(tightCamera);assert.ok(Math.abs(ndc.x)<1&&Math.abs(ndc.y)<1,'All actual members remain inside the tighter preview');}
 console.log('PASS actual Three perspective projection of '+checked+' corners: tall roofs, remote patios, portrait/landscape and preserved orbit direction');

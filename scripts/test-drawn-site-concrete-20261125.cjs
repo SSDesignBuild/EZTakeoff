@@ -9,6 +9,40 @@ const area=(id,points,thicknessIn=4,elevationFt=.055)=>({id,name:id,points,thick
 const values={deckShape:JSON.stringify(rectangle(0,0,16,12)),stairEdgeIndex:-1};
 const withAreas=areas=>({...values,siteConcreteAreas:JSON.stringify(areas)});
 
+const curved=area('Curve',rectangle(30,20,12,10));
+curved.points[0].bowFt=-2;
+const curvedPlan=concrete.planSiteConcrete(withAreas([curved]));
+assert.equal(curvedPlan.canQuantify,true);
+assert.ok(Math.abs(curvedPlan.totalAreaSqFt-136)<.05,'Parabolic edge adds 2/3 × chord × bow');
+assert.ok(curvedPlan.areas[0].points.length>4,'Shared plan contains the curve outline used by 3D/CAD');
+assert.equal(concrete.readSiteConcreteAreas(JSON.stringify([curved]))[0].points[0].bowFt,-2,'Saved editable curve survives readback');
+const badCurve={...curved,points:curved.points.map((p,i)=>i? p:{...p,bowFt:Infinity})};
+assert.ok(concrete.validateSiteConcreteArea(badCurve).length,'Non-finite curve cannot be ordered');
+
+const decorated=area('Four curved edges',rectangle(0,0,16,12).map((p,i)=>({...p,bowFt:i%2===0?-3:-2})));
+decorated.borderStampId='sikastamp-4-x-4-granite-border-3-row';
+decorated.borderWidthIn=12;
+const start=performance.now();
+const decoratedPlan=concrete.planSiteConcrete(withAreas([decorated]));
+const elapsedMs=performance.now()-start;
+assert.ok(elapsedMs<4500,`Four curved borders took ${elapsedMs.toFixed(0)} ms to plan`);
+assert.equal(decoratedPlan.canQuantify,true);
+const decoratedArea=decoratedPlan.areas[0];
+assert.ok(decoratedArea.points.length>=200,'Rendering, borders and takeoff retain the precise curved outline');
+assert.ok(Math.abs(decoratedArea.areaSqFt-288)<.05,'The four parabolic additions total 96 sq ft');
+assert.ok(Math.abs(decoratedArea.borderFinishAreaSqFt-57.311)<.001,'Border clipping matches the full-resolution curved geometry');
+approx(decoratedArea.fieldFinishAreaSqFt+decoratedArea.borderFinishAreaSqFt,decoratedArea.areaSqFt);
+
+const angle=.32,c=Math.cos(angle),s=Math.sin(angle);
+const rotated=decorated.points.map(p=>({x:7+p.x*c-p.y*s,y:3+p.x*s+p.y*c,bowFt:p.bowFt}));
+const moved=concrete.translateSlabCorners(rotated,'x',20);
+const move=20-Math.min(...rotated.map(p=>p.x));
+const movedOutline=concrete.slabOutline(moved),rotatedOutline=concrete.slabOutline(rotated);
+for(const [i,point] of rotatedOutline.entries()){
+ approx(movedOutline[i].x,point.x+move,'Translation preserves all curved and rotated setout stations');
+ approx(movedOutline[i].y,point.y);
+}
+
 // A remote rectangular patio and a concave L slab use exact footprints, not bounding boxes.
 const patio=area('Patio',rectangle(-30,25,12,10));
 const concave=area('Walk',[{x:20,y:0},{x:26,y:0},{x:26,y:2},{x:22,y:2},{x:22,y:6},{x:20,y:6}],6);

@@ -184,7 +184,7 @@ assert.ok(render.includes('DolceScreenWall')&&render.includes('PcaScreenDoor3D')
 assert.ok(render.includes('integrated-Dolce-24in-aluminum-kick-panel'));
 assert.ok(render.includes('integrated-Dolce-guard-picket-panel'));
 assert.ok(door.includes('PCA-Magnador-'));
-assert.ok(rails.includes('screenIntegrated?[]'));
+assert.ok(rails.includes('omitLevel:screenIntegrated')&&read('src/lib/constructionRailing.ts').includes('options.omitLevel?[]'));
 assert.ok(rails.includes('{wooden&&<Beam'),
   'Unrelated S&S standard wood railing top-profile must be preserved');
 assert.ok(render.includes('dolceScreenStyleSetout(Math.hypot(dx,dz),openView,treatment,chairRail)') &&

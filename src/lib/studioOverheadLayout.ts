@@ -6,6 +6,12 @@ import {RENAISSANCE_TRUSS,type RenaissanceFramePlan} from './renaissanceManufact
 import type {planRenaissanceCoverWalls} from './renaissanceCoverWallLayout';
 import type {LightingFixture} from './lightingAddons';
 export type FixturePoint=readonly [number,number];
+export const PATIO_FAN_DIAMETERS_IN=[52,48] as const;
+export type PatioFanDiameterIn=typeof PATIO_FAN_DIAMETERS_IN[number];
+export function readPatioFanDiameterIn(value:unknown):PatioFanDiameterIn|'auto'{
+ const diameter=Number(value);
+ return diameter===52||diameter===48?diameter:'auto';
+}
 export type RoofPanelFrame = Pick<ReturnType<typeof planRenaissanceCoverWalls>,
   'plan'|'xMid'|'frameLeft'|'frameRight'|'theoreticalBack'|'back'|'frameFront'>;
 
@@ -43,7 +49,8 @@ export function studioRoofPanelLayout(project:ConsultationProject,width:number,f
   const keepClear=RENAISSANCE_TRUSS.outsideWidthIn/24+.15;
   // Ceiling stem must clear the physical truss. The blade envelope also
   // needs the 18-inch wall clearance used by the fixture layout.
-  const clearance=52/24+1.5;
+  const selectedDiameter=readPatioFanDiameterIn(values.patioFanDiameterIn);
+  const clearance=(selectedDiameter==='auto'?Math.min(...PATIO_FAN_DIAMETERS_IN):selectedDiameter)/24+1.5;
   const origin=frame.gable?cover.theoreticalBack-frame.rearOverhangFt:cover.xMid-width/2;
   const near=(frame.gable?cover.back:cover.frameLeft)-origin;
   const far=(frame.gable?cover.frameFront:cover.frameRight)-origin;

@@ -338,10 +338,17 @@ function visibleStairSupports(assembly: ConstructionAssembly): CrewSupport[] {
       const proposal = planIntermediateStairProposal(tier.deck, placement, stair, tier.heightFt, tier.values, tier.id === 'L');
       const flightId = `${tier.id}-ST${(placement.sourceIndex ?? index) + 1}`;
       // The stringer profile collapses equal saddle outlines at each station into one representative section.
-      return proposal.parts.flatMap(p => p.role === 'beam-ply'||(p.role==='saddle'&&p.id.endsWith('-S1')) ? [{
+      const saddleStations=new Set<number>();
+      return proposal.parts.flatMap(p => {
+        if(p.role==='saddle'){
+          if(saddleStations.has(p.stationFt))return [];
+          saddleStations.add(p.stationFt);
+        }else if(p.role!=='beam-ply')return [];
+        return [{
         tierId: tier.id, flightId, role:p.role,id: `${flightId}-${p.id}`,
         vertices: p.vertices.map(([cross, z, station]) => ({ ...stair.at(cross, station), z })),
-      }] : []);
+        }];
+      });
     });
   });
 }

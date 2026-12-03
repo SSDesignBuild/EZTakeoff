@@ -18,7 +18,7 @@
   align-items: stretch;
   gap: var(--card-gap);
   min-width: 0;
-  height: max(13.5rem, var(--room-content-height, 14.25rem));
+  height: min(max(13.5rem, var(--room-content-height, 14.25rem)),var(--room-available-height,100vh));
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
@@ -36,7 +36,7 @@
   border-radius: .95rem;
   background: var(--card-face,var(--panel,#171c1d));
 }
-.room-card-content { min-width: 0; }
+.room-card-content { min-width: 0; max-height:100%; overflow-y:auto; overscroll-behavior-y:contain; scrollbar-width:thin; }
 .workspace-app .room-carousel .room-settings-group-title {
   display: flex;
   align-items: center;
@@ -50,6 +50,7 @@
   color: #fff;
   font-size: clamp(1.12rem, 2vw, 1.33rem);
   line-height: 1.12;
+  position:sticky;top:0;z-index:1;
 }
 .workspace-app .room-carousel .room-settings-group-title .room-icon {
   width: 1.45rem;
@@ -124,6 +125,9 @@
   background:var(--gold-fill,linear-gradient(#ffdf8a,#d59b37));
 }
 @container (min-width: 40rem) {
+  .room-carousel-stage { --card-width: calc((100% - var(--card-gap)) / 2); }
+}
+@container (min-width: 54rem) {
   .room-carousel-stage { --card-width: calc((100% - 2 * var(--card-gap)) / 3); }
   .room-carousel-track:has(> [data-room-group='layout']) > :nth-child(3n+1) { --card-width:calc((100% - 2 * var(--card-gap)) * .28); }
   .room-carousel-track:has(> [data-room-group='layout']) > :nth-child(3n+2) { --card-width:calc((100% - 2 * var(--card-gap)) * .30); }

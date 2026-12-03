@@ -1,12 +1,11 @@
 import type { DeckModel } from '../../lib/deckModel';
 import { railVisualProducts } from '../../data/visualCatalog';
 import { Beam, Block, Rod, type P2, type P3 } from './Primitives';
-import { parseDeckGates,guardGateHardwareReference,TRUCLOSE_GATE_HINGE } from '../../lib/deckGates';
+import { guardGateHardwareReference,TRUCLOSE_GATE_HINGE } from '../../lib/deckGates';
 import { ManufacturerStairRailing3D } from './ManufacturerStairRailing3D';
-import { planLevelRailingRuns,planDrinkRailPieces,railingEdgePoint,railingSurfaceInsetFt,railPointKey,resolveDrinkRailMaterial } from '../../lib/railingLayout';
-import { planStairRailingRuns,type StairRailClearanceWall } from '../../lib/stairRailVisualGeometry';
-import { resolveConstructionRailStyle,constructionLevelRailBays,structuralScrewAllowancePerRailPost } from '../../lib/constructionRailing';
-import { resolveBoardDimensions } from '../../lib/deckProductDimensions';
+import { railingEdgePoint,railPointKey,resolveDrinkRailMaterial } from '../../lib/railingLayout';
+import type { StairRailClearanceWall } from '../../lib/stairRailVisualGeometry';
+import { planConstructionRailing,structuralScrewAllowancePerRailPost } from '../../lib/constructionRailing';
 import { DrinkRailBoards3D } from './DrinkRailBoards3D';
 
 type Values=Record<string,string|number|boolean>;
@@ -21,42 +20,16 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
   lightCapPostKeys?:ReadonlySet<string>;
   enclosureWalls?:readonly StairRailClearanceWall[];
 }){
-  const style=resolveConstructionRailStyle(values);
+  const {style,metallic,wooden,infill,drink,topWidthFt:topWidth,topThicknessFt:topThick,
+    postWidthFt:postWidth,guardHeightFt:height,insetFt:inset,gates:gatePlacements,levels:visibleRails,
+    levelBays:railBays,stairs,drinkPieces}=planConstructionRailing(model,values,deckHeight,{center,enclosureWalls,omitLevel:screenIntegrated});
   const finish=String(values.railingColor??style.colors[0]);
   const color=colors[style.colors.includes(finish)?finish:style.colors[0]]??'#292c30';
-  const infill=style.infills.includes(String(values.railingInfill) as typeof style.infills[number])
-    ?String(values.railingInfill):style.infills[0];
-  const metallic=style.family==='metal', wooden=style.family==='wood';
-  const topWidth=style.topWidthIn/12,topThick=Math.max(.12,style.topHeightIn/12);
-  const height=Math.max(3,Math.min(3.5,Number(values.railingHeightIn??36)/12));
   const yTop=deckHeight+height,yBottom=deckHeight+.28;
-  const postWidth=style.postWidthIn/12;
-  const drink=style.geometry.includes('drink');
-  const drinkDimensions=resolveBoardDimensions(resolveDrinkRailMaterial(values));
-  const drinkWidth=drinkDimensions.faceIn/12,drinkThickness=drinkDimensions.thicknessIn/12;
   const hideCap=drink||['flush-top','flush-drink'].includes(String(values.railingPostTermination));
   const edgeMap=new Map(model.edgeSegments.map((edge)=>[edge.index,edge]));
-  const gates=parseDeckGates(values.deckGateEntries);
-  const gatePlacements=gates.flatMap(gate=>{
-    const edge=edgeMap.get(gate.edgeIndex??-1);
-    if(!edge)return [];
-    const stair=gate.placement==='stairs'?model.stairPlacements.find(s=>s.edgeIndex===edge.index):undefined;
-    const width=Math.min(edge.length,Math.max(.5,stair?.width??gate.widthFt));
-    const start=Math.min(Math.max(0,edge.length-width),Math.max(0,stair?.offset??gate.offsetFt??0));
-    return gate.placement==='stairs'||model.railCoverage.some(r=>r.edgeIndex===edge.index&&r.start<=start+.05&&r.end>=start+width-.05)?[{...gate,edgeIndex:edge.index,start,end:start+width}]:[];
-  });
-  const gateOpenings=gatePlacements.map(g=>({edgeIndex:g.edgeIndex,startFt:g.start,endFt:g.end}));
-  // A PCA screen entry does not authorize a gap in a required deck guardrail.
-  // Only explicit stair openings or individually configured railing gates
-  // can remove railing sections. The screen door remains independent.
-  const inset=railingSurfaceInsetFt(postWidth,drink?drinkWidth:topWidth);
-  const stairs=planStairRailingRuns(model,center,deckHeight,postWidth,metallic?7.1:6,inset,enclosureWalls);
-  const visibleRails=screenIntegrated?[]:planLevelRailingRuns(model,center,deckHeight,postWidth,
-    drink?drinkWidth:topWidth,metallic?7.1:6,model.railCoverage,gateOpenings);
   const startCoords=(edge:typeof model.edgeSegments[number],position:number):P2=>
     railingEdgePoint(model,edge.index,position,center,inset)??[0,0];
-  const drinkPieces=drink?planDrinkRailPieces(visibleRails,stairs,drinkWidth,height+.0285+drinkThickness):[];
-  const railBays=constructionLevelRailBays(visibleRails,postWidth);
   const postKeys=new Set<string>();
   const sharedTopPosts=new Set(visibleRails.flatMap(run=>run.posts.map(railPointKey)));
   return <group name={'railing-'+style.id}>

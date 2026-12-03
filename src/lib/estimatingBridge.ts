@@ -50,10 +50,13 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
 
   const deckY=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
   const visibleRailModel=visibleEnclosureRailModel(deck,project,deckY);
-  const activeGateIds=new Set(planConstructionRailing(deck,project.values,deckY,{project}).gates.map(g=>g.id));
+  const lowerRailModel=lowerDeck&&visibleEnclosureRailModel(lowerDeck,project,Number(project.values.lowerDeckHeight??deckY),true);
+  const railPlan=planConstructionRailing(deck,project.values,deckY,{project});
+  const activeGateIds=new Set(railPlan.gates.map(g=>g.id));
   const activeGates=parseDeckGates(project.values.deckGateEntries).filter(g=>g.edgeIndex===undefined||activeGateIds.has(g.id));
-  const orderValues={...takeoffValues,deckGateEntries:JSON.stringify(activeGates),railCoverage:JSON.stringify(visibleRailModel.railCoverage),manualRailingEdges:JSON.stringify(visibleRailModel.manualRailingEdges)};
-  const estimate=calculateEstimate('decks',orderValues,visibleRailModel.coverGuardColumns);
+  const orderValues={...takeoffValues,deckGateEntries:JSON.stringify(activeGates),railCoverage:JSON.stringify(visibleRailModel.railCoverage),manualRailingEdges:JSON.stringify(visibleRailModel.manualRailingEdges),
+    ...(lowerRailModel?{lowerRailCoverage:JSON.stringify(lowerRailModel.railCoverage)}:{})};
+  const estimate=calculateEstimate('decks',orderValues,visibleRailModel.coverGuardColumns,railPlan);
   // World plan coordinates (center [0,0]) match the exported footprint.
   const lighting=planLightingAddons(project);
   // Cover removal keeps the room configuration saved for restoration, but

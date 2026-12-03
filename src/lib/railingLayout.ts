@@ -24,6 +24,12 @@ const unit=(a:RailPlanPoint):RailPlanPoint=>{const l=len(a)||1;return [a[0]/l,a[
 const xz=(p:RailPoint):RailPlanPoint=>[p[0],p[2]];
 const distance=(a:RailPoint,b:RailPoint)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 export const railPointKey=(p:readonly number[])=>p.map(n=>Math.round(n*100000)).join('/');
+export const IRE_PANEL_LENGTH_FT={6:69.43/12,8:91.31/12} as const;
+export const railingStockLimit=(values:Record<string,string|number|boolean>):6|8=>Number(values.railingMaxPanelFt)===6?6:8;
+export function railingBayLimit(values:Record<string,string|number|boolean>,usesPanelKits:boolean){
+ if(railingStockLimit(values)===6)return values.railingSystem==='timbertech-ire'?IRE_PANEL_LENGTH_FT[6]:6;
+ return usesPanelKits?7.1:6;
+}
 /** Keep the existing rendered base skirt and cap completely on the finish surface. */
 export function railingSurfaceInsetFt(postWidthFt:number,topWidthFt=0){
  return Math.max((postWidthFt+.06)*Math.SQRT2/2,topWidthFt/2)+.5/12;
@@ -62,6 +68,8 @@ export function planLevelRailingRuns(model:DeckModel,center:readonly [number,num
  postWidthFt:number,topWidthFt:number,maxBayFt=7.1,
  coverage:DeckRailCoverage[]=model.railCoverage,extraOpenings:StairsOrGateOpening[]=[]):LevelRailRun[]{
  const inset=railingSurfaceInsetFt(postWidthFt,topWidthFt);
+ // Retain the level landing end when an enclosure moves the first stair
+ // post downhill. The actual stair run shares it only when both feet align.
  const stairs=planStairRailingRuns(model,center,deckHeightFt,postWidthFt,maxBayFt,inset);
  const stairCuts=model.stairPlacements.filter(s=>s.edgeIndex!==null)
   .map(s=>({edgeIndex:s.edgeIndex!,startFt:s.offset,endFt:s.offset+s.width}));

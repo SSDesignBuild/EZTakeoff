@@ -1,11 +1,40 @@
 import type {ConsultationProject} from './consultationProject';
-import {buildDeckModel,buildLowerTierDeckModel} from './deckModel';
+import {buildDeckModel,buildLowerTierDeckModel,type DeckModel} from './deckModel';
 import {planHouseWalls,readHouseSettings} from './houseContext';
 import {planSiteConcrete} from './siteConcrete';
 import {planWoodRoof,readWoodRoof,readWoodAttachment,woodAttachmentTargets,resolveWoodMemberSchedule,type WoodValues,type WoodRoofPlan} from './woodRoofModel';
 import type {DeckPoint} from './types';
+import {woodRoomRetainsDeckRailing} from './woodRoofCoordination';
+import {readWoodLayers} from './woodRoofLayers';
+import {subtractRailingOpenings} from './salesRailOpenings';
 
 export const studioWoodEnabled=(values:WoodValues)=>values.woodRoofEnabled===true||values.woodRoofEnabled==='true';
+const postWrapFt=(wrap:WoodRoofPlan['config']['postWrap'],values:WoodValues)=>{
+ const thickness=readWoodLayers(values).wrapThicknessIn;
+ return wrap==='none'?0:(wrap==='coil'?Math.min(thickness,.032):thickness)/12;
+};
+
+export function woodEnclosureDeckRailModel(deck:DeckModel,project:ConsultationProject,lowerTier:boolean):DeckModel {
+ const values=project.values;
+ if(woodRoomRetainsDeckRailing(values)||values.woodBase!=='deck'||(values.woodDeckTier==='lower')!==lowerTier)return deck;
+ const roof=planStudioWoodRoof(project)?.model;
+ if(!roof?.coordination.runs.length)return deck;
+ const halfPost=(roof.config.postSize==='8x8'?7.5:5.5)/24+postWrapFt(roof.config.postWrap,values);
+ const openings=roof.coordination.runs.flatMap(run=>deck.edgeSegments.flatMap(edge=>{
+  if(!edge.length)return [];
+  const ux=(edge.end.x-edge.start.x)/edge.length,uz=(edge.end.y-edge.start.y)/edge.length;
+  const relative=[run.from,run.to].map(([x,z])=>[x-edge.start.x,z-edge.start.y]);
+  const normal=relative.map(([x,z])=>x*uz-z*ux);
+  if(Math.abs(normal[0]-normal[1])>.002||normal.some(offset=>Math.abs(offset)>.5))return [];
+  const [lo,hi]=relative.map(([x,z])=>x*ux+z*uz).sort((a,b)=>a-b);
+  if(lo>=edge.length||hi<=0)return [];
+  // Include the posts between adjacent enclosed bays and at room corners.
+  return [{edgeIndex:edge.index,startFt:Math.max(0,lo-2*halfPost),endFt:Math.min(edge.length,hi+2*halfPost)}];
+ }));
+ if(!openings.length)return deck;
+ const railCoverage=subtractRailingOpenings(deck.railCoverage,openings);
+ return {...deck,railCoverage,manualRailingEdges:[...new Set(railCoverage.map(run=>run.edgeIndex))]};
+}
 function inside(poly:DeckPoint[],p:DeckPoint){let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){
  const a=poly[j],b=poly[i],dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
  if(len>0){const t=((p.x-a.x)*dx+(p.y-a.y)*dy)/len;if(t>=0&&t<=1&&Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)<1e-6)return true;}
@@ -79,7 +108,7 @@ export function planStudioWoodRoof(project:Pick<ConsultationProject,'values'|'co
   for(const stair of stairs){
    const a=stair.start,b=stair.end;if(!a||!b)continue;
    const dx=b.x-a.x,dz=b.y-a.y,L=Math.hypot(dx,dz);if(!L)continue;
-   const ux=dx/L,uz=dz/L,half=(Math.max(...pts.map(p=>p.x))-Math.min(...pts.map(p=>p.x)))/2;
+   const ux=dx/L,uz=dz/L,half=(Math.max(...pts.map(p=>p.x))-Math.min(...pts.map(p=>p.x)))/2+postWrapFt(model.config.postWrap,values);
    const station=(center.x-a.x)*ux+(center.y-a.y)*uz,normal=Math.abs((center.x-a.x)*uz-(center.y-a.y)*ux),extent=half*(Math.abs(ux)+Math.abs(uz));
    if(station+extent>1e-5&&station-extent<L-1e-5&&normal<=extent+1e-5)issues.push(post.id+' occupies the stair opening on edge '+((stair.edgeIndex??0)+1)+'. In Wood structure, change beam support layout or record a reviewed clear-front transfer.');
   }

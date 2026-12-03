@@ -14,6 +14,7 @@ interface Props {
   transomEndLabels?: readonly [string, string];
   transformSectionPatch?: (section: SunroomSectionConfig, patch: Partial<SunroomSectionConfig>) => SunroomSectionConfig;
   projectGroups?: ReactNode;
+  settingsCards?: ReactNode;
   supplementalGroups?: ReactNode;
   actions?: ReactNode;
   fixedAttachments?: boolean;
@@ -48,7 +49,7 @@ export function SunroomProjectSettings({ values, onChange }: {
 
 export function SunroomSectionEditor({
   values, onValuesChange, onePhysicalOpening = false, transomEndLabels = ['Left end', 'Right end'],
-  transformSectionPatch, projectGroups, supplementalGroups, actions, fixedAttachments, onSectionSelect,
+  transformSectionPatch, projectGroups, settingsCards, supplementalGroups, actions, fixedAttachments, onSectionSelect,
 }: Props) {
   const [preferredIndex, setPreferredIndex] = useState(0);
   const setSelected = (index: number) => { setPreferredIndex(index); onSectionSelect?.(index); };
@@ -101,8 +102,8 @@ export function SunroomSectionEditor({
           <label className="form-field"><span>Main section</span><select value={section.mainSection} onChange={(e)=>updateSection({mainSection:e.target.value as SunroomSectionConfig['mainSection']})}><option value="horizontal-sliders">Horizontal sliders (standard)</option><option value="double-horizontal-sliders">Double horizontal sliders · 4 panels</option><option value="vertical-sliders">Vertical sliders</option><option value="casement">Casement windows</option><option value="picture-window">Picture window · fixed</option><option value="panel">Solid panel</option></select></label>
           <label className="form-field"><span>Transom</span><select value={section.transomType} onChange={(e)=>updateSection({transomType:e.target.value as SunroomSectionConfig['transomType']})}><option value="auto">Auto based on existing layout</option><option value="none">None</option><option value="panel">Panel</option><option value="picture-window">Picture window · fixed</option><option value="horizontal-sliders">Horizontal slider</option><option value="double-horizontal-sliders">Double horizontal slider</option><option value="vertical-sliders">Vertical slider</option><option value="casement">Casement</option></select></label>
           <div className="room-transom-pair">
-            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[0].replace(' end','')+' rise (ft)':'Left transom height (ft)'}</span><input type="number" aria-label={onePhysicalOpening?transomEndLabels[0]+' transom rise (ft)':undefined} step="0.01" min="0" value={section.leftTransomHeight} onChange={(e)=>updateSection({leftTransomHeight:Number(e.target.value)})} /></label>
-            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[1].replace(' end','')+' rise (ft)':'Right transom height (ft)'}</span><input type="number" aria-label={onePhysicalOpening?transomEndLabels[1]+' transom rise (ft)':undefined} step="0.01" min="0" value={section.rightTransomHeight} onChange={(e)=>updateSection({rightTransomHeight:Number(e.target.value)})} /></label>
+            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[0].replace(' end','')+' rise (ft)':'Left transom height (ft)'}</span><input type="number" aria-label={onePhysicalOpening?transomEndLabels[0]+' transom rise (ft)':undefined} step="0.01" min="0" value={Math.round(section.leftTransomHeight*100)/100} onChange={(e)=>updateSection({leftTransomHeight:Number(e.target.value)})} /></label>
+            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[1].replace(' end','')+' rise (ft)':'Right transom height (ft)'}</span><input type="number" aria-label={onePhysicalOpening?transomEndLabels[1]+' transom rise (ft)':undefined} step="0.01" min="0" value={Math.round(section.rightTransomHeight*100)/100} onChange={(e)=>updateSection({rightTransomHeight:Number(e.target.value)})} /></label>
           </div>
         </RoomSettingsGroup>
         <RoomSettingsGroup title="Kick panel" slot="kick" summary={section.kickSection === 'none' ? 'None' : section.kickHeight + ' ft · ' + section.kickSection.replace(/-/g, ' ')}>
@@ -138,6 +139,7 @@ export function SunroomSectionEditor({
           <label className="form-field"><span>Electric chase</span><select value={section.electricChase ? 'yes' : 'no'} onChange={(e)=>updateSection({electricChase:e.target.value === 'yes'})}><option value="no">No</option><option value="yes">Yes</option></select></label>
           {supplementalGroups}
         </RoomSettingsGroup>
+        {settingsCards}
       </RoomSettingsCarousel>
       {onePhysicalOpening ? actions : <>
         <RoomActions onDuplicate={()=>addSection(section)} onApply={sections.length>=2?applyStyle:undefined}/>

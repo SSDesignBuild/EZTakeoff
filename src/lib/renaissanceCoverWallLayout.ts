@@ -11,6 +11,7 @@ import { getRenaissanceExtrusion,makeRenaissanceFramePlan,
  inchToFoot,RENAISSANCE_INSULATED_ROOF } from './renaissanceManufacturer';
 import { renaissanceRoofPanelUndersideAtPost } from './renaissancePostClearance';
 import { ELITE_CATALOG_PROFILES } from './eliteAddARoomExtrusions';
+import { woodEnclosureDeckRailModel } from './studioWoodRoof';
 
 export type CoverWallSide=ScreenDoorWall;
 export type PlanarPoint=[number,number];
@@ -259,8 +260,9 @@ export function privacyGuardTransitions(model:DeckModel,project:ConsultationProj
  }
  return {result,issues};
 }
-export function visibleEnclosureRailModel(model:DeckModel,project:ConsultationProject,deckHeight:number):DeckModel{
- if(project.coverFamily==='none')return model;
+export function visibleEnclosureRailModel(model:DeckModel,project:ConsultationProject,deckHeight:number,lowerTier=false):DeckModel{
+ if(project.coverFamily==='none')return woodEnclosureDeckRailModel(model,project,lowerTier);
+ if(lowerTier)return model;
  const cover=planRenaissanceCoverWalls(model,project,[0,0],deckHeight);
  const hasEnclosure=(project.coverScreenStyle&&project.coverScreenStyle!=='none')||Object.values(project.coverPrivacyGuardProposal??{}).some(Boolean);
  let railCoverage=hasEnclosure?enclosureRailCoverage(model,project,cover.rawRuns):model.railCoverage;
@@ -268,8 +270,8 @@ export function visibleEnclosureRailModel(model:DeckModel,project:ConsultationPr
  // Only positioned openings can participate in the per-edge guard layout.
  const v=project.values,visual=String(v.railingVisualId??''),profile=String(v.railingTopProfile??'classic');
  let gatesLocated=false;
- try{const gates:unknown=JSON.parse(String(v.deckGateEntries??'[]'));gatesLocated=Array.isArray(gates)&&gates.every(g=>g&&Number.isInteger(g.edgeIndex)&&model.edgeSegments.some(e=>e.index===g.edgeIndex)&&Number.isFinite(g.offsetFt));}catch{/* A malformed legacy gate needs setout first. */}
- const reuse=v.coverGuardReuse!==false&&v.coverGuardReuse!=='false'&&!hasEnclosure&&!cover.irregular&&gatesLocated&&v.railingSystem==='timbertech-ire'&&String(v.railingType??'aluminum')==='aluminum'&&['classic','modern'].includes(profile)&&(!visual||['tt-ire-classic','tt-ire-modern'].includes(visual))&&String(v.railingInfill??'aluminum')==='aluminum';
+ try{const gates:unknown=JSON.parse(String(v.deckGateEntries??'[]'));gatesLocated=Array.isArray(gates)&&gates.every(g=>g&&Number.isInteger(g.edgeIndex)&&model.edgeSegments.some(e=>e.index===g.edgeIndex)&&(Number.isFinite(g.offsetFt)||g.placement==='stairs'&&model.stairPlacements.some(s=>s.edgeIndex===g.edgeIndex)));}catch{/* A malformed legacy gate needs setout first. */}
+ const reuse=v.coverGuardReuse!==false&&v.coverGuardReuse!=='false'&&!hasEnclosure&&gatesLocated&&String(v.railingType??'aluminum')==='aluminum'&&['classic','modern'].includes(profile)&&(!visual||['tt-ire-classic','tt-ire-modern'].includes(visual))&&String(v.railingInfill??'aluminum')==='aluminum';
  const coverGuardColumns=reuse?[...cover.frontPosts,...cover.rearPosts].map((p,i)=>({id:'CC-'+(i+1),x:p[0],y:p[1],widthFt:inchToFoot(cover.profile.postOutsideIn)})):undefined;
  return {...model,railCoverage,manualRailingEdges:[...new Set(railCoverage.map(r=>r.edgeIndex))],coverGuardColumns};
 }

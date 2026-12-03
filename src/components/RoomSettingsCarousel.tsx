@@ -29,10 +29,13 @@ export function RoomSettingsCarousel({ label, children }: { label: string; child
         }
         if (card.offsetLeft + card.offsetWidth > rail.scrollLeft + 2 && card.offsetLeft < rail.scrollLeft + rail.clientWidth - 2) {
           const content = card.firstElementChild as HTMLElement | null;
-          height = Math.max(height, (content?.offsetHeight ?? 0) + card.offsetHeight - card.clientHeight);
+          height = Math.max(height, (content?.scrollHeight ?? 0) + card.offsetHeight - card.clientHeight);
         }
       }
       if (height) rail.style.setProperty('--room-content-height', height + 'px');
+      const actions=rail.closest('.room-config')?.querySelector<HTMLElement>('.room-reference-actions');
+      const footer=actions&&getComputedStyle(actions).position==='fixed'?actions.getBoundingClientRect().height:0;
+      rail.style.setProperty('--room-available-height',Math.max(216,window.innerHeight-Math.max(0,rail.getBoundingClientRect().top)-footer-48)+'px');
       positions = available;
       setStops(previous => previous.length === available.length && previous.every((s,i) => s.left === available[i].left && s.title === available[i].title) ? previous : available);
       let nearest = 0;
@@ -52,15 +55,20 @@ export function RoomSettingsCarousel({ label, children }: { label: string; child
       resize.disconnect();
       resize.observe(rail);
       cards = Array.from(rail.children).filter((node): node is HTMLElement => node instanceof HTMLElement);
-      for (const card of cards) if (card.firstElementChild) resize.observe(card.firstElementChild);
+      for (const card of cards) {
+        if (card.firstElementChild) resize.observe(card.firstElementChild);
+        const fields=card.querySelector('.room-settings-fields');if(fields)resize.observe(fields);
+      }
       measure();
     }
     const mutation = new MutationObserver(observeCards);
     mutation.observe(rail, { childList: true });
     observeCards();
     rail.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize',schedule);
     return () => {
       rail.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize',schedule);
       mutation.disconnect();
       resize.disconnect();
       cancelAnimationFrame(frame);

@@ -37,9 +37,43 @@ for(const section of ['2x10','2x12','LVL']){
 const enclosed=planWoodRoof({...base,woodEnclosure:'screen'});assert.equal(pKind(enclosed,'brace').length,0);assert.ok(enclosed.issues.some(i=>i.includes('enclosure head clearance')));
 const bad=planWoodRoof({...base,woodGutterDiaIn:4,woodDownspoutDiameterIn:5});assert.equal(bad.drainage.length,0);assert.ok(bad.issues.some(x=>x.includes('exceeds gutter width')));
 const {planStudioWoodRoof}=load('src/lib/studioWoodRoof');
+const {woodRunEntry}=load('src/lib/woodRoofCoordination');
+const {buildDeckModel}=load('src/lib/deckModel');
+const {planConstructionRailing}=load('src/lib/constructionRailing');
+const {createEstimateHandoff}=load('src/lib/estimatingBridge');
+const {makeConsultationProject}=load('src/lib/consultationProject');
 const deck={...base,woodKneeBraces:false,woodRoofShape:'lean-to',woodBase:'deck',woodGutterDownspouts:'center',woodDischargeRunFt:2,
  woodDownspoutStrapSpacingIn:36,woodDownspoutStrapScrews:2,deckHeight:5,stairCount:0,
  deckShape:JSON.stringify([{x:0,y:0},{x:16,y:0},{x:16,y:12},{x:0,y:12}])};
+for(const woodEnclosure of ['screen','sunroom']){
+ const entrance={...deck,...transfer,woodBase:'deck',woodClearHeightFt:10,woodEnclosure,woodEnclosureSides:'front',
+  manualRailingEdges:'[1,2,3]',stairCount:1,stairEdgeIndex:2,stairWidth:4,stairOffset:6,stairRailingLeft:true,stairRailingRight:true};
+ const unreviewed=planStudioWoodRoof({coverFamily:'none',values:entrance});
+ assert.ok(unreviewed.issues.some(issue=>issue.includes('occupies the stair opening')));
+ const approved=recordWoodMemberSchedule(unreviewed.values),project={...makeConsultationProject('wood-entrance-qa'),coverFamily:'none',values:approved};
+ const roof=planStudioWoodRoof(project).model;
+ assert.equal(roof.parts.filter(part=>part.kind==='transfer-beam').length,2);
+ const matching=roof.coordination.runs.find(run=>run.stairCentersFt?.length);
+ const entry=woodRunEntry(matching,roof.coordination);
+ near(matching.from[0]+(entry.start+entry.end)/2,8,.001);
+ assert.ok(roof.materials.some(row=>row.name.includes('Front gable transfer beam ply')));
+ assert.ok(!planStudioWoodRoof(project).issues.some(issue=>issue.includes('occupies the stair opening')));
+ const raw=buildDeckModel(entrance);
+ const keep=planConstructionRailing(raw,entrance,5,{project});
+ const hideProject={...project,values:{...approved,woodRoomDeckRailing:'hide'}};
+ const hide=planConstructionRailing(raw,entrance,5,{project:hideProject});
+ assert.ok(keep.levels.some(run=>run.edgeIndex===2));
+ assert.ok(!hide.levels.some(run=>run.edgeIndex===2));
+ assert.ok(hide.levels.some(run=>run.edgeIndex!==2));
+ assert.equal(hide.stairs.length,keep.stairs.length);
+ assert.ok(planStudioWoodRoof(hideProject).issues.some(issue=>issue.includes('Verify the guard requirement')));
+ const keepOrder=createEstimateHandoff(project),hideOrder=createEstimateHandoff(hideProject);
+ const railStock=(order,type)=>order.materials.filter(row=>row.category==='Railing'&&row.name.includes(type+' railing sections')).reduce((total,row)=>total+row.quantity,0);
+ assert.equal(railStock(keepOrder,'level'),keep.levelBays.length);
+ assert.equal(railStock(hideOrder,'level'),hide.levelBays.length);
+ assert.ok(railStock(hideOrder,'level')<railStock(keepOrder,'level'));
+ assert.equal(railStock(hideOrder,'angled'),railStock(keepOrder,'angled'));
+}
 for(const skirtingEnabled of [false,true]){
  const {values,model:m}=planStudioWoodRoof({coverFamily:'none',values:{...deck,skirtingEnabled}});
  assert.equal(m.drainage.length,1,m.issues.join(' | '));

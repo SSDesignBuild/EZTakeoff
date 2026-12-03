@@ -332,7 +332,7 @@ export function ManufacturerDeck3D({model,project,center,deckHeight,covered=true
     ?fasciaName:riserStyle==='auto'||riserStyle==='match'
       ?String(project.values.deckingMaterial):riserStyle;
   const {map:riserMap}=useManufacturerTexture(riserName);
-  const visibleRailModel=useMemo(()=>covered&&!lowerTier?visibleEnclosureRailModel(model,project,deckHeight):model,[model,project,deckHeight,covered,lowerTier]);
+  const visibleRailModel=useMemo(()=>covered||project.coverFamily==='none'?visibleEnclosureRailModel(model,project,deckHeight,lowerTier):model,[model,project,deckHeight,covered,lowerTier]);
   const screenIntegrated=false;
   const enclosureWalls=useMemo(()=>covered&&!lowerTier?
     stairEnclosureClearanceWalls(model,project,center,deckHeight):[],[model,project,center,deckHeight,covered,lowerTier]);

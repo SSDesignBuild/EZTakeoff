@@ -14,11 +14,18 @@ for(const shape of ['lean-to','gable'])for(const pitch of [1,4,8])for(const plan
   for(const [a,b,c] of triangles){volume+=vertices[a].dot(new THREE.Vector3().crossVectors(vertices[b],vertices[c]))/6;for(const [x,y] of [[a,b],[b,c],[c,a]]){const k=[x,y].sort((a,b)=>a-b).join(',');edges.set(k,(edges.get(k)||0)+1);}}
   assert.ok(volume>1e-9,p.id+' invalid volume');assert.ok([...edges.values()].every(n=>n===2),p.id+' open mesh');const b=bounds(p);
   if(plane==='sloped'){const top=p.vertices.length===12?[0,1,6,7].map(i=>p.vertices[i]):p.vertices.slice(p.vertices.length/2);const l=top.reduce((a,b)=>a[axis]<b[axis]?a:b),r=top.reduce((a,b)=>a[axis]>b[axis]?a:b);if(Math.abs(l[axis]-r[axis])>1e-7)near(Math.abs((r[1]-l[1])/(r[axis]-l[axis])),pitch/12);}
-  else near(b.hi[1]-b.lo[1],.75/12);
+  else {
+   near(b.hi[1]-b.lo[1],.75/12);
+   const finishedLowBeam=Math.min(...m.parts.filter(part=>part.kind==='beam-wrap'&&part.description.endsWith('beam underside')).map(part=>bounds(part).lo[1]));
+   near(b.lo[1],finishedLowBeam);
+  }
  }
  if(plane==='sloped')assert.ok(m.issues.some(i=>i.includes('Sloped attachment/backing')));
 }
 const k=woodKStyleProfile(6,.032);near(k.widthFt,.5);near(k.backHeightFt,5/12);near(k.bottomWidthFt,3.85/12);assert.ok(k.section.flat().every(Number.isFinite));
+const legacy=planWoodRoof({...base,woodCeilingPlane:'flat',woodCeilingDropIn:2,woodBeamWrap:'none'});
+const beamBottom=Math.min(...legacy.parts.filter(p=>p.kind==='beam').map(p=>bounds(p).lo[1]));
+near(bounds(legacy.parts.find(p=>p.kind==='ceiling')).lo[1],beamBottom-2/12);
 for(const direction of ['up-slope','cross-slope'])for(const thickness of [.5,.75]){
  const model=planWoodRoof({...base,woodRoofShape:'lean-to',woodRafterSize:'2x6',woodBeamSize:'2x12',woodCeilingPlane:'sloped',woodCeilingDirection:direction,woodCeilingThicknessIn:thickness});
  const [a,,,b]=model.faces[0].corners;

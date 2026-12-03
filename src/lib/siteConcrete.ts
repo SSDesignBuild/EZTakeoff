@@ -22,9 +22,13 @@ export function slabOutline(corners:SlabCorner[]):DeckPoint[] {
   return corners.flatMap((a,i)=>{
     const b=corners[(i+1)%corners.length];
     if(!a.bowFt||!Number.isFinite(a.bowFt))return [{x:a.x,y:a.y}];
-    const segments=Math.min(64,Math.max(4,Math.ceil(Math.sqrt(Math.abs(a.bowFt)*96))));
+    const segments=Math.min(128,Math.max(8,Math.ceil(Math.sqrt(Math.abs(a.bowFt)*1024))));
     return Array.from({length:segments},(_,j)=>slabEdgePoint(a,b,j/segments));
   });
+}
+export function translateSlabCorners(corners:readonly SlabCorner[],axis:'x'|'y',originFt:number):SlabCorner[] {
+  const delta=originFt-Math.min(...corners.map(point=>point[axis]));
+  return corners.map(point=>({...point,[axis]:point[axis]+delta}));
 }
 export interface SiteConcreteArea extends ConcreteAppearanceSelection {
   id:string;
@@ -234,9 +238,10 @@ export function concreteDecorativeGeometry(area:SiteConcreteArea):ConcreteDecora
   const selected=resolveConcreteAppearance(area),width=selected.borderWidthIn/12;
   const ring=openRing(area.points);
   if(signedArea(ring)<0)ring.reverse();
-  let remaining=triangles(ring).map(face=>face.map(p=>[p.x,p.y] as DeckFacePoint));
+  const field=triangles(ring);
+  let remaining=field.map(face=>face.map(p=>[p.x,p.y] as DeckFacePoint));
   const total=remaining.reduce((sum,face)=>sum+deckFaceArea(face),0);
-  if(!width||selected.border.id==='none')return {fieldPolygons:triangles(ring),
+  if(!width||selected.border.id==='none')return {fieldPolygons:field,
     borderPieces:[],fieldAreaSqFt:total,borderAreaSqFt:0,borderLengthFt:0};
   const directions=ring.map((p,i)=>{
     const q=ring[(i+1)%ring.length],len=distance(p,q);
@@ -269,13 +274,23 @@ export function concreteDecorativeGeometry(area:SiteConcreteArea):ConcreteDecora
     const before=borderPieces.length;
     for(const cut of cuts){
       const kept:DeckFacePoint[][]=[];
+      const signed=cut.reduce((sum,p,k)=>sum+p[0]*cut[(k+1)%cut.length][1]-cut[(k+1)%cut.length][0]*p[1],0);
+      const minX=Math.min(...cut.map(point=>point[0])),maxX=Math.max(...cut.map(point=>point[0]));
+      const minY=Math.min(...cut.map(point=>point[1])),maxY=Math.max(...cut.map(point=>point[1]));
       for(const face of remaining){
+        if(face.every(point=>point[0]<=minX)||face.every(point=>point[0]>=maxX)||
+          face.every(point=>point[1]<=minY)||face.every(point=>point[1]>=maxY)){
+          kept.push(face);
+          continue;
+        }
         let intersection=face;
-        const signed=cut.reduce((sum,p,k)=>sum+p[0]*cut[(k+1)%cut.length][1]-cut[(k+1)%cut.length][0]*p[1],0);
         for(let k=0;k<cut.length&&intersection.length>=3;k++)
           intersection=clipDeckFace(intersection,cut[k],cut[(k+1)%cut.length],signed>=0);
-        if(intersection.length>=3&&deckFaceArea(intersection)>EPS)
-          borderPieces.push({edgeIndex:i,points:intersection.map(p=>({x:p[0],y:p[1]})),origin:a,direction});
+        if(intersection.length<3||deckFaceArea(intersection)<=EPS){
+          kept.push(face);
+          continue;
+        }
+        borderPieces.push({edgeIndex:i,points:intersection.map(p=>({x:p[0],y:p[1]})),origin:a,direction});
         kept.push(...subtractDeckFace(face,cut));
       }
       remaining=kept;
