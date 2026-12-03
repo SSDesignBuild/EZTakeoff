@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {staffClient} from '../lib/staffLibrary';
 import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
-import {confirmStaffInvitation,finishStaffInvitation,readStaffInvitation} from '../lib/staffInvitation';
+import {confirmStaffInvitation,finishStaffInvitation,markStaffPasswordSaved,readStaffInvitation} from '../lib/staffInvitation';
 
 export function StaffInvitation(){
   const pending=useRef<ReturnType<typeof confirmStaffInvitation>|null>(null);
@@ -10,16 +10,21 @@ export function StaffInvitation(){
   const [stage,setStage]=useState<'checking'|'password'|'access'|'done'|'invalid'>('checking');
   const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
   useEffect(()=>{
-    let active=true;
-    if(!pending.current){
-      const invitation=readStaffInvitation(window.location.search,window.location.hash);
-      window.history.replaceState(window.history.state,'',window.location.pathname);
-      pending.current=staffClient?confirmStaffInvitation(staffClient.auth,invitation,window.sessionStorage):
-        Promise.reject(new Error('Staff access is unavailable on this deployment.'));
-    }
-    pending.current.then(user=>{if(active){setRecipient(user);setStage('password');}},
-      error=>{if(active){setMessage(error instanceof Error?error.message:'The invitation could not be verified.');setStage('invalid');}});
-    return ()=>{active=false;};
+    let active=true,sequence=0;
+    const verify=()=>{
+      const revision=++sequence,link=readStaffInvitation(window.location.search,window.location.hash);
+      if(!pending.current||link){
+        window.history.replaceState(window.history.state,'',window.location.pathname);
+        pending.current=staffClient?confirmStaffInvitation(staffClient.auth,link,window.sessionStorage):
+          Promise.reject(new Error('Staff access is unavailable on this deployment.'));
+      }
+      setRecipient(null);setMessage('');setStage('checking');
+      pending.current.then(user=>{if(active&&sequence===revision){setRecipient(user);setStage(user.passwordSaved?'access':'password');if(user.passwordSaved)setMessage('Your password is saved. Continue setting up staff access.');}},
+        error=>{if(active&&sequence===revision){setMessage(error instanceof Error?error.message:'The link could not be verified.');setStage('invalid');}});
+    };
+    verify();
+    window.addEventListener('hashchange',verify);
+    return ()=>{active=false;window.removeEventListener('hashchange',verify);};
   },[]);
 
   async function activate(){
@@ -36,7 +41,7 @@ export function StaffInvitation(){
   return <main className="main-panel"><section className="consultation-option-card" style={{maxWidth:500,margin:'clamp(24px,8vh,80px) auto',padding:'clamp(20px,5vw,40px)'}}>
     <p className="eyebrow">S&amp;S Design Build</p><h1>{stage==='done'?'Welcome to EZTakeoff':recipient?.purpose==='recovery'?'Reset your staff password':'Accept your staff invitation'}</h1>
     {stage==='checking'&&<p role="status">Verifying your invitation…</p>}
-    {stage==='password'&&recipient&&<form onSubmit={async event=>{
+    {stage==='password'&&recipient&&<form className="consultation-form" onSubmit={async event=>{
       event.preventDefault();if(busy||!staffClient)return;
       const form=event.currentTarget,fields=new FormData(form);
       const password=String(fields.get('password')),confirm=String(fields.get('confirm'));
@@ -47,13 +52,13 @@ export function StaffInvitation(){
         if(error||current.user?.id!==recipient.id){setStage('invalid');setMessage('Your invitation session has expired. Open the latest invitation email.');return;}
         const result=await staffClient.auth.updateUser({password});
         if(result.error){setMessage(result.error.message);return;}
-        form.reset();await activate();
+        form.reset();markStaffPasswordSaved(window.sessionStorage,recipient);await activate();
       }catch{setMessage('The password could not be saved. Check your connection and try again.');}
       finally{setBusy(false);}
     }}>
       <p>Set a password for <strong>{recipient.email}</strong> to sign in to your workspace.</p>
-      <label>New password<input required minLength={8} name="password" type="password" autoComplete="new-password"/></label>
-      <label>Confirm password<input required minLength={8} name="confirm" type="password" autoComplete="new-password"/></label>
+      <label>New password<input required name="password" type="password" autoComplete="new-password"/></label>
+      <label>Confirm password<input required name="confirm" type="password" autoComplete="new-password"/></label>
       <button className="primary-btn" disabled={busy} type="submit">{busy?'Setting up access…':'Set password and continue'}</button>
     </form>}
     {message&&<p role="status">{message}</p>}

@@ -13,7 +13,7 @@ export function woodSolidGeometry(part:WoodSolid){const g=new BufferGeometry(),p
 
 /** Physical member UVs follow the long axis. A small per-ply phase preserves
  * visual separation without moving structural geometry or introducing gaps. */
-const grainPart=(p:WoodSolid)=>['post','beam','ridge','rafter','ledger','roof-blocking','brace','gable-detail','ceiling-backing','rake-backing'].includes(p.kind)||((p.kind==='post-wrap'||p.kind==='beam-wrap')&&p.description.startsWith('CEDAR'))||(p.kind==='ceiling'&&p.description.toLowerCase().includes('tongue-and-groove'));
+const grainPart=(p:WoodSolid)=>['post','beam','ridge','transfer-beam','king-post','rafter','ledger','roof-blocking','brace','gable-detail','ceiling-backing','rake-backing'].includes(p.kind)||((p.kind==='post-wrap'||p.kind==='beam-wrap')&&p.description.startsWith('CEDAR'))||(p.kind==='ceiling'&&p.description.toLowerCase().includes('tongue-and-groove'));
 /** Batch static opaque pieces without altering geometry or part attribution. */
 export function woodSolidBatches(parts:WoodSolid[]){
  const groups=new Map<string,{parts:WoodSolid[];color:string;metal:boolean;transparent:boolean;grain:boolean}>();

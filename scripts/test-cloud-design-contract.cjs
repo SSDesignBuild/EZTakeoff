@@ -49,3 +49,25 @@ assert.ok(ui.includes('Upload home photo privately')&&
 assert.ok(studio.includes('onPhotoRestored')&&studio.includes('prior?.photoPresent??false'),
  'Cross-device photo restoration should not accidentally clear existing local media');
 console.log('PASS Estimator Auth, quote-linked private design JSON, conflict and security guards');
+
+require('node:test')('dedicated staff invitation and recovery bind to the verified account',async()=>{
+ const {readStaffInvitation,confirmStaffInvitation,markStaffPasswordSaved,finishStaffInvitation}=require('./load-project-ts.cjs')('src/lib/staffInvitation');
+ const stored=new Map(),storage={getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key)};
+ let account={id:'fixture-a',email:'staff@example.invalid',invited_at:'2026-01-01',email_confirmed_at:'2026-01-01'};
+ const result=()=>({data:{user:account},error:null});
+ const auth={getUser:async()=>result(),setSession:async()=>result(),verifyOtp:async()=>result()};
+ const invite=readStaffInvitation('','#type=invite&access_token=local-test&refresh_token=local-test');
+ assert.equal((await confirmStaffInvitation(auth,invite,storage)).id,'fixture-a');
+ assert.equal((await confirmStaffInvitation(auth,null,storage)).id,'fixture-a');
+ markStaffPasswordSaved(storage,{purpose:'invite',id:'fixture-a'});
+ assert.equal((await confirmStaffInvitation(auth,null,storage)).passwordSaved,true);
+ account={...account,id:'fixture-b'};
+ await assert.rejects(confirmStaffInvitation(auth,null,storage));
+ account={...account,invited_at:null};
+ await assert.rejects(confirmStaffInvitation(auth,invite,storage));
+ const recovery=readStaffInvitation('?token_hash=fixture&type=recovery','');
+ assert.equal((await confirmStaffInvitation(auth,recovery,storage)).purpose,'recovery');
+ await assert.rejects(confirmStaffInvitation(auth,readStaffInvitation('','#error=access_denied'),storage));
+ finishStaffInvitation(storage);
+ await assert.rejects(confirmStaffInvitation(auth,null,storage));
+});

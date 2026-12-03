@@ -21,7 +21,7 @@ const {deckVisualProducts,getRailVisualProduct}=load('src/data/visualCatalog');
 const {calculateEstimate}=load('src/lib/estimate');
 const {resolvePictureFrameMaterials,resolveBreakerBoardMaterials}=load('src/lib/deckTrimSelection');
 const {getFinishDockTabs,getBoardFinishState,changeBoardFinish,changeFinishCourseCount,
-  changeRailingFinishStyle,changeCoverFinishStyle,coverFinishStyleIssue,changeSunroomFinish,changePostCapLighting,
+  changeRailingFinishStyle,changeCoverFinishStyle,selectStudioWoodRoof,coverFinishStyleIssue,changeSunroomFinish,changePostCapLighting,
   finishDockDetailSection,getOverheadAddonFinish}=load('src/lib/consultationFinishDock');
 const rectangle=(x=0,y=0,w=16,d=12)=>JSON.stringify([
   {x,y},{x:x+w,y},{x:x+w,y:y+d},{x,y:y+d},
@@ -156,6 +156,11 @@ const covered={...withStairs,coverFamily:'Classico',coverColor:'Black',coverRoof
     panelColor:'clay',windowColor:'bronze',glassType:'clear-insulated',buildMode:'existing-structure',walls:{front:'saved-section-json'}}};
 assert.ok(categories(covered).includes('cover'));assert.ok(categories(covered).includes('sunroom'));
 assert.equal(finishDockDetailSection(covered,'sunroom'),'sunroom');
+const switchedRoof=selectStudioWoodRoof(covered);
+assert.equal(switchedRoof.coverFamily,'none');assert.equal(switchedRoof.values.woodEnclosure,'sunroom');
+assert.equal(switchedRoof.values.woodRoofEnabled,true);
+assert.deepEqual(selectStudioWoodRoof({...covered,...switchedRoof}),{});
+assert.equal(selectStudioWoodRoof({...covered,values:{...covered.values,woodWidthFt:15.5}}).values.woodWidthFt,15.5);
 assert.deepEqual(changeCoverFinishStyle(covered,'Classico'),{});
 assert.deepEqual(getFinishDockTabs(covered).filter(tab=>tab.category==='cover').map(tab=>[tab.label,tab.mode]),
   [['Patio cover','style']]);

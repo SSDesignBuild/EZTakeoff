@@ -422,7 +422,9 @@ describe('Property drawing and client presentation',()=>{
     expect(data.length,'rendered PNG byte length').greaterThan(10000);
    });
   });
+  cy.focused().should('have.text','Save image');
   cy.press(Cypress.Keyboard.Keys.ESC);cy.get(modal).should('not.exist');
+  cy.focused().should('have.text','Present design');
  });
  it('18 x 12 Town and Country centered moved and paired CAD',()=>{
   cy.viewport(1440,950);cy.visit('/service/patio-covers');
@@ -439,9 +441,11 @@ describe('Property drawing and client presentation',()=>{
   sheets().find('.cad-sheet-preview').scrollIntoView().should('contain.text','MALE EDGE').and('contain.text','Front gutter');
   cy.screenshot('patio-18x12-moved-e101',{capture:'viewport',overwrite:true});
   sheets().find('select').select('1');
-  sheets().find('.cad-sheet-preview').should('contain.text','Atlas beam');
+  sheets().find('.cad-sheet-preview').scrollIntoView().should('contain.text','Atlas beam');
+  cy.screenshot('patio-18x12-posts-e102',{capture:'viewport',overwrite:true});
   sheets().find('select').select('2');
-  sheets().find('.cad-sheet-preview').should('contain.text',`1'-0" FRONT OVERHANG`);
+  sheets().find('.cad-sheet-preview').scrollIntoView().should('contain.text',`1'-0" FRONT OVERHANG`);
+  cy.screenshot('patio-18x12-setout-e103',{capture:'viewport',overwrite:true});
   setNumber('Fan beam count',2);
   cy.get(panels+'[data-panel-kind="fan-beam"]').should('have.length',2);
   sheets().find('select').select('0');

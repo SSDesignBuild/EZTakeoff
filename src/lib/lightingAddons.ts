@@ -36,6 +36,7 @@ export interface LightingFixture {
   geometryFidelity:'published-envelope'|'mounting-symbol'|'generic-concept';
   sourceUrl?:string;postKey?:string;flightIndex?:number;riserIndex?:number;
   mountStyle?:'standard'|'low-profile';
+  panelSupport?:{pieceIndex:number;plane:'single'|'left'|'right'};
   /** The saved integrated-light option belongs to this fan, not a second fixture. */
   hasLight?:boolean;
 }
@@ -563,10 +564,13 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       }
       fanSites.forEach(([x,z],i)=>{
         const y=fanBase(x,z);
+        const stationIn=12*(plan.gable?z-roofBack:x-roofLeft);
+        const panel=fanPanelPlan?.slots.find(slot=>Math.abs(slot.centerIn-stationIn)<.001);
         fixtures.push({id:'main-patio-fan-'+i,category:'fan',productId:settings.patioFanLight?'generic-patio-fan-52-with-light':'generic-patio-fan-52',
           label:'Generic 52-inch outdoor patio fan'+(settings.patioFanLight?' with integrated light':'')+(trussFan?' · truss mount (verify support)':''),tier:'main',position:[x,y,z],rotation:rotationAt(x),
           sizeFt:[fanDiameter,fanDrop,fanDiameter],finish:settings.patioFanFinish,mounting:'ceiling',
-          mountStyle:settings.patioFanMount,hasLight:settings.patioFanLight,geometryFidelity:'generic-concept'});
+          mountStyle:settings.patioFanMount,hasLight:settings.patioFanLight,geometryFidelity:'generic-concept',
+          ...(panel?{panelSupport:{pieceIndex:panel.pieceIndex,plane:plan.gable?(x<xMid?'left':'right'):'single'}}:{})});
       });
       const count=availability.canLights?settings.patioCanLightCount:0,canRadius=4/24;
       if(!availability.canLights&&settings.patioCanLightCount)issues.push(availability.reason??'Recessed cans unavailable on this roof.');

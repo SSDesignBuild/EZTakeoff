@@ -1,4 +1,4 @@
-import {studioRoofPanelLayout} from './studioOverheadLayout';
+import {studioRoofPanelLayout,studioPanelStock} from './studioOverheadLayout';
 import {getCoverVisualProduct} from '../data/visualCatalog';
 import {existingDemolitionScope,readExistingSiteItems} from './existingSiteItems';
 import {planStudioWoodRoof} from './studioWoodRoof';
@@ -81,15 +81,15 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const insulated=hasCover&&['solid-studio','solid-truss-ends','full-trusses'].includes(getCoverVisualProduct(project.coverFamily).family);
   const roofModules=insulated&&cover?studioRoofPanelLayout(project,cover.plan.gable?cover.plan.roofProjectionFt:cover.plan.roofWidthFt):null;
   const roofRows:MaterialItem[]=[];
-  if(roofModules?.supported&&cover&&!cover.plan.gable){
-    const length=cover.plan.roofProjectionFt*Math.hypot(1,cover.plan.pitchInPerFt/12);
-    for(const [i,piece] of roofModules.pieces.entries()){
-      const slot=roofModules.selectedFanOptions.find(s=>s.pieceIndex===i);
-      const stockWidth=piece.kind==='cut'?(piece.widthIn<=24?2:4):piece.panelWidth;
-      roofRows.push({name:piece.kind==='cut'?'Closure insulated roof panel':slot?'Fan-beam insulated roof panel':'Regular insulated roof panel',
+  const panelStock=roofModules&&cover?studioPanelStock(project,cover.plan,roofModules,lighting.fixtures):[];
+  if(roofModules){
+    for(const panel of panelStock){
+      const i=panel.pieceIndex,piece=roofModules.pieces[i],slot=panel.fan?roofModules.selectedFanOptions.find(s=>s.pieceIndex===i):undefined;
+      const plane=panel.plane==='single'?'':panel.plane==='unassigned'?' · confirm roof plane':' · '+panel.plane+' roof plane';
+      roofRows.push({name:piece.kind==='cut'?'Closure insulated roof panel':panel.fan?'Fan-beam insulated roof panel':'Regular insulated roof panel',
         category:'Renaissance roof panel setout',quantity:1,unit:'panel',color:project.coverRoofColor,
-        stockRecommendation:stockWidth+' ft stock × '+length.toFixed(3)+' ft sloped length; confirm factory cut',
-        notes:'P'+String(i+1).padStart(2,'0')+' · '+piece.widthIn+' in installed width'+(slot?' · '+slot.placement+' · fan center '+slot.centerIn+' in from left roof edge':'')});
+        stockRecommendation:piece.panelWidth+' ft stock × '+panel.lengthFt.toFixed(3)+' ft sloped length; confirm factory cut',
+        notes:'P'+String(i+1).padStart(2,'0')+plane+' · '+piece.widthIn+' in installed width'+(slot?' · '+slot.placement+' · fan center '+slot.centerIn+' in from '+(cover?.plan.gable?'rear':'left')+' roof edge':'')});
     }
   }
   const fixtureMaterials=roofRows.length?lighting.materials.filter(row=>row.category!=='Roof system - fan-beam allowance'):lighting.materials;
@@ -107,6 +107,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const landingBags=validLandings.reduce((sum,p)=>sum+p.bags80lb,0);
   const wood=planStudioWoodRoof(project);
   const blockers=[...(wood?.issues??[]),...(estimate.validationIssues??[]),...siteConcrete.validationIssues,...siteConcrete.finishWarnings,...lighting.issues,...(cover?.issues??[]),...screens.issues];
+  if(panelStock.some(panel=>panel.plane==='unassigned'))blockers.push('Choose a roof plane for the unassigned gable fan beams before installation.');
   if(demolition.some(item=>item.quantity===null))blockers.push('Confirm measured demolition scope and disposal before pricing existing-item removal.');
   if(landingSurface(project.values.stairLandingSurface)==='unknown'&&stairCount>0)
     blockers.push('Confirm existing grade-level landing for each stair flight before closing the project scope.');
@@ -214,7 +215,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverScreenUprightsRight:project.coverScreenUprights?.right??1,
       coverScreenUprightsRear:project.coverScreenUprights?.rear??2,
       coverScreenRailTreatment:project.coverScreenRailTreatment??'integrated-kick',
-      coverPanelSetoutJson:JSON.stringify(roofModules?.supported?{modules:roofModules.pieces,fanBeams:roofModules.selectedFanOptions}:null),
+      coverPanelSetoutJson:JSON.stringify(roofModules?.supported?{modules:roofModules.pieces,fanBeams:roofModules.selectedFanOptions,stock:panelStock}:null),
       coverWallDoorsJson:JSON.stringify(project.coverWallDoors??null),
       coverDoorEnabled:hasCover&&hasActiveScreenDoor,
       coverDoorSide:firstScreenDoor?.run.id??project.coverDoorSide??'front',

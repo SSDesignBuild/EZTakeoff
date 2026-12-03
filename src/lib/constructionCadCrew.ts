@@ -327,7 +327,7 @@ function finishSheet(ctx: CrewContext, assembly: ConstructionAssembly, materials
   noteFooter(sheet, 'BOARD CUTS / SEAMS ARE ACTUAL MODEL FOOTPRINTS. The supplier installation guide governs fastening, edge distances and thermal gaps.');
 }
 
-type CrewSupport = { tierId: string; flightId: string; id: string; vertices: Point3[] };
+type CrewSupport = { tierId: string; flightId: string; id: string; role:'beam-ply'|'saddle'; vertices: Point3[] };
 
 function visibleStairSupports(assembly: ConstructionAssembly): CrewSupport[] {
   return assembly.tiers.flatMap(tier => {
@@ -337,10 +337,11 @@ function visibleStairSupports(assembly: ConstructionAssembly): CrewSupport[] {
       if (!stair) return [];
       const proposal = planIntermediateStairProposal(tier.deck, placement, stair, tier.heightFt, tier.values, tier.id === 'L');
       const flightId = `${tier.id}-ST${(placement.sourceIndex ?? index) + 1}`;
-      return proposal.parts.filter(p => p.role === 'beam-ply').map(p => ({
-        tierId: tier.id, flightId, id: `${flightId}-${p.id}`,
+      // The stringer profile collapses equal saddle outlines at each station into one representative section.
+      return proposal.parts.flatMap(p => p.role === 'beam-ply'||(p.role==='saddle'&&p.id.endsWith('-S1')) ? [{
+        tierId: tier.id, flightId, role:p.role,id: `${flightId}-${p.id}`,
         vertices: p.vertices.map(([cross, z, station]) => ({ ...stair.at(cross, station), z })),
-      }));
+      }] : []);
     });
   });
 }
@@ -354,6 +355,7 @@ function drawStairSupportViews(sheets: ConstructionSheet[], supports: CrewSuppor
     for (const view of sheet.views ?? []) {
       if (view.clip) continue;
       for (const p of supports) {
+        if(p.role==='saddle'&&(sheet.purpose!=='stairs'||view.projection!=='profile'))continue;
         const viewId = sheet.purpose === 'stairs'
           ? `${sheet.id}-${p.flightId}-${view.projection === 'plan' ? 'PLAN' : 'PROFILE'}`
           : `${sheet.id}-${p.tierId}`;
@@ -370,7 +372,9 @@ function drawStairSupportViews(sheets: ConstructionSheet[], supports: CrewSuppor
         visible = true;
       }
     }
-    if (visible) text(sheet, 64, 657, 'DASHED HEAVY LINE UNDER STAIRS = PROPOSED SUPPORT BEAM  /  ENGINEERING REVIEW REQUIRED', 8, 'NOTES', true);
+    if (visible) text(sheet, 64, 657, sheet.purpose==='stairs'
+      ?'PROPOSED SUPPORT BEAM + STRINGER BEARING SADDLE (DASHED) / SEE INTERMEDIATE SUPPORT DETAIL FOR ENGINEERING REVIEW'
+      :'DASHED HEAVY LINE UNDER STAIRS = PROPOSED SUPPORT BEAM  /  ENGINEERING REVIEW REQUIRED', 8, 'NOTES', true);
   }
 }
 

@@ -8,6 +8,29 @@ export type ReviewOptions=Partial<Record<ReviewField,string[]>>;
 export type ReviewSession={id:string;expires_at:string;revision:number;snapshot:ConsultationProject;options:ReviewOptions;proposal:ReviewPatch;proposal_version:number;editable:boolean};
 export type ReviewLinkRow={id:string;revision:number;expires_at:string;revoked_at:string|null;opened_at:string|null;viewed_at:string|null;submitted_at:string|null;proposal:ReviewPatch;proposal_version:number;editable:boolean};
 export const REVIEW_LABELS:Record<ReviewField,string>={deckingMaterial:'Deck board',railingColor:'Railing finish',coverColor:'Patio cover frame',coverRoofColor:'Roof color',coverCeilingFinish:'Ceiling finish',coverScreenColor:'Screen frame'};
+/** Staff preflight uses category names only. The server remains authoritative. */
+export function omittedReviewScope(project:ConsultationProject):string[]{
+ const v=project.values,flag=(k:string)=>v[k]===true||v[k]==='true';
+ const saved=(k:string)=>v[k]!==undefined&&!['','[]','{}','null'].includes(String(v[k]).trim());
+ const labels:string[]=[];
+ if(project.kind!=='deck'||project.coverFamily!=='none')labels.push('Patio cover and room geometry');
+ if(flag('woodRoofEnabled'))labels.push('Wood roof, enclosure and electrical layout');
+ if(flag('multiTierEnabled'))labels.push('Lower deck tier');
+ if(['deckShape','lockedPosts','beamEdits','customBeamYs'].some(saved))labels.push('Drawn perimeter or custom framing');
+ if(Number(v.stairCount??0)>0||Number(v.stairEdgeIndex??-1)!==-1||['deckGateEntries','additionalStairs'].some(saved))labels.push('Stairs and gates');
+ if(flag('skirtingEnabled')||flag('drinkRail'))labels.push('Skirting or drink rail');
+ if(flag('houseContextEnabled')||project.photoPresent||saved('housePhotoModel'))labels.push('House and photo context');
+ if(saved('siteConcreteAreas')||saved('propertySitePlan')||saved('existingSiteItems'))labels.push('Site layout, concrete or existing items');
+ if(['lightingPostFixture','lightingPostCapFixture','lightingStairFixture','lightingDeckFixture'].some(k=>saved(k)&&v[k]!=='none')||Number(v.patioFanCount)>0||Number(v.patioCanLightCount)>0)labels.push('Fixtures and evening lighting');
+ return labels;
+}
+export function reviewLinkActivity(row:ReviewLinkRow,revision:number,now=Date.now()){
+ const active=!row.revoked_at&&Date.parse(row.expires_at)>now;
+ const changed=REVIEW_FIELDS.filter(k=>typeof row.proposal?.[k]==='string');
+ const status=row.revoked_at?'Revoked':active?'Active':'Expired';
+ const canAccept=active&&row.editable&&row.revision===revision&&row.proposal_version>0&&!!row.submitted_at&&changed.length>0;
+ return {status,changed,canAccept};
+}
 /** Only visual finish proposals. Preserve structural settings and original job revisions. */
 export function reviewOptions(project:ConsultationProject):ReviewOptions{
  const board=getDeckVisualProduct(project.values.deckingMaterial),rail=finishDockRailProduct(project.values),options:ReviewOptions={};

@@ -20,7 +20,7 @@ export function readStaffInvitation(search:string,hash:string):Invitation|null {
 
 export async function confirmStaffInvitation(auth:Pick<StaffAuth,'getUser'|'verifyOtp'|'setSession'>,invitation:Invitation|null,storage:Storage) {
   const invalid=()=>new Error('This link is invalid or has expired. Open the latest invitation or password reset email.');
-  const [savedPurpose,savedId]=(storage.getItem(marker)??'').split(':');
+  const [savedPurpose,savedId,savedPhase]=(storage.getItem(marker)??'').split(':');
   let purpose:Purpose=savedPurpose==='recovery'?'recovery':'invite',expected=savedId;
   if(invitation){
     storage.removeItem(marker);
@@ -41,8 +41,12 @@ export async function confirmStaffInvitation(auth:Pick<StaffAuth,'getUser'|'veri
   if(!expected)throw invalid();
   const {data,error}=await auth.getUser();
   if(error||data.user?.id!==expected||!data.user?.email_confirmed_at||!data.user.email||(purpose==='invite'&&!data.user.invited_at))throw invalid();
-  storage.setItem(marker,purpose+':'+expected);
-  return {id:data.user.id,email:data.user.email,purpose};
+  const passwordSaved=!invitation&&savedPhase==='password-saved';
+  storage.setItem(marker,purpose+':'+expected+(passwordSaved?':password-saved':''));
+  return {id:data.user.id,email:data.user.email,purpose,passwordSaved};
 }
 
+export function markStaffPasswordSaved(storage:Storage,recipient:{purpose:Purpose;id:string}){
+  storage.setItem(marker,recipient.purpose+':'+recipient.id+':password-saved');
+}
 export function finishStaffInvitation(storage:Storage){storage.removeItem(marker);}

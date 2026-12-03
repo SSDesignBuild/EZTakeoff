@@ -39,10 +39,10 @@ export function townCountryDrawings(g:ReturnType<typeof townCountryCover>,job:st
    const axis=fan.centerIn/12;
    segment(axis,0,axis,projection,'BEAMS');
    const edge=fan.placement==='male-offset'?x+p.widthIn/12:x;
-   dimension(sheet,at(edge,projection),at(axis,projection),30,ft(Math.abs(edge-axis))+' '+fan.placement.replace('-offset',' EDGE').toUpperCase());
+   dimension(sheet,at(Math.min(edge,axis),projection),at(Math.max(edge,axis),projection),42,ft(Math.abs(edge-axis))+' '+fan.placement.replace('-offset',' EDGE').toUpperCase());
   }
   const pt=at(x+p.widthIn/24,.7);
-  text(sheet,pt.x,pt.y,String(i+1),7,'TAGS',true,'center');
+  text(sheet,pt.x,pt.y,'P'+(i+1),8,'TAGS',true,'center');
   note('P'+(i+1)+'  '+ft(p.widthIn/12)+'  '+(fan?'Fan beam / '+fan.placement.replace('-offset',' side')+' / axis '+ft(fan.centerIn/12):p.kind==='cut'?'Cut from '+p.panelWidth+' ft stock':'Regular')+' / start '+ft(x));
  }
  for(const row of g.rows){
@@ -50,6 +50,19 @@ export function townCountryDrawings(g:ReturnType<typeof townCountryCover>,job:st
   for(const x of row.xs)rect(sheet,at(x-.125,row.station-.125).x,at(x,row.station-.125).y,.25*unit,.25*unit,'POSTS');
  }
  segment(0,projection,width,projection,'HARDWARE');
+ const dimensionStations=layout.selectedFanOptions.flatMap(f=>{
+  const panel=layout.pieces[f.pieceIndex];
+  return [f.centerIn/12,(panel.positionIn+(f.placement==='male-offset'?panel.widthIn:0))/12];
+ });
+ const stations=[0,...dimensionStations,width].sort((a,b)=>a-b);
+ const space=stations.slice(1).map((end,i)=>({start:stations[i],end})).sort((a,b)=>(b.end-b.start)-(a.end-a.start))[0];
+ const rear=at(width/2,0),front=at((space.start+space.end)/2,projection);
+ text(sheet,rear.x,rear.y-7,g.attached?'REAR HOUSE RECEIVER':'REAR EDGE',8,'TAGS',true,'center');
+ text(sheet,front.x,front.y+15,'FRONT GUTTER',8,'TAGS',true,'center');
+ for(const x of [0,width]){
+  const p=at(x,projection/2);
+  sheet.entities.push({type:'text',at:{x:p.x+(x===0?-6:9),y:p.y},text:'DRIP FASCIA',height:8,rotation:-90,layer:'TAGS',align:'center'});
+ }
  dimension(sheet,at(0,0),at(width,0),-28,ft(width)+' WIDTH');
  dimension(sheet,at(width,0),at(width,projection),-28,ft(projection)+' PROJECTION');
  const e=elevation, station=g.rows[0].station, drop=(high-low)/projection, roofAt=(z:number)=>high-drop*z;

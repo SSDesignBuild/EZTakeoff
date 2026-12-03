@@ -24,11 +24,12 @@ export function planStudioWoodRoof(project:Pick<ConsultationProject,'values'|'co
  if(!studioWoodEnabled(project.values))return null;
  const values={...project.values},c=readWoodRoof(values),issues:string[]=[];
  if(project.coverFamily!=='none')return {values,model:null,issues:['Wood roof and Renaissance cover are both selected. Choose one cover system before reviewing wood geometry or material quantities.']};
+ let stairs:ReturnType<typeof buildDeckModel>['stairPlacements']=[];
  let polygon:DeckPoint[]|null=null;delete values.woodSurfaceSignature;
  if(c.base==='deck'){
   const tier=values.woodDeckTier==='lower'?'lower':'main',deck=tier==='lower'?buildLowerTierDeckModel(values):buildDeckModel(values);
   if(!deck)return {values,model:null,issues:['Selected lower deck tier does not exist. Select an actual support surface.']};
-  polygon=deck.points;values.woodBaseY=Math.max(.35,Math.min(26,Number(tier==='lower'?values.lowerDeckHeight||values.deckHeight||5:values.deckHeight??5)));values.woodSurfaceSignature=JSON.stringify(['deck',tier,polygon,values.woodBaseY]);
+  stairs=deck.stairPlacements;polygon=deck.points;values.woodBaseY=Math.max(.35,Math.min(26,Number(tier==='lower'?values.lowerDeckHeight||values.deckHeight||5:values.deckHeight??5)));values.woodSurfaceSignature=JSON.stringify(['deck',tier,polygon,values.woodBaseY]);
  }else if(c.base==='concrete'){
   const plan=planSiteConcrete(values),area=plan.areas.find(a=>a.id===values.woodConcreteId);
   if(!area||!plan.canQuantify)return {values,model:null,issues:['Select a valid drawn concrete area for the wood structure. Existing slab bearing must be independently checked.']};
@@ -51,6 +52,14 @@ export function planStudioWoodRoof(project:Pick<ConsultationProject,'values'|'co
   // Test complete post base footprint against selected support surface, not
   // just the center. Also sample each side for concave polygons.
   const lo=Math.min(...post.vertices.map(v=>v[1])),pts=post.vertices.filter(v=>Math.abs(v[1]-lo)<1e-8).map(v=>({x:v[0],y:v[2]}));
+  const center={x:pts.reduce((n,p)=>n+p.x,0)/pts.length,y:pts.reduce((n,p)=>n+p.y,0)/pts.length};
+  for(const stair of stairs){
+   const a=stair.start,b=stair.end;if(!a||!b)continue;
+   const dx=b.x-a.x,dz=b.y-a.y,L=Math.hypot(dx,dz);if(!L)continue;
+   const ux=dx/L,uz=dz/L,half=(Math.max(...pts.map(p=>p.x))-Math.min(...pts.map(p=>p.x)))/2;
+   const station=(center.x-a.x)*ux+(center.y-a.y)*uz,normal=Math.abs((center.x-a.x)*uz-(center.y-a.y)*ux),extent=half*(Math.abs(ux)+Math.abs(uz));
+   if(station+extent>1e-5&&station-extent<L-1e-5&&normal<=extent+1e-5)issues.push(post.id+' occupies the stair opening on edge '+((stair.edgeIndex??0)+1)+'. In Wood structure, change beam support layout or record a reviewed clear-front transfer.');
+  }
   if(!pts.every((p,i)=>{const q=pts[(i+1)%pts.length];return segmentInWoodSurface(polygon!,p,q);}))issues.push(`${post.id} bearing footprint extends beyond the selected ${c.base} surface. Reposition or review an independent support.`);
  }}
  return {values,model,issues:[...new Set([...model.issues,...issues])]};

@@ -76,7 +76,7 @@ export function measuredWoodWallRuns(values:WoodValues,m:Pick<WoodRoofPlan,'conf
   if(c.mount!=='freestanding'&&along===2){const first=row[0];if(first){const receiver=m.parts.find(p=>p.kind==='ledger'||(p.kind==='existing-bearing'&&(c.shape==='lean-to'||(axis>=bounds(p).lo[0]-EPS&&axis<=bounds(p).hi[0]+EPS))));if(receiver){const a=bounds(receiver),start=c.shape==='lean-to'?a.hi[2]:c.z,end=first.lo[2]-wrap,head=eave?actualHead(first):undefined;spans.push({start,end,headA:head??top(start),headB:head??top(end)});}}}
   for(let i=1;i<row.length;i++){const a=row[i-1],b=row[i],start=a.hi[along]+wrap,end=b.lo[along]-wrap;
    const gableHeader=c.shape==='gable'&&!eave;
-   const headerY=Math.min(...row.map(p=>p.seatY??p.hi[1]));
+   const headerY=Math.min(...row.map(p=>p.seatY??p.hi[1]))-beamWrap;
    const head=(post:typeof a,pos:number)=>eave?actualHead(post):Math.min(top(pos),gableHeader?headerY:Infinity);
    const headA=head(a,start),headB=head(b,end);
    spans.push({start,end,headA,headB});}
@@ -124,6 +124,28 @@ function gableDetails(values:WoodValues,m:Pick<WoodRoofPlan,'config'|'parts'|'fa
  if(c.shape!=='gable')return {parts,issues};
  if(!m.faces.length)return {parts,issues};
  const posts=m.parts.filter(p=>p.kind==='post'||p.kind==='king-post').map(p=>({...bounds(p),id:p.id,seatY:p.postSeatY}));const centerX=c.x+c.width/2,face=ft(d.timberFaceIn),depth=ft(d.timberDepthIn);
+  const roofHead=(x:number)=>{const f=m.faces.find(f=>x>=Math.min(f.corners[0][0],f.corners[3][0])-EPS&&x<=Math.max(f.corners[0][0],f.corners[3][0])+EPS);if(!f)return NaN;const [a,,,b]=f.corners;const rd=ft(({ '2x6':5.5,'2x8':7.25,'2x10':9.25,'2x12':11.25 })[c.rafterSize]);return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])-rd*Math.hypot(1,c.pitch/12);};
+ const wrap=readWoodLayers(values);
+ const addPanel=(name:string,side:string,infill:Exclude<Infill,'open'>,pane:XY[],z:number)=>{
+    const colors={screen:'#566465','fixed-glazing':'#aac8cf',siding:wrap.trimColor,'tongue-groove':wrap.ceilingColor,coil:wrap.wrapColor};
+
+     const clean=pane.filter((p,i)=>Math.hypot(p[0]-pane[(i+1)%pane.length][0],p[1]-pane[(i+1)%pane.length][1])>EPS);
+     const area=Math.abs(clean.reduce((sum,[x,y],i)=>{const q=clean[(i+1)%clean.length];return sum+x*q[1]-y*q[0];},0))/2;
+     if(clean.length<3||area<EPS)return;
+     const xs=clean.map(p=>p[0]);
+     parts.push({id:'WI-'+name.toUpperCase()+'-'+(parts.length+1),kind:'gable-infill',description:name+' '+side+' '+(infill==='siding'?d.siding:infill)+' gable infill',section:infill,
+      ...prism(clean.map(([x,y])=>[x,y,z-.005]),clean.map(([x,y])=>[x,y,z+.005])),areaSqFt:area,lengthFt:Math.max(...xs)-Math.min(...xs),color:colors[infill]});
+ };
+ if(c.mount!=='freestanding'&&d.rearInfill!=='open'){
+  const receivers=m.parts.filter(p=>p.kind==='existing-bearing').map(bounds).sort((a,b)=>a.lo[0]-b.lo[0]);
+  if(receivers.length===3){const [left,ridge,right]=receivers,sill=Math.max(left.hi[1],right.hi[1]),z=Math.max(...receivers.map(p=>p.hi[2]))+.005;
+   for(const [side,start,end] of [['left',left.hi[0],ridge.lo[0]],['right',ridge.hi[0],right.lo[0]]] as const){
+    const pane=clipPolygon([[start,sill],[end,sill],[end,roofHead(end)],[start,roofHead(start)]],p=>p[1]-sill);
+    addPanel('rear',side,d.rearInfill,pane,z);
+   }
+   issues.push('Rear gable closure follows the three surveyed receiving faces. Verify the existing wall finish, opening clearance, flashing and attachment before fabricating panels.');
+  }
+ }
  const zc=posts.map(p=>middle(p.lo[2],p.hi[2]));const minZ=Math.min(...zc),maxZ=Math.max(...zc);
  for(const [name,z] of (c.mount==='freestanding'?[['rear',minZ],['front',maxZ]] as const:[['front',maxZ]] as const)){const row=posts.filter(p=>near(middle(p.lo[2],p.hi[2]),z)).sort((a,b)=>a.lo[0]-b.lo[0]);if(row.length!==3){issues.push(`${name} gable: expected three actual supported-ridge columns; decoration withheld.`);continue;}
   const infill=name==='front'?d.frontInfill:d.rearInfill;
@@ -132,11 +154,27 @@ function gableDetails(values:WoodValues,m:Pick<WoodRoofPlan,'config'|'parts'|'fa
   if(zlo<Math.min(...row.map(p=>p.lo[2]))-EPS||zhi>Math.max(...row.map(p=>p.hi[2]))+EPS){issues.push(`${name} gable: feature timber depth exceeds the end column depth.`);continue;}
   const transfer=name==='front'?m.parts.find(p=>p.kind==='transfer-beam'):undefined;
   const y0=transfer?bounds(transfer).hi[1]:Math.max(l.seatY??l.hi[1],r.seatY??r.hi[1]); // feature timbers above the flat-ceiling/low-beam datum
-  const roofHead=(x:number)=>{const f=m.faces.find(f=>x>=Math.min(f.corners[0][0],f.corners[3][0])-EPS&&x<=Math.max(f.corners[0][0],f.corners[3][0])+EPS);if(!f)return NaN;const [a,,,b]=f.corners;const rd=ft(({ '2x6':5.5,'2x8':7.25,'2x10':9.25,'2x12':11.25 })[c.rafterSize]);return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])-rd*Math.hypot(1,c.pitch/12);};
-  const wrap=readWoodLayers(values),postWrap=c.postWrap==='none'?0:ft(c.postWrap==='coil'?Math.min(wrap.wrapThicknessIn,.032):wrap.wrapThicknessIn);
+  const postWrap=c.postWrap==='none'?0:ft(c.postWrap==='coil'?Math.min(wrap.wrapThicknessIn,.032):wrap.wrapThicknessIn);
   // The visible existing center support is the king member. Add only the
   // requested distinct pieces; never overlay a duplicate king post.
-  const add=(description:string,poly:XY[],axis:XY)=>{const clean=poly.filter((p,i)=>!i||Math.hypot(p[0]-poly[i-1][0],p[1]-poly[i-1][1])>EPS);if(clean.length<3)return;const area=Math.abs(clean.reduce((n,p,i)=>{const q=clean[(i+1)%clean.length];return n+p[0]*q[1]-p[1]*q[0];},0))/2;if(area<EPS)return;const projection=clean.map(p=>p[0]*axis[0]+p[1]*axis[1]);parts.push({id:`WG-${name.toUpperCase()}-${parts.length+1}`,kind:'gable-detail',description,...prism(clean.map(([x,y])=>[x,y,zlo]),clean.map(([x,y])=>[x,y,zhi])),lengthFt:Math.max(...projection)-Math.min(...projection),section:`${d.timberFaceIn} x ${d.timberDepthIn} in actual`,color:d.timberColor});};
+  const add=(description:string,poly:XY[],axis:XY)=>{
+   const clean=poly.filter((p,i)=>!i||Math.hypot(p[0]-poly[i-1][0],p[1]-poly[i-1][1])>EPS);if(clean.length<3)return;
+   const area=Math.abs(clean.reduce((n,p,i)=>{const q=clean[(i+1)%clean.length];return n+p[0]*q[1]-p[1]*q[0];},0))/2;if(area<EPS)return;
+   const projection=clean.map(p=>p[0]*axis[0]+p[1]*axis[1]),lengthFt=Math.max(...projection)-Math.min(...projection);
+   const id='WG-'+name.toUpperCase()+'-'+(parts.length+1),faceAt=(z:number)=>clean.map(([x,y]):WoodPoint=>[x,y,z]);
+   parts.push({id,kind:'gable-detail',description,...prism(faceAt(zlo),faceAt(zhi)),lengthFt,section:d.timberFaceIn+' x '+d.timberDepthIn+' in actual',color:d.timberColor});
+   const upright=description.includes('upright'),finish=upright?c.postWrap:c.beamWrap;
+   if(finish==='none')return;
+   const thickness=ft(finish==='coil'?Math.min(wrap.wrapThicknessIn,.032):wrap.wrapThicknessIn),kind=upright?'post-wrap':'beam-wrap';
+   for(const [side,z,outer] of [['outer',zhi,zhi+thickness],['inner',zlo,zlo-thickness]] as const){
+    parts.push({id:id+'-WRAP-'+side.toUpperCase(),kind,description:finish.toUpperCase()+' '+description+' face wrap',...prism(faceAt(z),faceAt(outer)),lengthFt,areaSqFt:area,section:finish,color:wrap.wrapColor});
+   }
+   // The exposed lower edge of the crossbeam closes between its two face wraps.
+   if(description.endsWith('crossbeam')){const base=clean.filter(p=>Math.abs(p[1]-y0)<EPS).map(p=>p[0]);
+    if(base.length>=2){const x0=Math.min(...base),x1=Math.max(...base),underside=(y:number):WoodPoint[]=>[[x0,y,zlo-thickness],[x1,y,zlo-thickness],[x1,y,zhi+thickness],[x0,y,zhi+thickness]];
+     parts.push({id:id+'-WRAP-SOFFIT',kind,description:finish.toUpperCase()+' '+description+' underside wrap',...prism(underside(y0),underside(y0-thickness)),lengthFt:x1-x0,areaSqFt:(x1-x0)*(depth+2*thickness),section:finish,color:wrap.wrapColor});}
+   }
+  };
   for(const [side,start,end] of [['left',l.hi[0]+postWrap,k.lo[0]-postWrap],['right',k.hi[0]+postWrap,r.lo[0]-postWrap]] as const){if(end-start<face*2){issues.push(`${name} ${side}: insufficient measured gable bay for feature timbers.`);continue;}
    const sill=transfer?y0:y0+face;
    const crossbeam:XY[]=[[start,y0],[end,y0],[end,sill],[start,sill]];
@@ -156,17 +194,7 @@ function gableDetails(values:WoodValues,m:Pick<WoodRoofPlan,'config'|'parts'|'fa
     if(dy>EPS){const axis:XY=[dx/length,dy/length];member(tied?'tied king-post brace':'raised king-post brace',p=>(p[1]-origin[1])*axis[0]-(p[0]-inner)*axis[1],axis);}
     else issues.push(name+' '+side+': increase pitch or reduce the timber face to fit the selected brace.');
    }
-   if(infill!=='open'){
-    const colors={screen:'#566465','fixed-glazing':'#aac8cf',siding:wrap.trimColor,'tongue-groove':wrap.ceilingColor,coil:wrap.wrapColor};
-    for(const pane of panes){
-     const clean=pane.filter((p,i)=>Math.hypot(p[0]-pane[(i+1)%pane.length][0],p[1]-pane[(i+1)%pane.length][1])>EPS);
-     const area=Math.abs(clean.reduce((sum,[x,y],i)=>{const q=clean[(i+1)%clean.length];return sum+x*q[1]-y*q[0];},0))/2;
-     if(clean.length<3||area<EPS)continue;
-     const xs=clean.map(p=>p[0]);
-     parts.push({id:'WI-'+name.toUpperCase()+'-'+(parts.length+1),kind:'gable-infill',description:name+' '+side+' '+(infill==='siding'?d.siding:infill)+' gable infill',section:infill,
-      ...prism(clean.map(([x,y])=>[x,y,z-.005]),clean.map(([x,y])=>[x,y,z+.005])),areaSqFt:area,lengthFt:Math.max(...xs)-Math.min(...xs),color:colors[infill]});
-    }
-   }
+   if(infill!=='open')for(const pane of panes)addPanel(name,side,infill,pane,z);
   }
  }
  issues.push('Verify the gable crossbeam, decorative joinery and fastening against the project detail. The selected ridge support provides the structural bearing.');return {parts,issues};}
@@ -305,6 +333,7 @@ export function planWoodCoordination(values:WoodValues,m:Pick<WoodRoofPlan,'conf
  if(c.enclosure==='screen'&&runs.length){const result=screenWallMaterials(project,runs,[],c.baseY);materials.push(...result.materials.map(p=>({...p,category:'Wood roof / screen / '+p.category})));issues.push(...result.issues);}
  const gableTimbers=gable.parts.filter(p=>p.kind==='gable-detail');
  for(const panel of gable.parts.filter(p=>p.kind==='gable-infill'))row(panel.description,'gable infill',panel.areaSqFt??0,'sq ft','Net face area between timbers',panel.id+'; confirm panel stock, frame deductions and fastening.',panel.color);
+ for(const p of gable.parts.filter(p=>p.kind==='beam-wrap'||p.kind==='post-wrap'))row(p.description,'gable finish wraps',p.areaSqFt??0,'sq ft','Net face area',p.id+'; confirm trim stock and seam detail.',p.color);
  for(const p of gableTimbers)row(p.description,'gable feature cuts',1,'piece',`${p.section}; ${(p.lengthFt*12).toFixed(3)} in long point`,p.id+'; reviewed joinery required.',p.color);
  if(gableTimbers.length&&schedule&&d.scheduleRef&&d.finishFastenerSku&&d.fastenersPerTimber)row(d.finishFastenerSku,'supplied gable finish fastener allowance',gableTimbers.length*d.fastenersPerTimber,'ea',`${d.fastenersPerTimber} per measured feature member`,d.scheduleRef+'; verify actual connection schedule.');
  else if(gableTimbers.length)issues.push('No current reviewed decorative timber fastening schedule; quantity withheld.');

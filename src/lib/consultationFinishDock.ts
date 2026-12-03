@@ -1,3 +1,4 @@
+import { projectConstructionPreferences } from './constructionPreferences';
 import { hasScreenWalls,hasSunroomWalls } from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { buildDeckModel, buildLowerTierDeckModel } from './deckModel';
@@ -238,6 +239,18 @@ export function getOverheadAddonFinish(values:FinishDockValues,kind:'fan'|'can-l
   const fan=kind==='fan';
   if(!(Number(values[fan?'patioFanCount':'patioCanLightCount'])>0))return '';
   return text(values[fan?'patioFanFinish':'patioCanLightFinish'],fan?'black':'white');
+}
+
+export function selectStudioWoodRoof(project:ConsultationProject):Partial<ConsultationProject>{
+  const v=project.values;
+  if(flag(v.woodRoofEnabled)&&project.coverFamily==='none')return {};
+  const deck=buildDeckModel(v);
+  const enclosure=project.coverFamily!=='none'&&hasSunroomWalls(project)?'sunroom':
+    project.coverFamily!=='none'&&hasScreenWalls(project)?'screen':v.woodEnclosure??'none';
+  return {coverFamily:'none',kind:'deck',values:{...projectConstructionPreferences({}),
+    woodBase:'deck',woodOriginX:deck.minX,woodOriginZ:deck.minY,
+    woodWidthFt:Math.max(4,Math.min(48,deck.maxX-deck.minX)),woodDepthFt:Math.max(4,Math.min(40,deck.maxY-deck.minY)),
+    woodBaseY:Number(v.deckHeight??5),woodRakeFt:0,...v,woodEnclosure:enclosure,woodRoofEnabled:true}};
 }
 
 export function coverFinishStyleIssue(project:ConsultationProject,id:CoverFamily):string|undefined {

@@ -22,7 +22,7 @@ import { ConsultationCloudPanel } from './ConsultationCloudPanel';
 import { ConsultationFinishDock } from './ConsultationFinishDock';
 import { ConsultationDetailsPanel, type ConsultationDetailSection } from './ConsultationDetailsPanel';
 import { openConsultationInTakeoff } from '../lib/consultationTakeoffBridge';
-import { finishDockDetailSection } from '../lib/consultationFinishDock';
+import { finishDockDetailSection,selectStudioWoodRoof } from '../lib/consultationFinishDock';
 import './ConsultationWorkbench.css';
 
 const Live3D=lazy(()=>import('./Consultation3D').then((module)=>({default:module.Consultation3D})));
@@ -165,6 +165,11 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     setLayoutMode(mode);changeStep('layout');
   };
   const requestDetails=(section:string)=>{
+    if(section==='wood'){
+      const patch=selectStudioWoodRoof(project);
+      if(patch.values)onChange(patch);
+      setInspectorSection('wood');return;
+    }
     if(section==='view-screen'||section==='view-sunroom'){
       setInspectorSection(section==='view-screen'?'screen':'sunroom');
       return;
@@ -442,7 +447,7 @@ export function ConsultationStudio(){
   return <div className={'consultations-shell studio-workspace'+(project?' studio-workspace--editing':'')}>
     <div className={project?'studio-workspace-strip':'consultations-banner'}>
       {project?<button type="button" className="ghost-btn small-btn" onClick={()=>navigate('/consultation')}>← All consultations</button>:
-      <div><p className="eyebrow">Client projects</p><h2>Sales Consultation Studio</h2>
+      <div><h2>Sales Consultation Studio</h2>
         <p className="muted">Open a saved design or start a consultation.</p></div>}
       <div className="consultations-banner-actions">
         <button type="button" className="primary-btn small-btn" disabled={creating} onClick={create}>+ New consultation</button>
@@ -458,12 +463,11 @@ export function ConsultationStudio(){
       <section className="consultation-list">
         <div className="consultation-list-heading">
           <h3>Saved consultations</h3>
-          <input type="search" aria-label="Search consultations" placeholder="Search customer or address" value={search} onChange={(e)=>setSearch(e.target.value)}/>
+          {projects.length>0&&<input type="search" aria-label="Search consultations" placeholder="Search customer or address" value={search} onChange={(e)=>setSearch(e.target.value)}/>}
         </div>
         {projects.length===0&&<div className="consultation-empty">
           <strong>No consultations created yet</strong>
           <p>Start a new project to upload the house photo, draw a deck, configure products and preview it in 3D.</p>
-          <button type="button" className="secondary-btn" disabled={creating} onClick={create}>Start first consultation</button>
         </div>}
         {projects.length>0&&matchingProjects.length===0&&<div className="consultation-empty" role="status">
           <strong>No consultations match your search</strong>

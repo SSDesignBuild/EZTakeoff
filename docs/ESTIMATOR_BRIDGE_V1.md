@@ -54,7 +54,7 @@ Studio preloads leads using Estimator's `sns_ghl_customer_quickfill_v404`, filte
 
 ## Matching the Mac mini Estimator release
 
-The supplied v1.0.61 build436 archive contains React source and an iOS Xcode project. Its main React module implements `buildQuoteLineRows`, `saveQuote`, and `loadQuote`, and reads saved cash/financing price fields. Studio's quote-design reopen URL was absent from that module. Confirm the archive checksum with the Mac mini build before editing Estimator.
+The supplied v1.0.61 build436 archive contains React source and an iOS Xcode project. Its main React module implements `buildQuoteLineRows`, `saveQuote`, and `loadQuote`, and reads saved cash/financing price fields. Studio's quote-design reopen URL was absent from that module. The private archive SHA-256 is `749fcc290d05a3e245462724feb242945db2d11ffebbffbbfb89828fb368052a`. Retrieve the owner’s build436 Mac-ready archive from their private OneDrive and compare it with the Mac mini build before editing Estimator.
 
 1. Keep Estimator's authenticated quick-fill and eligible-quote lookup for the consultation. Keep the returned contact, rep, quote, design ID and revision together.
 2. For automatic creation/repricing, have **Estimator** expose its reviewed quote creation and calculation path to the authenticated rep. Match each supported EZTakeoff service and SKU to its Estimator pricing input. Submit an expected design revision and an idempotency key so retrying a save cannot create a second quote. Return the quote ID, priced revision, and any unmapped items. Show stale prices after a revision change only as history.

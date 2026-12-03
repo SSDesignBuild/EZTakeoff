@@ -5,7 +5,7 @@ import {townCountryDrawings} from '../lib/townCountryDrawings';
 import type {townCountryCover} from '../lib/townCountryCover';
 
 export function TownCountrySheets({values,geometry}:{values:Record<string,string|number|boolean>;geometry:ReturnType<typeof townCountryCover>}){
- const [open,setOpen]=useState(false),[index,setIndex]=useState(0);
+ const [open,setOpen]=useState(false),[index,setIndex]=useState(0),[actualSize,setActualSize]=useState(false);
  const set=open?townCountryDrawings(geometry,String(values.poJobName??'Town & Country patio cover')):null;
  function download(format:'pdf'|'dxf'){
   if(!set)return;
@@ -19,8 +19,11 @@ export function TownCountrySheets({values,geometry}:{values:Record<string,string
    {set&&<><div className="preview-toolbar"><label>Drawing<select value={index} onChange={e=>setIndex(Number(e.target.value))}>
      {set.sheets.map((s,i)=><option key={s.id} value={i}>{s.id} · {s.title}</option>)}
    </select></label>
+   <button type="button" className="ghost-btn small-btn" aria-pressed={actualSize} onClick={()=>setActualSize(!actualSize)}>Actual size</button>
    <button type="button" className="ghost-btn small-btn" onClick={()=>download('pdf')}>Download PDF</button>
    <button type="button" className="ghost-btn small-btn" onClick={()=>download('dxf')}>Download DXF</button></div>
-   <div className="cad-sheet-preview" dangerouslySetInnerHTML={{__html:constructionSheetSvg(set.sheets[index],[])}}/></>}
+   <div className="cad-sheet-preview" tabIndex={0} aria-label={set.sheets[index].title}>
+     <div style={{width:actualSize?set.sheets[index].width:'100%'}} dangerouslySetInnerHTML={{__html:constructionSheetSvg(set.sheets[index],[]).replace('<svg ','<svg style="display:block;width:100%;height:auto" ')}}/>
+   </div></>}
  </details>;
 }

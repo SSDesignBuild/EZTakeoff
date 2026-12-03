@@ -1,7 +1,7 @@
 import {planRenaissanceGableTrusses} from './renaissanceGableGeometry';
 import {PCA_3068} from './pcaScreenDoorGeometry';
 import {planDolceScreenProfile} from './renaissanceDetailGeometry';
-import {studioRoofPanelLayout} from './studioOverheadLayout';
+import {studioRoofPanelLayout,studioPanelStock} from './studioOverheadLayout';
 import {screenEntriesForRun,screenRunPieces,screenWallClearanceOffset} from './screenWallScope';
 import { wallTreatment,wallUprights,wallOpenView } from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
@@ -62,6 +62,9 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   const insulatedPanelFamily = ['solid-studio', 'solid-truss-ends', 'full-trusses'].includes(product.family);
   const panelSpanFt = plan.gable ? plan.roofProjectionFt : plan.roofWidthFt;
   const panelLayout = insulatedPanelFamily ? studioRoofPanelLayout(project, panelSpanFt) : null;
+  const lighting = planLightingAddons(project), ceiling = lighting.fixtures.filter(f => f.mounting === 'ceiling');
+  const panels=panelLayout?studioPanelStock(project,plan,panelLayout,lighting.fixtures):[];
+  if(panels.some(p=>p.plane==='unassigned'))issues.push('Choose a roof plane for each unassigned gable fan beam before installation.');
   if (panelLayout && !panelLayout.supported) warnings.push('Insulated roof panel setout is outside the inch-based 2/4-ft module range; obtain a supplier panel layout before installation.');
   const minX = Math.min(deck.minX, roof.left), maxX = Math.max(deck.maxX, roof.right);
   const minY = Math.min(deck.minY, roof.rear), maxY = Math.max(deck.maxY, roof.front);
@@ -102,18 +105,21 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
       if (selected && piece.kind === 'fan-beam') {
         const beamIndex = String(panelLayout.selectedFanOptions.findIndex(slot => slot.pieceIndex === i) + 1).padStart(2, '0');
         const beamId = 'E-FAN-BEAM-' + beamIndex, beamStationFt = selected.centerIn / 12;
-        const beamStart = plan.gable ? at(roof.left, roof.rear + beamStationFt) : at(roof.left + beamStationFt, roof.rear);
-        const beamEnd = plan.gable ? at(roof.right, roof.rear + beamStationFt) : at(roof.left + beamStationFt, roof.front);
-        partLine(overview, beamStart, beamEnd, beamId, 'BEAMS', 1.8);
-        partIds.push(beamId);
+        for(const p of panels.filter(p=>p.pieceIndex===i&&p.fan&&p.plane!=='unassigned')){
+          const id=plan.gable?beamId+'-'+p.plane.toUpperCase():beamId;
+          const beamStart=plan.gable?at(p.plane==='right'?cover.xMid:roof.left,roof.rear+beamStationFt):at(roof.left+beamStationFt,roof.rear);
+          const beamEnd=plan.gable?at(p.plane==='left'?cover.xMid:roof.right,roof.rear+beamStationFt):at(roof.left+beamStationFt,roof.front);
+          partLine(overview,beamStart,beamEnd,id,'BEAMS',1.8);partIds.push(id);
+        }
         const insetIn = Math.min(selected.centerIn - piece.positionIn, piece.positionIn + piece.widthIn - selected.centerIn);
         const referenceFt = placement === 'male-offset' ? endFt : startFt;
+        const referenceCross=plan.gable?roof.left+plan.roofWidthFt*.17:roof.rear+plan.roofProjectionFt*.26;
         const dimensionA = plan.gable
-          ? at(centerCross, roof.rear + referenceFt)
-          : at(roof.left + referenceFt, centerCross);
+          ? at(referenceCross, roof.rear + referenceFt)
+          : at(roof.left + referenceFt, referenceCross);
         const dimensionB = plan.gable
-          ? at(centerCross, roof.rear + beamStationFt)
-          : at(roof.left + beamStationFt, centerCross);
+          ? at(referenceCross, roof.rear + beamStationFt)
+          : at(roof.left + beamStationFt, referenceCross);
         dimension(overview, dimensionA, dimensionB, plan.gable ? 11 : -11, ft(insetIn / 12) + ' BEAM INSET');
         labelStation = placement === 'female-offset' ? startFt + piece.widthIn / 12 * .72
           : placement === 'male-offset' ? startFt + piece.widthIn / 12 * .28
@@ -170,7 +176,6 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     if(layout.doorBlocked)issues.push(id+': screen entry does not fit.');
   }
   for(const corner of cover.corners){partIds.push(corner.id);outline(overview,corner.footprint.map(p=>at(...p)),corner.id,'POSTS');}
-  const lighting = planLightingAddons(project), ceiling = lighting.fixtures.filter(f => f.mounting === 'ceiling');
   ceiling.forEach((fixture, i) => {
     const [x, , y] = fixture.position, p = at(x, y), id = 'E-L' + String(i + 1).padStart(2, '0'); partIds.push(id);
     overview.entities.push({ type: 'circle', center: p, radius: Math.max(2.5, fixture.sizeFt[0] * factor / 2), layer: 'HARDWARE', sourcePartId: id, graphicRole: 'part-outline' });
@@ -180,12 +185,14 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     'PANEL MODULE SCHEDULE: ' + panelLayout.pieces.map((piece, i) => {
       const id = 'P' + String(i + 1).padStart(2, '0');
       const selected = panelLayout.selectedFanOptions.find(slot => slot.pieceIndex === i);
-      const kind = piece.kind === 'fan-beam' ? 'FAN BEAM' : piece.kind === 'cut' ? 'CUT CLOSURE' : 'REGULAR';
+      const fans=panels.filter(p=>p.pieceIndex===i&&p.fan);
+      const kind = fans.length ? 'FAN BEAM'+(plan.gable?' ('+fans.map(p=>p.plane.toUpperCase()).join(' + ')+')':'') : piece.kind === 'cut' ? 'CUT CLOSURE' : 'REGULAR';
       const side = selected?.placement === 'female-offset' ? ' / FEMALE SIDE / 1 FT INSET'
         : selected?.placement === 'male-offset' ? ' / MALE SIDE / 1 FT INSET'
           : selected?.placement === 'centered' ? ' / CENTERED' : '';
-      return id + ' ' + ft(piece.widthIn / 12) + ' ' + kind + side;
+      return id + ' ' + ft(piece.widthIn / 12) + ' ' + kind + (fans.length?side:'');
     }).join('; '),
+    ...(plan.gable?['Each station has two separate ridge-to-eave panels. Fan supports end at the ridge on the stated roof plane. See the material setout for the complementary regular panels.']:[]),
     'Module widths use the shared Admin 2-ft / 4-ft panel rules; closure panels are cut to the shown width. Fan slots: 2-ft panels center only; 4-ft panels center or offset 12 in from the selected side.',
   ] : panelLayout ? ['Panel module setout requires a supplier layout because this span is outside the supported inch-based 2/4-ft rules.'] : [];
   notes(overview, 'SETOUT BASIS', [

@@ -12,6 +12,7 @@ for(const shape of ['lean-to','gable'])for(const ceiling of ['none','tongue-groo
 for(const style of ['none','tied-kingpost','queen-king-post']){
  const v={...base,woodGableEnd:style,woodFrontGableInfill:'fixed-glazing',woodRearGableInfill:'siding',woodClosureSiding:'board-and-batten',woodEnclosure:'screen'};
  const m=planWoodRoof(v),panels=m.parts.filter(p=>p.kind==='gable-infill');assert.ok(panels.length>=4);panels.forEach(checkSolid);
+ const wraps=m.coordination.parts.filter(p=>p.kind==='beam-wrap'||p.kind==='post-wrap');assert.ok(wraps.some(p=>p.description.endsWith('crossbeam underside wrap')));wraps.forEach(checkSolid);
  for(const panel of panels){assert.ok(panel.areaSqFt>0);assert.ok(m.coordination.materials.some(r=>r.notes.startsWith(panel.id+';')&&Math.abs(r.quantity-panel.areaSqFt)<1e-6));}
  assert.ok(panels.filter(p=>p.id.includes('REAR')).every(p=>p.description.includes('board-and-batten')));assert.ok(panels.filter(p=>p.id.includes('FRONT')).every(p=>p.section==='fixed-glazing'));
  assert.ok(m.coordination.runs.some(r=>r.id.startsWith('front:')));assert.equal(panels.length,buildWoodRoofReviewDrawings(v,m).assemblyPartIds.filter(id=>id.startsWith('WI-')).length);

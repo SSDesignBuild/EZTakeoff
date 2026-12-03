@@ -55,6 +55,32 @@ assert.equal(panelOverview.entities.filter(e => e.type === 'line' && String(e.so
 assert.equal(panelOverview.entities.filter(e => e.type === 'dimension' && e.label.includes('BEAM INSET')).length, 2, 'Both selected fan-beam slot insets are dimensioned');
 assert.ok(panelOverview.entities.some(e => e.type === 'text' && e.text.includes('PANEL MODULE SCHEDULE')), 'E101 includes a readable panel module schedule');
 assert.equal(panelOverview.entities.filter(e => e.type === 'line' && String(e.sourcePartId).startsWith('E-GUTTER-')).length, 3, 'Renaissance plan identifies the front and two side gutters');
+for(const scenario of [
+ {fixtureCount:0,spare:'left',expected:'left'},
+ {fixtureCount:0,spare:'right',expected:'right'},
+ {fixtureCount:0,spare:'unassigned',expected:null},
+ {fixtureCount:1,spare:'unassigned',expected:'fixture'},
+]){
+ const v={...panelValues,fanBeamCount:1,patioFanCount:scenario.fixtureCount,gableSpareFanPlane:scenario.spare};
+ const p={...panelProject,values:v,coverRoofStyle:'gable',coverHeightFt:11};
+ const h=createEstimateHandoff(p),d=buildProjectConstructionDrawingSet(v,[],{mode:'crew',project:p});
+ const {stock,modules}=JSON.parse(h.selections.coverPanelSetoutJson);
+ const measured=planRenaissanceCoverWalls(buildDeckModel(v),p,[0,0],5).plan;
+ const len=Math.hypot(measured.roofWidthFt/2,measured.ridgeTopFt-measured.backTopFt);
+ assert.equal(stock.length,2*modules.length,'one panel on each parallel roof plane per module');
+ assert.ok(stock.every(row=>Math.abs(row.lengthFt-len)<1e-8));
+ const rows=h.materials.filter(r=>r.category==='Renaissance roof panel setout');
+ assert.equal(rows.reduce((n,r)=>n+r.quantity,0),stock.length);
+ assert.equal(rows.filter(r=>r.name==='Fan-beam insulated roof panel').length,1);
+ assert.ok(!h.materials.some(r=>r.category==='Roof system - fan-beam allowance'),'no duplicate fixture panel');
+ const e=d.sheets.find(s=>s.id==='E101');
+ const axes=e.entities.filter(a=>a.type==='line'&&a.sourcePartId?.startsWith('E-FAN-BEAM'));
+ if(!scenario.expected){assert.equal(axes.length,0);assert.ok(d.issues.some(i=>i.includes('unassigned gable')));continue;}
+ const plane=scenario.expected==='fixture'?h.addOns.fixtures.find(f=>f.category==='fan').panelSupport.plane:scenario.expected;
+ assert.equal(stock.find(row=>row.fan).plane,plane);assert.equal(axes.length,1);
+ assert.ok(axes[0].sourcePartId.endsWith(plane.toUpperCase()));
+ assert.ok(Math.abs(Math.abs(axes[0].b.x-axes[0].a.x)*e.scale/72-measured.roofWidthFt*6)<.0001,'axis terminates at ridge');
+}
 if (process.env.CAD_QA_DIR) {
   const dir = path.resolve(process.env.CAD_QA_DIR); fs.mkdirSync(dir, {recursive:true});
   fs.writeFileSync(path.join(dir, 'construction-enclosure.pdf'), pdf);

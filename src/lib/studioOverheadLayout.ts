@@ -2,6 +2,8 @@ import {buildPatioPanelLayout} from './patioLayout';
 import {planInsulatedRoofPanels} from './renaissanceRoofGeometry';
 import type {ConsultationProject} from './consultationProject';
 import type {RoofPanelLayout} from './renaissanceRoofGeometry';
+import type {RenaissanceFramePlan} from './renaissanceManufacturer';
+import type {LightingFixture} from './lightingAddons';
 export type FixturePoint=readonly [number,number];
 
 /** Same inch-accurate 2/4-ft modules, closure cuts, and discrete fan slots as
@@ -34,6 +36,32 @@ export function studioRoofPanelLayout(project:ConsultationProject,width:number,f
  return {...studioFanBeamLayout(width,count,preferred,selections),fixtureCount,count};
 }
 
+export function studioPanelStock(project:ConsultationProject,plan:RenaissanceFramePlan,layout:ReturnType<typeof studioRoofPanelLayout>,fixtures:readonly LightingFixture[]){
+ type Plane='left'|'right'|'single'|'unassigned';
+ const panels:{pieceIndex:number;plane:Plane;fan:boolean;lengthFt:number}[]=[];
+ if(!layout.supported)return panels;
+ const lengthFt=plan.gable?Math.hypot(plan.roofWidthFt/2,plan.ridgeTopFt-plan.backTopFt):plan.roofProjectionFt*Math.hypot(1,plan.pitchInPerFt/12);
+ const occupied=new Map<number,Set<Plane>>();
+ for(const f of fixtures){
+  const p=f.panelSupport;if(!p)continue;
+  const planes=occupied.get(p.pieceIndex)??new Set<Plane>();planes.add(p.plane);occupied.set(p.pieceIndex,planes);
+ }
+ const active=[...occupied.values()].reduce((n,planes)=>n+planes.size,0);
+ let spare=Math.max(0,layout.selectedFanOptions.length-active);
+ for(const [i] of layout.pieces.entries()){
+  const selected=layout.selectedFanOptions.some(slot=>slot.pieceIndex===i);
+  if(!plan.gable){panels.push({pieceIndex:i,plane:'single',fan:selected,lengthFt});continue;}
+  const planes=occupied.get(i)??new Set<Plane>();
+  if(selected&&!planes.size&&spare>0){
+   spare--;
+   const side=project.values.gableSpareFanPlane;
+   if(side==='left'||side==='right')planes.add(side);
+   else {panels.push({pieceIndex:i,plane:'unassigned',fan:true,lengthFt},{pieceIndex:i,plane:'unassigned',fan:false,lengthFt});continue;}
+  }
+  for(const plane of ['left','right'] as const)panels.push({pieceIndex:i,plane,fan:planes.has(plane),lengthFt});
+ }
+ return panels;
+}
 export function studioRoofModules(project:ConsultationProject,width:number){
  const panel=project.coverFamily!=='Fresco';
  return panel?studioRoofPanelLayout(project,width).roof:planInsulatedRoofPanels(width,48);

@@ -1,3 +1,4 @@
+import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
 import { lazy,Suspense,useEffect,useMemo,useState,type Dispatch,type SetStateAction } from 'react';
 import { Link,useParams,useSearchParams } from 'react-router-dom';
 import { FieldRenderer } from '../components/FieldRenderer';
@@ -35,7 +36,7 @@ function LocalServiceWorkspace({service}:{service:ServiceDefinition}){
   useEffect(()=>{
     if(!needsDefaults)return;
     let current=true;
-    import('../lib/companyConstructionDefaults').then(module=>module.companyConstructionDefaults())
+    companyConstructionDefaults()
       .then(result=>{if(current)setDefaults(result?.preferences??null);})
       .catch(()=>{if(current)setError(true);});
     return ()=>{current=false;};

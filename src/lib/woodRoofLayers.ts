@@ -315,8 +315,16 @@ export function addWoodRoofLayers(values:WoodValues,c:Frame,faces:WoodRoofFace[]
         const ring=(drop:number)=>acrossSlope?[point(a,u,drop),point(b,u,drop),point(b,v,drop),point(a,v,drop)]:
           [point(u,a,drop),point(v,a,drop),point(v,b,drop),point(u,b,drop)];
         const length=(v-u)/(acrossSlope?1:cos),width=(b-a)/(acrossSlope?cos:1);
+        const lower=ring(surface.verticalThickness),upper=ring(0);let solid=prism(lower,upper);
+        if(c.ceiling==='tongue-groove'){
+         const run=(left:number,right:number)=>{const a=lower[left],b=lower[right],f=Math.min(.2,.0625/12/Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]));
+          const into=(t:number)=>a.map((v,i)=>v+t*(b[i]-v)) as WoodPoint;
+          const shoulder=(p:WoodPoint):WoodPoint=>[p[0],p[1]+Math.min(.0625/12,surface.verticalThickness/4),p[2]];
+          return [upper[left],upper[right],shoulder(b),into(1-f),into(f),shoulder(a)];};
+         solid=acrossSlope?prism(run(0,1),run(3,2)):prism(run(0,3),run(1,2));
+        }
         add('ceiling',c.ceiling==='tongue-groove'?'Sloped tongue-and-groove ceiling board':'Sloped vinyl beadboard ceiling panel',
-          prism(ring(surface.verticalThickness),ring(0)),length,`${fmt(width)} effective face / ${d.ceilingThicknessIn} in`,d.ceilingColor,width*length);
+          solid,length,`${fmt(width)} effective face / ${d.ceilingThicknessIn} in`,d.ceilingColor,width*length);
       }
     }
   }

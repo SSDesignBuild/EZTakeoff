@@ -21,6 +21,8 @@ export function StudioRoofPanelControls({project, spanFt, onChange}: {
       {[0,1,2,3,4].map(n => <option key={n} value={n} disabled={n < fixtureCount}>{n}</option>)}
     </select></label>
     {fixtureCount > 0 && <small>{fixtureCount} ceiling fan{fixtureCount === 1 ? '' : 's'} selected in Lighting.</small>}
+    {project.coverRoofStyle==='gable'&&count>0&&<label>Gable plane for beams without a placed fan<select value={String(values.gableSpareFanPlane??'unassigned')}
+      onChange={e=>save({gableSpareFanPlane:e.target.value})}><option value="unassigned">Choose before installation</option><option value="left">Left roof plane</option><option value="right">Right roof plane</option></select></label>}
     {layout.supported ? layout.selectedFanOptions.map((beam, index) =>
       <label key={index}>Fan beam {index + 1}<select value={beam.centerIn} onChange={e => {
         const selected = layout.fanOptions.find(slot => slot.centerIn === Number(e.target.value));

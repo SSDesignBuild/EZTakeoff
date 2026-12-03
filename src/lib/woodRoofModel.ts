@@ -110,7 +110,8 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
   return {config:c,parts,contacts,faces,materials,issues:[...new Set([...issues,...coordination.issues])],notes,areaSqFt:0,coordination,sheathingFasteners:[],proposedSheathingFasteners:[],edgePlan:{edges:[],materials:[],issues:[],notes:[]},drainage:[],footprint:[[c.x,c.z],[c.x+W,c.z],[c.x+W,c.z+D],[c.x,c.z+D]]};
  }
  const detail=readWoodTransfer(values),currentSchedule=!!(c.approvedRef&&c.species&&c.grade&&String(values.woodDesignLoads??'').trim()&&String(values.woodJurisdiction??'').trim()&&c.scheduleKey===woodScheduleKey(values));
- const clearFront=c.shape==='gable'&&detail.requested&&currentSchedule&&!!detail.reference&&!!detail.product&&detail.spanFt>=W-ps&&detail.depthIn>0&&detail.faceIn>0&&detail.plies*detail.faceIn<=ps*12&&c.postBearing==='top';
+ const spansCoverRidge=c.rafterSpan>=W/2-half&&Math.min(c.beamSpan,c.ridgeSpan)>=(D-2*half)/c.bays;
+ const clearFront=c.shape==='gable'&&detail.requested&&currentSchedule&&spansCoverRidge&&!!detail.reference&&!!detail.product&&detail.spanFt>=W-ps&&detail.depthIn>0&&detail.faceIn>0&&detail.plies*detail.faceIn<=ps*12&&c.postBearing==='top';
  if(c.shape==='gable'&&detail.requested&&!clearFront)issues.push('Front ridge column retained. In Clear front gable, enter the reviewed transfer section, product, connection detail and allowable centerline span. Use top bearing, fit the ply pack on the end posts and record the current reviewed roof schedule.');
  const local=(x:number,y:number,z:number):WoodPoint=>[x+c.x,y+c.baseY,z+c.z];
  const add=(kind:WoodPartKind,description:string,vertices:WoodPoint[],lengthFt:number,section:string,color='#b99566',faceList=FACES,areaSqFt?:number)=>{const part:WoodSolid={id:'W-'+kind.toUpperCase()+'-'+String(parts.filter(p=>p.kind===kind).length+1).padStart(3,'0'),kind,description,vertices:vertices.map(v=>local(...v)),faces:faceList,lengthFt,section,color,areaSqFt};parts.push(part);return part;};
