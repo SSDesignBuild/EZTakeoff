@@ -29,6 +29,7 @@ import { finishDockDetailSection,selectStudioWoodRoof } from '../lib/consultatio
 import { WorkspaceIcon } from './WorkspaceIcon';
 import './ConsultationWorkbench.css';
 const HouseDepthPreview=lazy(()=>import('./HouseDepthPreview'));
+const tierAmount=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 
 const Live3D=lazy(()=>import('./Consultation3D').then((module)=>({default:module.Consultation3D})));
 type Step='photo'|'layout'|'options'|'render';
@@ -419,7 +420,10 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
               <input type="radio" name={'tier-'+project.id} checked={project.estimatingResponse?.selectedTierId===tier.id}
                 onChange={()=>onChange({estimatingResponse:{...project.estimatingResponse!,selectedTierId:tier.id}})}/>
               <span><strong>{tier.name}</strong><small>{tier.scope.slice(0,180)}</small></span>
-              <strong>{tier.price.toLocaleString('en-US',{style:'currency',currency:'USD'})}</strong>
+              <span className="consultation-tier-totals">
+                <span><small>Cash total</small><strong>{tierAmount.format(tier.price)}</strong></span>
+                {tier.financingPrice!=null&&<span><small>Financing total</small><strong>{tierAmount.format(tier.financingPrice)}</strong></span>}
+              </span>
             </label>)}
             {currentTier&&<div className="consultation-accepted-scope">
               <h5>Selected scope · {currentTier.name}</h5>

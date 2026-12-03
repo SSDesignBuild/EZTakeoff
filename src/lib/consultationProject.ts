@@ -97,7 +97,7 @@ export interface ConsultationProject {
   estimatingResponse: EstimateResponse | null;
 }
 export interface EstimateTier {
-  id: string; name: string; price: number; currency: 'USD';
+  id: string; name: string; price: number; financingPrice?: number; currency: 'USD';
   scope: string; includedOptions: string[];
 }
 export interface EstimateResponse {

@@ -322,7 +322,10 @@ describe('EZTakeoff browser release gate',()=>{
    if(u.pathname.endsWith('/sns_design_image_state_v1')){
     expect(req.body).deep.eq({p_design:id,p_revision:1});return req.reply({body:JSON.stringify(imageUploads?'ready':'pending'),headers:{'content-type':'application/json'}});
    }
-   if(u.pathname.endsWith('/sns_read_design_price_v1'))return req.reply({schemaVersion:1,projectId:id,requestRevision:savedDesign.design_json.revision,externalEstimateId:quote,quotedAt:savedDesign.design_json.updatedAt,tiers:[{id:'tier5',name:'5%',currency:'USD',scope:'Saved Estimator cash quote',price:1234.56}]});
+   if(u.pathname.endsWith('/sns_read_design_price_v1'))return req.reply({schemaVersion:1,projectId:id,requestRevision:savedDesign.design_json.revision,externalEstimateId:quote,quotedAt:savedDesign.design_json.updatedAt,tiers:[
+    {id:'tier5',name:'5%',currency:'USD',scope:'Saved Estimator cash quote',price:1234.56,financingPrice:1391.82},
+    {id:'tier7_5',name:'7.5%',currency:'USD',scope:'Offered Estimator cash quote',price:1294.19,financingPrice:1473.68}
+   ]});
    expect(u.pathname).to.match(/\/quote_designs$/);
    if(u.searchParams.has('id')){
     targetedReads++;
@@ -364,6 +367,16 @@ describe('EZTakeoff browser release gate',()=>{
   cy.location('pathname').should('eq','/consultation/'+id);
   cy.window().should(w=>{const project=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id);expect(project.ghlContactId).eq(contact.id);expect(project.estimatingResponse.externalEstimateId).eq(quote);expect(project.estimatingResponse.tiers[0].price).eq(1234.56);});
   cy.window().then(w=>expect(JSON.parse(w.sessionStorage.getItem('sns-cloud-loaded-versions'))[id]).eq(1));
+  studioStage(3);cy.get('.studio-estimator-exchange > summary').click();
+  cy.get('.consultation-pricing-tiers input:checked').should('not.exist');
+  cy.contains('label.consultation-tier','Saved Estimator cash quote').should('contain.text','Cash total$1,234.56').and('contain.text','Financing total$1,391.82');
+  cy.contains('label.consultation-tier','Offered Estimator cash quote').should('contain.text','Cash total$1,294.19').and('contain.text','Financing total$1,473.68').find('input').check();
+  cy.contains('.consultation-accepted-scope','Selected scope · 7.5%').should('be.visible');
+  cy.get('.consultation-pricing-tiers').scrollIntoView();cy.screenshot('estimator-offered-tiers',{capture:'viewport',overwrite:true});
+  cy.window().should(w=>{
+   const pricing=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id).estimatingResponse;
+   expect(pricing.selectedTierId).eq('tier7_5');expect(pricing.tiers[1].financingPrice).eq(1473.68);
+  });
   cy.visit('/consultation/from-estimator/'+quote);
   cy.contains('This design is unavailable to this Estimator account.').should('be.visible');
   cy.contains(contact.name).should('not.exist');

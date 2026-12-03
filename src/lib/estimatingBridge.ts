@@ -276,13 +276,19 @@ export function parseEstimateResponse(raw:string,project:ConsultationProject):Es
   const tiers:EstimateTier[]=data.tiers.map((value:unknown,index:number)=>{
     if(!isRecord(value))throw new Error('Pricing tier '+(index+1)+' is invalid.');
     const id=String(value.id??'').trim(),name=String(value.name??'').trim(),scope=String(value.scope??'').trim();
-    const price=Number(value.price);
+    // Earlier file exports may encode the cash total as a numeric string.
+    const price=typeof value.price==='number'?value.price:
+      typeof value.price==='string'&&value.price.trim()?Number(value.price):NaN;
     if(!id||!name||!scope||!Number.isFinite(price)||price<0||value.currency!=='USD')
       throw new Error('Tier '+(index+1)+' needs id, name, USD price, and final scope.');
     if(id.length>128||name.length>200||scope.length>50000)throw new Error('Pricing response exceeds safe field limits.');
+    const financingPrice=value.financingPrice;
+    if(financingPrice!=null&&(typeof financingPrice!=='number'||!Number.isFinite(financingPrice)||financingPrice<0||
+       !Number.isSafeInteger(Math.round(financingPrice*100))||Number(financingPrice.toFixed(2))!==financingPrice))
+      throw new Error('Tier '+(index+1)+' needs a nonnegative financing total in USD to the cent.');
     const includedOptions=Array.isArray(value.includedOptions)
       ?value.includedOptions.filter((v):v is string=>typeof v==='string').slice(0,100):[];
-    return {id,name,scope,price,currency:'USD',includedOptions};
+    return {id,name,scope,price,...(financingPrice!=null?{financingPrice}:{}),currency:'USD',includedOptions};
   });
   if(new Set(tiers.map((tier)=>tier.id)).size!==tiers.length)throw new Error('Pricing tier identifiers must be unique.');
   const externalEstimateId=String(data.externalEstimateId??'').trim();
@@ -304,6 +310,7 @@ export function makeAcceptedScope(project:ConsultationProject){
     projectId:project.id,revision:project.revision,
     externalEstimateId:project.estimatingResponse!.externalEstimateId,
     tierId:tier.id,tierName:tier.name,priceUSD:tier.price,
+    ...(tier.financingPrice!=null?{financingPriceUSD:tier.financingPrice}:{}),
     client:{...project.client},
     scope:tier.scope,includedOptions:tier.includedOptions,
     generatedAt:new Date().toISOString(),
