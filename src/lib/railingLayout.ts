@@ -65,7 +65,13 @@ export function planLevelRailingRuns(model:DeckModel,center:readonly [number,num
  const stairs=planStairRailingRuns(model,center,deckHeightFt,postWidthFt,maxBayFt,inset);
  const stairCuts=model.stairPlacements.filter(s=>s.edgeIndex!==null)
   .map(s=>({edgeIndex:s.edgeIndex!,startFt:s.offset,endFt:s.offset+s.width}));
- const spans=subtractRailingOpenings(coverage,[...stairCuts,...extraOpenings]);
+ const openings=[...stairCuts,...extraOpenings];
+ const spans=subtractRailingOpenings(coverage,openings);
+ const fullClearEdge=(edgeIndex:number)=>{
+  const edge=model.edgeSegments.find(e=>e.index===edgeIndex);
+  return !!edge&&!openings.some(o=>o.edgeIndex===edgeIndex)&&spans.some(s=>s.edgeIndex===edgeIndex&&s.start<1e-6&&Math.abs(s.end-edge.length)<1e-6);
+ };
+ const canMoveCorner=(otherEdge:number)=>!coverage.some(r=>r.edgeIndex===otherEdge)||fullClearEdge(otherEdge);
  return spans.flatMap((span,index)=>{
   const a=railingEdgePoint(model,span.edgeIndex,span.start,center,inset);
   const b=railingEdgePoint(model,span.edgeIndex,span.end,center,inset);if(!a||!b)return [];
@@ -83,14 +89,15 @@ export function planLevelRailingRuns(model:DeckModel,center:readonly [number,num
   };
   const from=pointAt(span.start,a),to=pointAt(span.end,b),lengthFt=distance(from,to);
   if(lengthFt<.08)return [];
-  if(model.coverGuardColumns?.length&&span.start<1e-6&&Math.abs(span.end-edge.length)<1e-6&&!extraOpenings.length&&!stairCuts.length){
+  if(model.coverGuardColumns?.length&&span.start<1e-6&&Math.abs(span.end-edge.length)<1e-6&&fullClearEdge(span.edgeIndex)){
    const dx=to[0]-from[0],dz=to[2]-from[2],L=Math.hypot(dx,dz),ux=dx/L,uz=dz/L;
    type Column=NonNullable<DeckModel['coverGuardColumns']>[number];
    type Anchor={point:RailPoint;support:Column|null;station:number};
    const maxOffset=.5; // limit the actual displacement from an existing guard line to six inches
    const candidates=model.coverGuardColumns.map(support=>{const point:RailPoint=[support.x-center[0],deckHeightFt,support.y-center[1]];const qx=point[0]-from[0],qz=point[2]-from[2];return {point,support,station:qx*ux+qz*uz,normal:Math.abs(qx*uz-qz*ux)};}).filter(q=>q.normal<=maxOffset&&q.station>=-maxOffset&&q.station<=L+maxOffset);
    const near=(p:RailPoint)=>candidates.filter(q=>distance(q.point,p)<=maxOffset).sort((a,b)=>distance(a.point,p)-distance(b.point,p))[0];
-   const first=near(from),last=near(to);
+   const first=canMoveCorner((span.edgeIndex+model.points.length-1)%model.points.length)?near(from):undefined;
+   const last=canMoveCorner((span.edgeIndex+1)%model.points.length)?near(to):undefined;
    const anchors:Anchor[]=[first??{point:from,support:null,station:0},...candidates.filter(q=>q!==first&&q!==last&&q.station>1.5&&q.station<L-1.5).sort((a,b)=>a.station-b.station),last??{point:to,support:null,station:L}];
    if(anchors.some(a=>a.support)&&anchors.every((a,i)=>i===0||a.station-anchors[i-1].station>=1)){
     const posts:RailPoint[]=[],supports:(Column|null)[]=[];

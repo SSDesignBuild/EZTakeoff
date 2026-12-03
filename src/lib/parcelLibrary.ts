@@ -36,4 +36,20 @@ export function storeCountyDataset(dataset:CountyParcelDataset):Promise<void>{re
 export function listCountyDatasets():Promise<CountyParcelMetadata[]>{return tx('readonly',(s,done)=>{const rows:CountyParcelMetadata[]=[];const q=s.openCursor();q.onsuccess=()=>{const c=q.result;if(!c){done(rows);return;}const {id,name,reference,date,count}=c.value as CountyParcelDataset;rows.push({id,name,reference,date,count});c.continue();};});}
 export function loadCountyDataset(id:string):Promise<CountyParcelDataset|null>{return tx('readonly',(s,done)=>{const r=s.get(id);r.onsuccess=()=>done(r.result??null);});}
 export function removeCountyDataset(id:string):Promise<void>{return tx('readwrite',(s,done)=>{s.delete(id);done(undefined);});}
-export async function searchCountyLibrary(address:string){const metadata=await listCountyDatasets(),matches:{choice:ParcelChoice;source:CountyParcelMetadata}[]=[];for(const meta of metadata){const data=await loadCountyDataset(meta.id);if(!data)continue;for(const choice of lookupCountyParcels(data,address)){matches.push({choice,source:meta});if(matches.length>=50)return matches;}}return matches;}
+export async function searchCountyLibrary(address:string){
+ return tx<{choice:ParcelChoice;source:CountyParcelMetadata}[]>('readonly',(store,done)=>{
+  const matches:{choice:ParcelChoice;source:CountyParcelMetadata}[]=[];
+  const request=store.openCursor();
+  request.onsuccess=()=>{
+   const cursor=request.result;
+   if(!cursor){done(matches);return;}
+   const county=cursor.value as CountyParcelDataset;
+   const {id,name,reference,date,count}=county;
+   for(const choice of lookupCountyParcels(county,address)){
+    matches.push({choice,source:{id,name,reference,date,count}});
+    if(matches.length>=50){done(matches);return;}
+   }
+   cursor.continue();
+  };
+ });
+}

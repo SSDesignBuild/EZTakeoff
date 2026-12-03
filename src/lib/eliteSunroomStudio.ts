@@ -79,7 +79,7 @@ export function makeDefaultEliteWallSections(run:RenaissanceWallMeasure):Sunroom
    doorType:includeDoor?'single':'none',
    doorWidthIn:36,doorHinge:'left',doorPlacement:'center',
    doorAboveSection:'window',uprightMode:'all',electricChase:false,
-   bottomAttach:'wood',topAttach:'metal',leftAttach:'metal',rightAttach:'metal',
+   bottomAttach:'wood',topAttach:'metal',leftAttach:'metal',rightAttach:'metal',...run.receiverSurfaces,
  })];
 }
 /** A wall's two transom rises share ONE level head. An edit to either end
@@ -110,7 +110,8 @@ export function copyEliteSectionStyle(source:SunroomSectionConfig,target:Sunroom
 }
 export function eliteWallSections(project:ConsultationProject,run:RenaissanceWallMeasure):SunroomSectionConfig[]{
  const raw=project.eliteSunroom?.walls?.[run.id];
- const sections=typeof raw==='string'&&raw.trim()?parseSunroomSections(raw,0):makeDefaultEliteWallSections(run);
+ const saved=typeof raw==='string'&&raw.trim()?parseSunroomSections(raw,0):makeDefaultEliteWallSections(run);
+ const sections=run.receiverSurfaces?saved.map(s=>({...s,...run.receiverSurfaces})):saved;
  if(sections.length!==1||run.stairCentersFt?.length!==1)return sections;
  const center=run.stairCentersFt[0],s=sections[0];
  if(Math.abs(s.width-run.widthFt)>.065)return sections;

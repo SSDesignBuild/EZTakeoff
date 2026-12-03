@@ -1,4 +1,4 @@
-import { screenDoorPercentForRun,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
+import { screenEntriesForRun,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
 import { wallTreatment,wallUprights,wallOpenView } from './enclosurePerimeter';
 import { postPrismProjection } from './postBearing';
 /** Compact field drawings. Every installed outline and contact anchor is a
@@ -224,9 +224,9 @@ function projectContext(assembly: ConstructionAssembly, source?: ConsultationPro
   for(const run of cover.screenRuns){
     const [ox,oy]=screenWallClearanceOffset(run,[cover.xMid,(cover.back+cover.frameFront)/2],wallTreatment(project,run.id));
     const pt=(p:[number,number])=>({x:p[0]+ox,y:p[1]+oy});
-    const layout=screenRunPieces(run,tier.heightFt,wallOpenView(project,run.id),wallUprights(project,run.id),screenDoorPercentForRun(project,run,cover.screenRuns));
+    const layout=screenRunPieces(run,tier.heightFt,wallOpenView(project,run.id),wallUprights(project,run.id),screenEntriesForRun(project,run,cover.screenRuns));
     layout.pieces.forEach((piece,i)=>shapes.push({id:`E-SCREEN-${run.id}-${i+1}`,points:[pt(piece.from),pt(piece.to)],layer:'RIMS',width:1.6}));
-    if(layout.opening&&layout.jambs.length===2)shapes.push({id:`E-ENTRY-${run.id}`,points:layout.jambs.map(j=>pt(j.point)),layer:'STAIRS',width:2,label:'ENTRY'});
+    for(const opening of layout.entries)shapes.push({id:`E-ENTRY-${run.id}-${opening.index+1}`,points:opening.jambs.map(j=>pt(j.point)),layer:'STAIRS',width:2,label:opening.widthFt===6?'FRENCH PAIR':'ENTRY'});
     if(layout.doorBlocked)issues.push(run.id+': screen door does not fit.');
   }
   for(const corner of cover.corners)shapes.push({id:corner.id,points:corner.footprint.map(([x,y])=>({x,y})),layer:'POSTS',closed:true});

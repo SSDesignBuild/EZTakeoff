@@ -30,14 +30,32 @@ function useFacadeTexture(h:PhotoHouse,url:string|null,upper=false){
  return photo?.key===key?photo.texture:null;
 }
 type Vertex=[number,number,number];
+function facadeOpening(h:PhotoHouse,b:PhotoHouse['openings'][number]['box']){
+ return {left:b.left*h.width,right:b.right*h.width,bottom:(1-b.bottom)*h.height,top:(1-b.top)*h.height};
+}
 function houseMeshes(h:PhotoHouse,depthSign:number){
  const front:number[]=[],uv:number[]=[],upper:number[]=[],upperUV:number[]=[],walls:number[]=[],roof:number[]=[];
  const face=(out:number[],a:Vertex,b:Vertex,c:Vertex,d:Vertex)=>out.push(...a,...b,...c,...a,...c,...d);
- const z=h.depth*depthSign;
- for(const {from,to} of retainedSections(h)){
+ const openings=retainedOpenings(h);
+ for(const {from,to,depthFt=h.depth} of retainedSections(h)){
+  const z=depthFt*depthSign;
   const x=from*h.width,end=to*h.width;
-  face(front,[x,0,0],[end,0,0],[end,h.height,0],[x,h.height,0]);
-  uv.push(from,0,to,0,to,1,from,0,to,1,from,1);
+  const cutouts=openings.filter(o=>o.box.right>from&&o.box.left<to)
+   .map(o=>facadeOpening(h,{...o.box,left:Math.max(from,o.box.left),right:Math.min(to,o.box.right)}));
+  // Divide the wall at opening jambs, leaving the entire aperture clear even for a door at grade.
+  const stations=[...new Set([x,end,...cutouts.flatMap(b=>[b.left,b.right])])].sort((a,b)=>a-b);
+  for(let i=1;i<stations.length;i++){
+   const left=stations[i-1],right=stations[i];
+   const apertures=cutouts.filter(b=>left<b.right&&right>b.left).sort((a,b)=>a.bottom-b.bottom);
+   const strip=(bottom:number,top:number)=>{
+    if(top<=bottom)return;
+    face(front,[left,bottom,0],[right,bottom,0],[right,top,0],[left,top,0]);
+    for(const [u,v] of [[left,bottom],[right,bottom],[right,top],[left,bottom],[right,top],[left,top]])uv.push(u/h.width,v/h.height);
+   };
+   let base=0;
+   for(const b of apertures){strip(base,b.bottom);base=Math.max(base,b.top);}
+   strip(base,h.height);
+  }
   if(h.roof==='ridge-parallel'){
    const ridge=z*h.peak,top=h.height+h.rise;
    face(upper,[x,h.height,0],[end,h.height,0],[end,top,ridge],[x,top,ridge]);
@@ -84,10 +102,15 @@ export function PhotoHouse3D({house,photoUrl,depthSign=-1}:{house:PhotoHouse;pho
   <mesh geometry={meshes.roof} castShadow><meshStandardMaterial side={THREE.DoubleSide} color="#535657" roughness={.94}/></mesh>
   {retainedOpenings(house).map((o,i)=>{
    const b=o.box,w=(b.right-b.left)*house.width,h=(b.bottom-b.top)*house.height;
-   return <group name={'photo-'+o.kind+'-'+i} key={i} position={[(b.left+b.right)*house.width/2,(1-(b.top+b.bottom)/2)*house.height,-depthSign*.045]}>
-    {!texture&&<mesh><boxGeometry args={[w,h,.06]}/><meshStandardMaterial color={o.kind==='door'?'#59564e':'#597184'}/></mesh>}
-    {[-1,1].map(d=><group key={d}><mesh position={[d*w/2,0,0]}><boxGeometry args={[.065,h,.08]}/><meshStandardMaterial color="#ddded6"/></mesh>
-     <mesh position={[0,d*h/2,0]}><boxGeometry args={[w,.065,.08]}/><meshStandardMaterial color="#ddded6"/></mesh></group>)}
+   return <group name={'photo-'+o.kind+'-'+i} key={i} position={[(b.left+b.right)*house.width/2,(1-(b.top+b.bottom)/2)*house.height,0]}>
+    <mesh position={[0,0,depthSign*.105]} castShadow receiveShadow>
+     <planeGeometry args={[w,h]}>
+      <bufferAttribute attach="attributes-uv" args={[new Float32Array([b.left,1-b.top,b.right,1-b.top,b.left,1-b.bottom,b.right,1-b.bottom]),2]}/>
+     </planeGeometry>
+     <meshStandardMaterial side={THREE.DoubleSide} map={texture} color={texture?'white':o.kind==='door'?'#59564e':'#597184'} roughness={o.kind==='door'?.72:.24} metalness={o.kind==='window'?.15:0}/>
+    </mesh>
+    {[-1,1].map(d=><group key={d}><mesh castShadow position={[d*w/2,0,0]}><boxGeometry args={[.10,h,.27]}/><meshStandardMaterial color="#ddded6"/></mesh>
+     <mesh castShadow position={[0,d*h/2,0]}><boxGeometry args={[w+.10,.10,d<0?.38:.27]}/><meshStandardMaterial color="#ddded6"/></mesh></group>)}
    </group>;
   })}
  </group>;

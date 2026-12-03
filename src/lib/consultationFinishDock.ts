@@ -14,7 +14,7 @@ import { readSiteConcreteAreas } from './siteConcrete';
 
 export type FinishDockValues = ConsultationProject['values'];
 export type FinishDockCategory = 'deck'|'picture-frame'|'breaker'|'stairs'|'fascia'|
-  'risers'|'drink-rail'|'railing'|'cover'|'screen'|'sunroom'|'concrete'|'add-ons';
+  'risers'|'drink-rail'|'railing'|'cover'|'wood'|'screen'|'sunroom'|'concrete'|'add-ons';
 export interface FinishDockTab {
   id:string;
   label:string;
@@ -50,9 +50,9 @@ export interface BoardFinishState {
 export const FINISH_DOCK_LABELS:Record<FinishDockCategory,string> = {
   deck:'Main deck', 'picture-frame':'Picture frame', breaker:'Breaker boards',
   stairs:'Stairs', fascia:'Fascia', risers:'Risers', 'drink-rail':'Drink rail',
-  railing:'Railing', cover:'Patio cover',
-  screen:'Screen room color', sunroom:'Sunroom color',
-  concrete:'Concrete', 'add-ons':'Add-ons',
+  railing:'Railing', wood:'Wood roof', cover:'Patio cover',
+  screen:'Screen room', sunroom:'Sunroom',
+  concrete:'Concrete', 'add-ons':'Lighting',
 };
 const flag=(value:unknown,fallback=false)=>value===undefined?fallback:
   value===true||String(value)==='true';
@@ -71,12 +71,10 @@ const tab=(category:FinishDockCategory):FinishDockTab=>({
 });
 export function finishDockCategoryTabs(category:FinishDockCategory):FinishDockTab[] {
   if(category==='railing')return [
-    {id:'railing-style',label:'Railing style',category,mode:'style'},
-    {id:'railing-color',label:'Railing color',category,mode:'color'},
+    {id:'railing-style',label:'Railing',category,mode:'style'},
   ];
   if(category==='cover')return [
-    {id:'cover-style',label:'Patio cover style',category,mode:'style'},
-    {id:'cover-color',label:'Patio cover color',category,mode:'color'},
+    {id:'cover-style',label:'Patio cover',category,mode:'style'},
   ];
   if(category==='concrete')return [
     {id:'concrete-style',label:'Concrete style',category,mode:'style'},
@@ -115,10 +113,12 @@ export function getFinishDockTabs(project:ConsultationProject):FinishDockTab[] {
     if(hasSunroomWalls(project))result.push(tab('sunroom'));
   }
   if(readSiteConcreteAreas(project.values.siteConcreteAreas).length)result.push(...finishDockCategoryTabs('concrete'));
-  const fixtureFields=['lightingPostFixture','lightingPostCapFixture','lightingStairFixture','lightingDeckFixture'];
-  if(fixtureFields.some(key=>!['','none'].includes(text(project.values[key])))||
-    Number(project.values.patioFanCount)>0||Number(project.values.patioCanLightCount)>0)
-    result.push(tab('add-ons'));
+  if(project.coverFamily==='none'&&flag(project.values.woodRoofEnabled)){
+    result.push(tab('wood'));
+    if(project.values.woodEnclosure==='screen')result.push(tab('screen'));
+    if(project.values.woodEnclosure==='sunroom')result.push(tab('sunroom'));
+  }
+  result.push(tab('add-ons'));
   return result;
 }
 

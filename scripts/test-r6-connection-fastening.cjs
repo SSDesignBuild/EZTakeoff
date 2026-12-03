@@ -14,6 +14,20 @@ const near=(a,b,label)=>assert.ok(Math.abs(a-b)<1e-6,`${label}: ${a} != ${b}`);
 const rect=(w=16,d=12,x=0,y=0)=>[{x,y},{x:x+w,y},{x:x+w,y:y+d},{x,y:y+d}];
 const vals=(patch={})=>({...defaults,deckShape:JSON.stringify(rect()),attachment:'freestanding',deckHeight:5,stairCount:0,manualRailingEdges:'[]',pictureFrameCount:3,breakerBoardCount:3,pictureFrameHouseSide:true,...patch});
 function onBoundary(p,poly){return poly.some((a,i)=>{const b=poly[(i+1)%poly.length],dx=b.x-a.x,dy=b.y-a.y,t=((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy);return t>=-1e-7&&t<=1+1e-7&&Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)<1e-6;});}
+const scheduled=vals({straightHangerModel:'QA straight connector',straightHangerReference:'QA reviewed detail A',straightHangerSize:'2x10',joistSizeChoice:'2x10',straightHangerHeaderNail:'10d x 1½ in test connector nail',straightHangerHeaderCount:4,straightHangerJoistNail:'Long test joist nail',straightHangerJoistCount:2,flatNailerScrewSpec:'QA selected screw 3 in',flatNailerDetailRef:'QA backing detail'});
+const scheduledDeck=buildDeckModel(scheduled),scheduledOrder=calculateEstimate('decks',scheduled),scheduleCad=buildConstructionAssembly(scheduled);
+assert.ok(scheduledDeck.joistHangers>0);
+for(const [name,n] of [[scheduled.straightHangerHeaderNail,4],[scheduled.straightHangerJoistNail,2]]){
+ assert.equal(scheduledOrder.materials.find(m=>m.name===name).quantity,scheduledDeck.joistHangers*n);
+ assert.equal(scheduleCad.connections.flatMap(c=>c.hardware).filter(h=>h.name===name).reduce((a,h)=>a+h.quantity,0),scheduledDeck.joistHangers*n);
+}
+assert.ok(scheduledOrder.materials.find(m=>m.name===FINISH_SUPPORT_SCREW_NAME).stockRecommendation.includes(scheduled.flatNailerScrewSpec));
+assert.ok(scheduleCad.connections.some(c=>c.hardware.some(h=>h.name===FINISH_SUPPORT_SCREW_NAME&&h.spec.includes('QA backing detail'))));
+assert.equal(scheduledOrder.validationIssues.filter(i=>i.includes('Reviewed fastener schedule')).length,0);
+for(const mutate of [{straightHangerReference:''},{straightHangerSize:'2x12'},{connectorFastenerChoice:'approved-screws'}]){
+ const job=calculateEstimate('decks',{...scheduled,...mutate});assert.ok(!job.materials.some(m=>m.name===scheduled.straightHangerHeaderNail));
+ if(!mutate.connectorFastenerChoice)assert.ok(job.validationIssues.some(i=>i.includes('Reviewed fastener schedule')));
+}
 let contacts=0,headers=0,nails=0;
 for(const boardRun of ['width','projection'])for(const points of [rect(),rect(26,24,5,7).reverse()])for(const count of [1,3]){
  const v=vals({boardRun,deckShape:JSON.stringify(points),pictureFrameCount:count,breakerBoardCount:count}),a=buildConstructionAssembly(v),m=a.tiers[0].deck,p=m.finishSupport;

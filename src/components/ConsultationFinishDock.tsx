@@ -35,7 +35,7 @@ interface DockChoice {
   visual?:'label';
   grain?:boolean;
 }
-type AddonMode='fans'|'can-lights'|'post'|'post-cap'|'stair'|'deck';
+type AddonMode='wood-roof'|'fans'|'can-lights'|'post'|'post-cap'|'stair'|'deck';
 const human=(value:string)=>value.replace(/-/g,' ').replace(/\b\w/g,letter=>letter.toUpperCase());
 const boardName=(value:string)=>{
   const board=getDeckVisualProduct(value);
@@ -144,12 +144,14 @@ export interface ConsultationFinishDockProps {
   /** Layout-dependent additions open the corresponding existing editor. */
   onRequestDetails?:(section:string)=>void;
   details?:ReactNode;
+  detailSection?:string|null;
+  woodLighting?:ReactNode;
   onShowFinishes?:()=>void;
 }
 
 /** A compact catalog at the bottom of the live 3D workbench. Every selection
  * updates the same saved project values used by drawings and takeoff. */
-export function ConsultationFinishDock({project,onChange,onRequestDetails,details,onShowFinishes}:ConsultationFinishDockProps){
+export function ConsultationFinishDock({project,onChange,onRequestDetails,details,detailSection,woodLighting,onShowFinishes}:ConsultationFinishDockProps){
   const uid=useId().replace(/:/g,'');
   const [activeId,setActiveId]=useState('deck');
   const [revealed,setRevealed]=useState<FinishDockCategory|null>(null);
@@ -170,7 +172,10 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
   const concreteIssues=active.category==='concrete'&&area?resolveConcreteAppearance(area).issues:[];
   const mode=modes[active.category]??active.mode??(active.category==='add-ons'?'post':'style');
   const activateTab=(item:FinishDockTab)=>{
-    onShowFinishes?.();
+    if(item.category==='screen'||item.category==='sunroom'){
+      onRequestDetails?.('view-'+item.category);
+    }else if(item.category==='wood')onRequestDetails?.('wood');
+    else onShowFinishes?.();
     setActiveId(item.id);
     setModes(previous=>({...previous,[item.category]:item.mode??(item.category==='add-ons'?'post':'style')}));
   };
@@ -207,12 +212,14 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     });
     observer?.observe(node);
     return ()=>observer?.disconnect();
-  },[active.id]);
+  },[active.id,detailSection]);
+  const selectedTab=(item:FinishDockTab)=>details?item.category===detailSection:active.id===item.id;
   const tabKeys=(event:KeyboardEvent<HTMLDivElement>)=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-    const current=tabs.findIndex(tab=>tab.id===active.id);
+    const current=tabs.findIndex(tab=>tab.id===document.activeElement?.getAttribute('data-tab-id'));
+    const origin=current>=0?current:Math.max(0,tabs.findIndex(selectedTab));
     const index=event.key==='Home'?0:event.key==='End'?tabs.length-1:
-      (current+(event.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length;
+      (origin+(event.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length;
     event.preventDefault();activateTab(tabs[index]);
     event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus();
   };
@@ -393,12 +400,14 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     </label>;
     note='Sika manufacturer references. Pattern and color preview is approximate; verify a physical sample.';
   }else if(active.category==='add-ons'){
-    const addonMode:AddonMode=['fans','can-lights','post','post-cap','stair','deck'].includes(mode)?mode as AddonMode:'post';
+    const addonMode:AddonMode=mode==='wood-roof'&&woodLighting?'wood-roof':['fans','can-lights','post','post-cap','stair','deck'].includes(mode)?mode as AddonMode:'post';
     controls=<ModeButtons value={addonMode} onChange={setMode} label="Add-on category" items={[
-      {id:'fans',label:'Fans'},{id:'can-lights',label:'Can lights'},{id:'post',label:'Post lights'},
+      ...(woodLighting?[{id:'wood-roof',label:'Roof fixtures'}]:[{id:'fans',label:'Fans'},{id:'can-lights',label:'Can lights'}]),{id:'post',label:'Post lights'},
       {id:'post-cap',label:'Post caps'},{id:'stair',label:'Riser lights'},{id:'deck',label:'Deck lights'},
     ]}/>;
-    if(addonMode==='fans'||addonMode==='can-lights'){
+    if(addonMode==='wood-roof'){
+      selectedTitle='Roof fixtures';selectedDetail='Fans and recessed lighting';
+    }else if(addonMode==='fans'||addonMode==='can-lights'){
       const fan=addonMode==='fans',availability=getOverheadAddonAvailability(project);
       const enabled=fan?availability.fans:availability.canLights;
       const countKey=fan?'patioFanCount':'patioCanLightCount',finishKey=fan?'patioFanFinish':'patioCanLightFinish';
@@ -482,7 +491,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
       if(getLightingProduct(selected)?.geometryFidelity==='mounting-symbol')
         note='Placement preview; confirm the fixture profile with your supplier.';
     }
-    if(lightingPlan){
+    if(lightingPlan&&addonMode!=='wood-roof'){
       const category=addonMode==='fans'?'fan':addonMode==='can-lights'?'can-light':addonMode;
       if(lightingPlan.requestedCounts[category]>0)selectedDetail=
         lightingPlan.placedCounts[category]+' of '+lightingPlan.requestedCounts[category]+' placed · '+selectedDetail;
@@ -516,7 +525,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     <div className="finish-dock-navigation">
       <div className="finish-dock-tabs" role="tablist" aria-label="Design finish categories" ref={tabsRef} onKeyDown={tabKeys}>
         {tabs.map(item=><button type="button" role="tab" key={item.id} id={uid+'-tab-'+item.id}
-          aria-selected={!details&&active.id===item.id} aria-controls={uid+'-panel'} tabIndex={active.id===item.id?0:-1}
+          aria-selected={selectedTab(item)} aria-controls={uid+'-panel'} data-tab-id={item.id} tabIndex={selectedTab(item)||(!tabs.some(selectedTab)&&active.id===item.id)?0:-1}
           className={!details&&active.id===item.id?'is-active':''} onClick={()=>activateTab(item)}>{item.label}</button>)}
       </div>
       <div className="finish-dock-add">
@@ -538,7 +547,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
         </div>}
       </div>
     </div>
-    {details?<div className="finish-dock-details">{details}</div>:<div id={uid+'-panel'} role="tabpanel" aria-labelledby={uid+'-tab-'+active.id} className="finish-dock-panel">
+    {details?<div id={uid+'-panel'} role="region" aria-label="Design settings" className="finish-dock-details">{details}</div>:<div id={uid+'-panel'} role="tabpanel" aria-labelledby={uid+'-tab-'+active.id} className="finish-dock-panel">
       <div className="finish-dock-toolbar">
         <div className="finish-dock-selection">
           <span>{active.label}</span><strong title={selectedTitle}>{selectedTitle||'Choose a feature'}</strong>
@@ -546,7 +555,7 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
         </div>
         <div className="finish-dock-controls">{controls}</div>
       </div>
-      {choices.length?<DockCarousel choices={choices} selected={selected} onSelect={selectChoice}
+      {active.category==='add-ons'&&mode==='wood-roof'&&woodLighting?woodLighting:choices.length?<DockCarousel choices={choices} selected={selected} onSelect={selectChoice}
         label={active.label+' choices'}/>:<div className="finish-dock-empty">
         Draw this feature to choose its finish.
         <button type="button" onClick={()=>requestDetails(active.category)}>Open design settings</button>

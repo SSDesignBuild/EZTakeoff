@@ -6,7 +6,7 @@ type Box={left:number;right:number;top:number;bottom:number};
 export type PhotoHouse={
  version:1; photoDigest?:string; edge:number; quad:PhotoPoint[]; width:number; height:number; depth:number;
  peak:number; rise:number; roof:'gable-end'|'ridge-parallel'|'flat'; siding:string; exclusions:PhotoExclusion[];
- sections:{end:number;keep:boolean}[]; openings:{kind:'door'|'window';box:Box;keep:boolean}[];
+ sections:{end:number;keep:boolean;depthFt?:number}[]; openings:{kind:'door'|'window';box:Box;keep:boolean}[];
 };
 const between=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const rounded=(n:number)=>Math.round(n*10)/10;
@@ -16,7 +16,7 @@ export function readPhotoHouse(raw:unknown):PhotoHouse|null{
   if(h?.version!==1||!Number.isInteger(h.edge)||h.edge<0||!between(h.width,3,250)||!between(h.height,3,60)||!between(h.depth,1,160)||!between(h.peak,.02,.98)||!between(h.rise,0,40)||!/^#[0-9a-f]{6}$/i.test(h.siding))return null;
   if(!Array.isArray(h.sections)||!h.sections.length||h.sections.length>16||h.sections.at(-1)?.end!==1)return null;
   let prev=0;
-  for(const s of h.sections){if(typeof s?.keep!=='boolean'||!between(s.end,prev+.01999,1))return null;prev=s.end;}
+  for(const s of h.sections){if(typeof s?.keep!=='boolean'||!between(s.end,prev+.01999,1)||(s.depthFt!==undefined&&!between(s.depthFt,1,160)))return null;prev=s.end;}
   if(!Array.isArray(h.openings)||h.openings.length>12||!h.openings.every((o:PhotoHouse['openings'][number])=>o&&['door','window'].includes(o.kind)&&typeof o.keep==='boolean'&&o.box&&between(o.box.left,0,1)&&between(o.box.right,o.box.left+.001,1)&&between(o.box.top,0,1)&&between(o.box.bottom,o.box.top+.001,1)))return null;
   if(!['gable-end','ridge-parallel','flat'].includes(h.roof))return null;
   if(h.photoDigest!==undefined&&!/^[a-f0-9]{64}$/.test(h.photoDigest))return null;
@@ -158,7 +158,7 @@ export function photoHouseFromPixels(p:PhotoPixels,edge:number,width:number,manu
 
 export function retainedSections(h:PhotoHouse){
  let start=0;
- return h.sections.flatMap(s=>{const from=start;start=s.end;return s.keep?[{from,to:s.end}]:[];});
+ return h.sections.flatMap(s=>{const from=start;start=s.end;return s.keep?[{from,to:s.end,...(s.depthFt!==undefined?{depthFt:s.depthFt}:{})}]:[];});
 }
 export function roofHeight(h:PhotoHouse,u:number){
  return h.height+(h.roof==='flat'?0:h.rise)*(u<=h.peak?u/h.peak:(1-u)/(1-h.peak));
@@ -166,7 +166,7 @@ export function roofHeight(h:PhotoHouse,u:number){
 export function splitHouseSection(h:PhotoHouse,at:number):PhotoHouse{
  const i=h.sections.findIndex(s=>s.end>at),start=i>0?h.sections[i-1].end:0;
  if(i<0||at-start<.02||h.sections[i].end-at<.02||h.sections.length>=16)throw Error('Choose a point farther from a section boundary.');
- return {...h,sections:[...h.sections.slice(0,i),{end:at,keep:h.sections[i].keep},...h.sections.slice(i)]};
+ return {...h,sections:[...h.sections.slice(0,i),{...h.sections[i],end:at},...h.sections.slice(i)]};
 }
 export function openingMask(h:PhotoHouse,box:Box):PhotoExclusion{
  const f=photoHomography(h.quad),outline=[f(box.left,box.top),f(box.right,box.top),f(box.right,box.bottom),f(box.left,box.bottom)];
@@ -186,7 +186,9 @@ export function facadeStation(h:PhotoHouse,p:PhotoPoint){
  return {x:Math.max(0,Math.min(1,u)),y:Math.max(0,Math.min(1,v))};
 }
 export function retainedOpenings(h:PhotoHouse){
- const sections=retainedSections(h),project=photoHomography(h.quad);
+ const kept=retainedSections(h),project=photoHomography(h.quad);
+ const sections:{from:number;to:number}[]=[];
+ for(const s of kept){const last=sections[sections.length-1];if(last&&last.to===s.from)last.to=s.to;else sections.push({from:s.from,to:s.to});}
  return h.openings.filter(o=>{
   if(!o.keep||!sections.some(s=>o.box.left>=s.from&&o.box.right<=s.to))return false;
   // An outlined object that covers the opening suppresses its separate mesh.
@@ -204,5 +206,5 @@ export function housePlacement(h:PhotoHouse,model:DeckModel){
  const ux=dx/length,uy=dy/length,side=winding>=0?1:-1;
  const x=(edge.start.x+edge.end.x-ux*h.width)/2,y=(edge.start.y+edge.end.y-uy*h.width)/2;
  const point=(u:number,depth:number)=>({x:x+ux*u*h.width+side*uy*depth,y:y+uy*u*h.width-side*ux*depth});
- return {x,y,angle:-Math.atan2(uy,ux),depthSign:-side,point,footprints:retainedSections(h).map(({from,to})=>[point(from,0),point(to,0),point(to,h.depth),point(from,h.depth)])};
+ return {x,y,angle:-Math.atan2(uy,ux),depthSign:-side,point,footprints:retainedSections(h).map(({from,to,depthFt=h.depth})=>[point(from,0),point(to,0),point(to,depthFt),point(from,depthFt)])};
 }

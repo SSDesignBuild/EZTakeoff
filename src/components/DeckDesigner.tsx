@@ -2,6 +2,7 @@ import { MouseEvent, PointerEvent, useEffect, useMemo, useRef, useState } from '
 import { buildDeckModel, parseDeckShape } from '../lib/deckModel';
 import { houseWallPlanReference,planHouseWalls,readHouseSettings } from '../lib/houseContext';
 import { housePlacement,readPhotoHouse,retainedOpenings,retainedSections } from '../lib/photoHouseModel';
+import { parseSitePlan,sitePointOnDrawing } from '../lib/propertySitePlan';
 import { DeckPoint, LockedPostPoint } from '../lib/types';
 import { planStairFootprints } from '../lib/stairPlanGeometry';
 import { readSiteConcreteAreas, planSiteConcrete, type SiteConcreteArea } from '../lib/siteConcrete';
@@ -148,7 +149,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
     if(photo&&placement){
       const openings=retainedOpenings(photo);
       retainedSections(photo).forEach((s,i)=>walls.push({edgeIndex:photo.edge,from:placement.point(s.from,0),to:placement.point(s.to,0),roof:placement.footprints[i],
-        openings:openings.filter(o=>o.box.left>=s.from&&o.box.right<=s.to).map(o=>({kind:o.kind,measurement:'photo-inferred',from:placement.point(o.box.left,0),to:placement.point(o.box.right,0)}))}));
+        openings:openings.filter(o=>o.box.right>s.from&&o.box.left<s.to).map(o=>({kind:o.kind,measurement:'photo-inferred',from:placement.point(Math.max(o.box.left,s.from),0),to:placement.point(Math.min(o.box.right,s.to),0)}))}));
     }
     return walls;
   },[activeDeckValues,activeTier,model]);
@@ -185,6 +186,10 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   const [drawingSequence, setDrawingSequence] = useState(points.length === 0);
   const [previewPoint, setPreviewPoint] = useState<DeckPoint | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [lotView,setLotView]=useState(true);
+  const site=useMemo(()=>parseSitePlan(values.propertySitePlan),[values.propertySitePlan]);
+  const parcel=useMemo(()=>site?site.boundary.map(p=>sitePointOnDrawing(p,site.placement)):[],[site]);
+  const surveyHouse=useMemo(()=>site?.house?.map(p=>sitePointOnDrawing(p,site.placement))??[],[site]);
   const [history, setHistory] = useState<DesignerHistory[]>([]);
   const [future, setFuture] = useState<DesignerHistory[]>([]);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -192,6 +197,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   // Stairs and concrete share the deck's measured coordinates and remain visible
   // outside its perimeter. Preserve the 25-foot empty drawing field.
   const extentPoints = [...points, ...stairFootprints.flatMap(flight => flight.corners),
+    ...(lotView?parcel:[]),
     ...(!drawingSequence?existingHouse.flatMap(wall=>wall.roof):[]),
     ...(allowSiteConcrete ? concreteAreas.flatMap(area => area.points) : [])];
   const originX = Math.min(0, Math.floor(Math.min(0, ...extentPoints.map(p => p.x))) - (extentPoints.some(p => p.x < 0) ? 1 : 0));
@@ -869,6 +875,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
           <span className="tag">Zoom {Math.round(zoom * 100)}%</span>
           <button type="button" className="ghost-btn small-btn" onClick={() => setZoom((current) => Math.min(3, Number((current + 0.1).toFixed(2))))}>+</button>
           <span className="tag">Field {feetAndInches(viewFeet)} × {feetAndInches(viewFeet)}</span>
+          {site&&<button type="button" className="ghost-btn small-btn" onClick={()=>{setLotView(!lotView);setZoom(1);}}>{lotView?'Fit design':'Fit property'}</button>}
         </div>
       </div>
       <div className="designer-mode-row tidy-mode-row">
@@ -904,6 +911,10 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
             onPointerCancel={event=>{if(touchDrawing.current===event.pointerId){touchDrawing.current=null;setPreviewPoint(null);}}}
             onClick={handleCanvasClick} onPointerMove={handlePointerMove} onPointerLeave={() => setPreviewPoint(null)} onLostPointerCapture={event => { if (event.target === event.currentTarget && draggingPointRef.current?.pointerId === event.pointerId) draggingPointRef.current = null; }}>
             <rect x={PADDING} y={PADDING} width={VIEW_SIZE - PADDING * 2} height={VIEW_SIZE - PADDING * 2} className="canvas-background" rx="8" />
+            {site&&<g pointerEvents="none">
+              <polygon aria-label="Property boundary" points={parcel.map(toSvgPoint).map(p=>p.x+','+p.y).join(' ')} fill="#72a18a" fillOpacity=".10" stroke="#43735b" strokeWidth="3" strokeDasharray="10 5"><title>{site.source.name} · {site.source.parcelId||site.source.kind}</title></polygon>
+              {surveyHouse.length>0&&<polygon aria-label="Surveyed house footprint" points={surveyHouse.map(toSvgPoint).map(p=>p.x+','+p.y).join(' ')} fill="#8f8479" fillOpacity=".22" stroke="#77695e"/>}
+            </g>}
             {(() => {
               const inchXs: number[] = [];
               const inchYs: number[] = [];
@@ -911,12 +922,17 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
               const footYs: number[] = [];
               const tenXs: number[] = [];
               const tenYs: number[] = [];
-              for (let x = Math.ceil(limits.minX / INCH_GRID) * INCH_GRID; x <= limits.maxX + 1e-6; x += INCH_GRID) inchXs.push(Number(x.toFixed(6)));
-              for (let y = Math.ceil(limits.minY / INCH_GRID) * INCH_GRID; y <= limits.maxY + 1e-6; y += INCH_GRID) inchYs.push(Number(y.toFixed(6)));
+              if(zoom>=1.8&&scale*INCH_GRID>=2){
+               for (let x = Math.ceil(limits.minX / INCH_GRID) * INCH_GRID; x <= limits.maxX + 1e-6; x += INCH_GRID) inchXs.push(Number(x.toFixed(6)));
+               for (let y = Math.ceil(limits.minY / INCH_GRID) * INCH_GRID; y <= limits.maxY + 1e-6; y += INCH_GRID) inchYs.push(Number(y.toFixed(6)));
+              }
+              if(scale>=4){
               for (let x = Math.ceil(limits.minX / ONE_FOOT_GRID) * ONE_FOOT_GRID; x <= limits.maxX + 1e-6; x += ONE_FOOT_GRID) footXs.push(Number(x.toFixed(6)));
               for (let y = Math.ceil(limits.minY / ONE_FOOT_GRID) * ONE_FOOT_GRID; y <= limits.maxY + 1e-6; y += ONE_FOOT_GRID) footYs.push(Number(y.toFixed(6)));
-              for (let x = Math.ceil(limits.minX / TEN_FOOT_GRID) * TEN_FOOT_GRID; x <= limits.maxX + 1e-6; x += TEN_FOOT_GRID) tenXs.push(Number(x.toFixed(6)));
-              for (let y = Math.ceil(limits.minY / TEN_FOOT_GRID) * TEN_FOOT_GRID; y <= limits.maxY + 1e-6; y += TEN_FOOT_GRID) tenYs.push(Number(y.toFixed(6)));
+              }
+              const majorGrid = TEN_FOOT_GRID * Math.max(1, Math.ceil(12 / (scale * TEN_FOOT_GRID)));
+              for (let x = Math.ceil(limits.minX / majorGrid) * majorGrid; x <= limits.maxX + 1e-6; x += majorGrid) tenXs.push(Number(x.toFixed(6)));
+              for (let y = Math.ceil(limits.minY / majorGrid) * majorGrid; y <= limits.maxY + 1e-6; y += majorGrid) tenYs.push(Number(y.toFixed(6)));
               return <g>
                 {zoom >= 1.8 && inchXs.map((x, index) => {
                   const sx = toSvgPoint({ x, y: limits.minY }).x;

@@ -1,4 +1,4 @@
-import { projectConstructionPreferences } from './constructionPreferences';
+import { projectConstructionPreferences,type PreferenceValues } from './constructionPreferences';
 import type { WallSectionChoice } from './enclosurePerimeter';
 import { SERVICES } from '../data/services';
 import { deckVisualProducts, coverVisualProducts, type CoverColor, type CoverFamily, type CoverRoofColor, type CoverCeilingFinish } from '../data/visualCatalog';
@@ -13,6 +13,8 @@ export interface ConsultationClient {
 /** One measured PCA 3068 entry on one physical Dolce screen-wall run. */
 export interface ScreenWallDoorChoice {
   enabled: boolean;
+  kind?: 'single'|'french';
+  additionalEntries?: Omit<ScreenWallDoorChoice,'additionalEntries'>[];
   /** Center station measured from this wall run's start, in inches. */
   positionInches?: number;
   /** Legacy saved projects can still retain percentage placement. */
@@ -108,10 +110,10 @@ export interface EstimateResponse {
 const deckDefaults=SERVICES.find((s)=>s.slug==='decks')!.defaults;
 const KEY='sns-consultation-projects-v1';
 const iso=()=>new Date().toISOString();
-export const makeConsultationProject = (id: string): ConsultationProject => ({
+export const makeConsultationProject = (id: string, preferences?:PreferenceValues): ConsultationProject => ({
   schemaVersion:1,id,revision:1,createdAt:iso(),updatedAt:iso(),title:'New outdoor living consultation',
   kind:'deck',client:{name:'',address:'',phone:'',email:''},
-  values:{...deckDefaults,...projectConstructionPreferences(),
+  values:{...deckDefaults,...projectConstructionPreferences(preferences),
     deckingMaterial:'TimberTech Vintage - Coastline',
     pictureFrameMaterial:'match',pictureFrameMaterial2:'match',pictureFrameMaterial3:'match',
     borderSameBoard:true,stairFasciaStyle:'profiled',

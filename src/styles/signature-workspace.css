@@ -118,3 +118,37 @@ button:disabled {cursor:not-allowed;}
 .photo-proposal-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
 .photo-proposal-actions > button {max-width:100%;min-height:44px;}
 @media(max-width:600px){.photo-proposal-actions > button{width:100%;}}
+
+/* Client presentation and workspace entry */
+.workspace-skip {position:absolute;left:1rem;top:0;z-index:100;transform:translateY(-120%);background:var(--panel);padding:.8rem 1rem;}
+.workspace-skip:focus {transform:none;}
+.workspace-chooser {max-width:72rem;margin:clamp(1rem,5vh,4rem) auto;padding:clamp(.5rem,2vw,2rem);}
+.workspace-chooser h2,.consultations-banner h2,.studio-workspace .consultation-titlebar h2 {
+  font-family:Georgia,'Times New Roman',serif;font-weight:400;letter-spacing:-.035em;text-wrap:balance;
+}
+.workspace-chooser h2 {font-size:clamp(2.4rem,5vw,4.4rem);line-height:1.03;}
+.workspace-choice-grid {grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(.8rem,2vw,1.6rem);}
+.workspace-choice {min-height:15rem;padding:clamp(1.4rem,3vw,2.8rem);border-radius:12px;justify-content:flex-end;box-shadow:none;background:var(--panel);}
+.workspace-choice strong {font:400 clamp(1.7rem,3vw,2.5rem)/1.15 Georgia,serif;}
+.workspace-choice > span:not(.workspace-choice-icon):not(.workspace-choice-kicker) {max-width:40ch;opacity:1;color:var(--muted);}
+.workspace-choice b {margin-top:1.25rem;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--border);padding-top:1rem;}
+.workspace-choice.sales-choice {background:#143f36;color:#fbf5e8;border-top:3px solid #c6ac77;}
+.workspace-choice.sales-choice > span:not(.workspace-choice-icon):not(.workspace-choice-kicker) {color:#e2eae1;}
+.workspace-choice.sales-choice b {color:#f2dba9;border-color:#527367;}
+.consultation-upload {background:#155b4e;color:white;}
+.studio-workspace .consultation-step-nav small {opacity:1;color:var(--muted);}
+@media (max-width:700px) {
+  .workspace-choice-grid {grid-template-columns:1fr;margin-top:1.3rem;}
+  .workspace-choice {min-height:0;gap:.5rem;}
+  .workspace-choice b {margin-top:.5rem;}
+  .studio-workspace .consultation-step-nav {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible;}
+  .studio-workspace .consultation-step-nav button {line-height:1.25;text-align:center;align-content:center;}
+  .studio-workspace .consultation-step-nav small {display:none;}
+}
+@media (prefers-reduced-motion:reduce){.workspace-choice,.workspace-choice:active{transform:none;transition:none;}}
+
+.workspace-choice.sales-choice {position:relative;isolation:isolate;overflow:hidden;padding-top:clamp(9rem,18vw,16rem);}
+.workspace-choice.sales-choice::before {content:"";position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(to top,#10392f 4%,rgba(16,57,47,.98) 32%,rgba(16,57,47,.74) 53%,rgba(16,57,47,.04) 86%),url('/assets/ss-railing/ss-wood-round-baluster-railing.webp') 50% 34%/cover;}
+.workspace-choice:not(.sales-choice) {align-self:stretch;}
+@media(max-width:700px){.workspace-choice.sales-choice {padding-top:7rem;}}

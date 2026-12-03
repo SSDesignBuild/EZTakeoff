@@ -43,4 +43,35 @@ const narrow = buildPatioPanelLayout(2, 4, 2);
 assert.equal(narrow.selectedFanOptions.length, 1);
 assert.ok(narrow.notes.some((note) => note.includes('only 1 distinct supported panel slots are available')));
 
-console.log('PASS R7 patio panel stock widths, one-inch symmetric cuts, discrete fan slots, count expansion and symmetric two-beam placement.');
+const {townCountryCover} = load('src/lib/townCountryCover');
+const {townCountryDrawings} = load('src/lib/townCountryDrawings');
+const {constructionVectorPdf,constructionDxf} = load('src/lib/constructionCadExport');
+const {shiftFanSelection} = load('src/lib/patioLayout');
+const input = {width:18,projection:12,panelWidth:4,fanBeamCount:1,frontOverhang:1,projectionOverhang:1};
+const centered = townCountryCover(input);
+assert.deepEqual(centered.layout.pieces.map(p=>p.widthIn),[48,48,24,48,48]);
+assert.equal(centered.layout.selectedFanOptions[0].centerIn,108);
+for(const [dir,expected] of [[-1,'male-offset'],[1,'female-offset']]){
+ const shifted=shiftFanSelection(centered.layout.fanOptions,centered.layout.selectedFanOptions,0,dir);
+ const moved=townCountryCover({...input,fanBeamSelections:serializeFanSelections(shifted)});
+ const [fan]=moved.layout.selectedFanOptions;
+ assert.equal(fan.placement,expected);
+ assert.equal(moved.layout.pieces[fan.pieceIndex].widthIn,48);
+ const set=townCountryDrawings(moved,'Video 18 x 12');
+ const [plan,front,side]=set.sheets;
+ assert.deepEqual(set.sheets.map(s=>s.id),['E101','E102','E103']);
+ assert.ok(plan.entities.some(e=>e.type==='dimension'&&Math.abs(e.measuredIn-12)<1e-5&&e.label.includes(expected.split('-')[0].toUpperCase())));
+ const seams=plan.entities.filter(e=>e.type==='line'&&e.layer==='HIDDEN');
+ assert.equal(seams.length,4);assert.ok(seams.every(l=>l.a.x===l.b.x && Math.abs(l.a.y-l.b.y)*plan.scale/72===144));
+ assert.ok(front.entities.some(e=>e.type==='text'&&e.text.includes('Atlas beam')));
+ assert.ok(side.entities.some(e=>e.type==='dimension'&&e.label.includes('FRONT OVERHANG')&&e.measuredIn===12));
+ assert.ok(constructionDxf(set).includes('ENTITIES'));assert.ok(Buffer.from(constructionVectorPdf(set)).subarray(0,4).equals(Buffer.from('%PDF')));
+}
+const paired=townCountryCover({...input,screenUnderneath:true,fanBeamCount:2});
+assert.equal(paired.beamStyle,'3x3');
+assert.deepEqual(paired.rows[0],{station:11,xs:[1,9,17]});
+const [left,right]=paired.layout.selectedFanOptions;
+assert.notEqual(left.pieceIndex,right.pieceIndex);assert.equal(left.centerIn+right.centerIn,216);
+const two=townCountryDrawings(paired,'Pair');
+assert.equal(two.sheets[0].entities.filter(e=>e.type==='line'&&e.layer==='BEAMS'&&e.a.x===e.b.x).length,2);
+console.log('PASS R7 panel cuts, single centered and moved male/female 18 x 12 layouts, paired fans, physical CAD dimensions, post centers, PDF and DXF.');

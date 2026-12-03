@@ -108,6 +108,15 @@ export function PhotoHouseBuilder({url,model,stored,onSave,onView}:{url:string;m
   </fieldset>
   <details><summary>Scale, roof and placement</summary><div className="consultation-quick-inputs">
    {dimension('width','Wall width (ft)',3,250)}{dimension('height','Eave height (ft)',3,60)}{dimension('depth','House depth (ft)',1,160)}
+   {house.sections.length>1&&house.sections.map((s,i)=>s.keep&&<label key={i}>Section {i+1} depth (ft)
+    <input type="number" key={s.depthFt??'default'} min={1} max={160} step="any" placeholder={String(house.depth)}
+     defaultValue={s.depthFt??''} onBlur={e=>{
+      const input=e.currentTarget,depthFt=input.value===''?undefined:input.valueAsNumber;
+      if(depthFt!==undefined&&(!Number.isFinite(depthFt)||depthFt<1||depthFt>160)){
+       input.value=String(s.depthFt??'');setMessage('Enter a section depth from 1 to 160 feet.');return;
+      }
+      update({sections:house.sections.map((section,j)=>i===j?{...section,depthFt}:section)});
+     }}/></label>)}
    <label>Roof profile<select value={house.roof} onChange={e=>update({roof:e.target.value as PhotoHouse['roof']})}><option value="flat">Flat or unconfirmed</option><option value="gable-end">Gable facing the photo</option><option value="ridge-parallel">Ridge parallel to the photographed wall</option></select></label>
    {house.roof!=='flat'&&<>{dimension('rise','Ridge rise above eave (ft)',0,40)}{dimension('peak','Ridge position (0.02–0.98)',.02,.98)}</>}
    <label>Place along drawing edge<select value={edge} onChange={e=>update({edge:Number(e.target.value)})}>{model.edgeSegments.map(s=><option key={s.index} value={s.index}>Edge {s.index+1} · {s.length.toFixed(1)} ft</option>)}</select></label>

@@ -2,7 +2,7 @@ import type {ConsultationProject} from './consultationProject';
 import {buildDeckModel,buildLowerTierDeckModel} from './deckModel';
 import {planHouseWalls,readHouseSettings} from './houseContext';
 import {planSiteConcrete} from './siteConcrete';
-import {planWoodRoof,readWoodRoof,readWoodAttachment,type WoodValues,type WoodRoofPlan} from './woodRoofModel';
+import {planWoodRoof,readWoodRoof,readWoodAttachment,woodAttachmentTargets,resolveWoodMemberSchedule,type WoodValues,type WoodRoofPlan} from './woodRoofModel';
 import type {DeckPoint} from './types';
 
 export const studioWoodEnabled=(values:WoodValues)=>values.woodRoofEnabled===true||values.woodRoofEnabled==='true';
@@ -36,7 +36,12 @@ export function planStudioWoodRoof(project:Pick<ConsultationProject,'values'|'co
  }
  if(!Number.isFinite(Number(values.woodBaseY??0))||Math.abs(Number(values.woodBaseY??0))>30)return {values,model:null,issues:['Selected base elevation is outside the supported -30 to +30 ft modeling range. No clamped geometry or quantities generated.']};
  if(c.mount!=='freestanding'){const walls=planHouseWalls(buildDeckModel(values),values);values.woodSurfaceSignature=JSON.stringify([values.woodSurfaceSignature??'',walls]);}
+ const resolved=resolveWoodMemberSchedule(values);if(resolved.matched)Object.assign(values,resolved.values);
  const model=planWoodRoof(values);
+ if(c.mount==='wall'||c.mount==='fascia'){
+  const need=Math.max(...woodAttachmentTargets(model.config).seats),available=readHouseSettings(values).wallHeightFt;
+  if(need>available+1e-6)issues.push('Requested bearing is '+(need-available).toFixed(2)+' ft above the drawn house wall. In House and deck elevation, enter the measured wall height or adjust the planned deck height, roof clearance or pitch.');
+ }
  if(c.mount!=='freestanding'&&c.shape==='lean-to'){
   const ledger=model.parts.find(p=>p.kind==='ledger'||p.kind==='existing-bearing');if(ledger){const lo=Math.min(...ledger.vertices.map(v=>v[1])),hi=Math.max(...ledger.vertices.map(v=>v[1]));const hs=readHouseSettings(values),offset=c.mount==='fascia'?hs.soffitFt:c.mount==='roofline'?readWoodAttachment(values).rooflineOffsetFt??NaN:0;const candidates=planHouseWalls(buildDeckModel(values),values).filter(w=>Math.abs(w.from[1]+offset-c.z)<1e-6&&Math.abs(w.to[1]+offset-c.z)<1e-6&&w.outward[1]<-.99&&Math.min(w.from[0],w.to[0])<=c.x+1e-6&&Math.max(w.from[0],w.to[0])>=c.x+c.width-1e-6&&lo>=0&&(c.mount==='roofline'||hi<=w.heightFt+1e-6));
   const suitable=candidates.some(w=>!w.openings.some(o=>{const x=w.from[0]+(w.to[0]-w.from[0])/w.lengthFt*o.stationFt;return x+o.widthFt/2>c.x&&x-o.widthFt/2<c.x+c.width&&o.bottomFt<hi&&o.bottomFt+o.heightFt>lo;}));if(!suitable)issues.push('Wall ledger does not align with a complete drawn rear house wall free of conflicting openings at this height. Review measured attachment plane; no backing approval.');}

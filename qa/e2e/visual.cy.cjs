@@ -39,6 +39,7 @@ function open(stage,w,h,mode='room'){
  cy.get('.studio-workspace').should('exist');cy.contains('Synthetic L deck R5 QA').should('exist');
 }
 const exactButton=label=>cy.contains('button',new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')).should('be.enabled').scrollIntoView().click();
+const menuItem=label=>cy.get('.finish-dock-add-menu').contains('[role="menuitem"]',label).should('be.visible').click();
 const saved=win=>JSON.parse(win.localStorage.getItem(KEY)||'[]').find(p=>p.id==='qa-L');
 const readSaved=fn=>cy.window().should(win=>fn(saved(win)));
 function frameMetrics($svg,portrait){const el=$svg[0],r=el.getBoundingClientRect(),win=el.ownerDocument.defaultView;
@@ -48,12 +49,12 @@ function frameMetrics($svg,portrait){const el=$svg[0],r=el.getBoundingClientRect
  if(portrait){expect(r.top).at.least(-2);expect(r.bottom).at.most(win.innerHeight+2);}
 }
 function pixels(c){const small=c.ownerDocument.createElement('canvas');small.width=small.height=192;const ctx=small.getContext('2d',{willReadFrequently:true});ctx.drawImage(c,0,0,192,192);const d=ctx.getImageData(0,0,192,192).data,colors=new Set();let visible=0;for(let i=0;i<d.length;i+=4){if(d[i+3]>20){visible++;colors.add([d[i]>>4,d[i+1]>>4,d[i+2]>>4].join(','));}}return {visible,colors:colors.size,data:d};}
-function render(name,alias,previous){
+function render(name,alias,previous,selector=canvas){
  let last=null,stableSince=0,capture=null;
- cy.get(canvas,{timeout:60000}).scrollIntoView({duration:0});
+ cy.get(selector,{timeout:60000}).scrollIntoView({duration:0});
  // Re-query after scroll and Suspense/React mounts. All measurements come
  // from the app-owned context, with its real drawing buffer configuration.
- cy.get(canvas,{timeout:60000}).should($c=>{
+ cy.get(selector,{timeout:60000}).should($c=>{
   const c=$c[0],gl=contexts.get(c);
   expect(gl,'application initialized WebGL2').to.exist;
   expect(gl.isContextLost(),'WebGL context lost').eq(false);
@@ -112,7 +113,7 @@ describe('EZTakeoff browser release gate',()=>{
   readSaved(project=>expect(JSON.parse(project.values.deckShape)).length(2));
  });
  it(cases[3],()=>{open('options',1440,950);render('desktop-webgl');});
- it(cases[4],()=>{open('options',1440,950);cy.get('.finish-dock-add-button').click();exactButton('Screen room');let initial;fields().should('have.length',6).then($f=>{initial=[...$f].map(s=>s.value);});fields().eq(1).select('open');fields().eq(2).select('sunroom');fields().should($f=>{const a=[...$f].map(s=>s.value);expect(a[1]).eq('open');expect(a[2]).eq('sunroom');a.forEach((v,i)=>{if(i!==1&&i!==2)expect(v).eq(initial[i]);});});readSaved(p=>{expect(p.coverWallSections['edge-1'].system).eq('open');expect(p.coverWallSections['edge-2'].system).eq('sunroom');});render('mixed-wall-sections');cy.get('.finish-dock-add-button').click();exactButton('Sunroom');cy.get('.elite-studio-options').should('be.visible');cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});});
+ it(cases[4],()=>{open('options',1440,950);cy.get('.finish-dock-add-button').click();menuItem('Screen room');let initial;fields().should('have.length',6).then($f=>{initial=[...$f].map(s=>s.value);});fields().eq(1).select('open');fields().eq(2).select('sunroom');fields().should($f=>{const a=[...$f].map(s=>s.value);expect(a[1]).eq('open');expect(a[2]).eq('sunroom');a.forEach((v,i)=>{if(i!==1&&i!==2)expect(v).eq(initial[i]);});});readSaved(p=>{expect(p.coverWallSections['edge-1'].system).eq('open');expect(p.coverWallSections['edge-2'].system).eq('sunroom');});render('mixed-wall-sections');cy.get('.finish-dock-add-button').click();menuItem('Sunroom');cy.get('.elite-studio-options').should('be.visible');cy.screenshot('sunroom-editor',{capture:'viewport',overwrite:true});});
  it(cases[5],()=>{open('options',1440,950,'stairs');render('fascia-before','beforeFascia');exactButton('Fascia');chooseFinish('fasciaMaterial','Dark Hickory','TimberTech Vintage - Dark Hickory');render('fascia-changed','afterFascia','beforeFascia');exactButton('Stairs');exactButton('Side fascia');chooseFinish('stairFasciaMaterial','Boardwalk','TimberTech Landmark - Boardwalk');render('stair-fascia-changed',null,'afterFascia');});
  it(cases[6],()=>{
   open('options',1440,950,'lighting');
@@ -141,8 +142,8 @@ describe('EZTakeoff browser release gate',()=>{
  });
  it(cases[8],()=>{
   open('options',1440,950,'wood');render('wood-frame','woodFrame');
-  cy.get('.finish-dock-add-button').click();exactButton('Wood roof');
-  cy.get('.studio-setting-tabs').contains('button',/^Room$/).click();
+  cy.get('.finish-dock-add-button').click();menuItem('Wood roof');
+  cy.get('.finish-dock-add-button').click();menuItem('Screen room');
   const enclosure=()=>cy.get('#studio-detail-options select[data-wood-field="woodEnclosure"]');
   enclosure().select('screen');readSaved(p=>expect(p.values.woodEnclosure).eq('screen'));
   render('wood-screen','woodScreen','woodFrame');
@@ -152,7 +153,7 @@ describe('EZTakeoff browser release gate',()=>{
  });
  it(cases[9],()=>{
   open('options',1440,950,'wood');render('wood-services-before','woodBare');
-  cy.get('.finish-dock-add-button').click();exactButton('Wood roof');
+  cy.get('.finish-dock-add-button').click();menuItem('Wood roof');
   const field=id=>cy.get(`#studio-detail-options [data-wood-field="${id}"]`).scrollIntoView();
   field('woodKneeBraces').check();exactButton('Finishes & drainage');field('woodGutter').check();field('woodGutterDownspouts').select('both');field('woodCeilingBacking').check();
   readSaved(p=>{expect(p.values.woodKneeBraces).eq(true);expect(p.values.woodGutter).eq(true);expect(p.values.woodGutterDownspouts).eq('both');expect(p.values.woodCeilingBacking).eq(true);});
@@ -361,23 +362,106 @@ describe('EZTakeoff browser release gate',()=>{
   cy.viewport(1440,950);
   cy.visit('/consultation/qa-L?stage=options',{onBeforeLoad(w){observeContexts(w);w.localStorage.setItem(KEY,JSON.stringify([project]));}});
   cy.get('.studio-workspace').should('exist');
-  cy.get('.finish-dock-add-button').click();exactButton('Privacy wall');
+  cy.get('.finish-dock-add-button').click();menuItem('Privacy wall');
   cy.get('[data-wall-id="front"]').within(()=>cy.contains('label','Privacy panel mounting').find('select').select('outside'));
   readSaved(p=>expect(p.coverPrivacyMount.front).eq('outside'));
   cy.contains('button',/^Clear PCA entry on /).should('be.visible').click();
   readSaved(p=>expect(p.coverWallDoors.front.enabled).eq(false));
-  cy.get('.finish-dock-add-button').click();exactButton('Screen room');
+  cy.get('.finish-dock-add-button').click();menuItem('Screen room');
   cy.contains('strong','Per-wall Dolce screen entries').should('be.visible');
   cy.get('[data-wall-id^="right"]').first().within(()=>{
    cy.contains('label','Include one PCA 3068 entry on this wall').find('input').check();
-   const station=cy.contains('label','Door center from wall start (in)').find('input');
-   station.clear().type('60').blur().should('have.value','60');
+   const station=()=>cy.contains('label','Door center from wall start (in)').find('input');
+   station().clear();
+   station().should('have.value','').type('60');
+   station().should('have.value','60').blur();
+   station().should('have.value','60');
    readSaved(p=>{const [id,door]=Object.entries(p.coverWallDoors).find(([key,value])=>key.startsWith('right')&&value.enabled);expect(id).to.be.a('string');expect(door.positionInches).eq(60);});
    cy.contains('label','PCA single-leaf door model').find('select').select('A-500');
    cy.contains('label','Door finish').find('select').select('Bronze');
   });
   readSaved(p=>{const [id,door]=Object.entries(p.coverWallDoors).find(([key,value])=>key.startsWith('right')&&value.enabled);expect(id).to.be.a('string');expect(door.positionInches).eq(60);expect(door.model).eq('A-500');expect(door.finish).eq('Bronze');});
   cy.screenshot('per-wall-privacy-door-editor',{capture:'viewport',overwrite:true});
+ });
+});
+
+describe('Property drawing and client presentation',()=>{
+ it('rotated parcel on the editable drawing',()=>{
+  const data=seed('house'),site={version:1,boundary:[{x:-10,y:-10},{x:60,y:-10},{x:60,y:60},{x:-10,y:60}],
+   source:{kind:'survey',name:'Synthetic survey',date:'2026-12-02',reference:'QA',parcelId:'TEST',address:''},
+   placement:{x:16,y:22,degrees:31},rules:{}};
+  data[0].values.propertySitePlan=JSON.stringify(site);
+  cy.viewport(1280,900);
+  cy.visit('/consultation/qa-L?stage=layout',{onBeforeLoad(w){w.localStorage.setItem(KEY,JSON.stringify(data));}});
+  const boundary=svg+' polygon[aria-label="Property boundary"]';
+  let before;
+  cy.get(boundary).should('be.visible').then($p=>{
+   const [a,b]=Array.from($p[0].points);
+   expect(Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI,'inverse plan rotation').closeTo(-31,.02);
+   before=$p.attr('points');
+  });
+  exactButton('Fit design');cy.get(boundary).should($p=>expect($p.attr('points')).not.eq(before));
+  exactButton('Fit property');cy.get(boundary).should($p=>expect($p.attr('points')).eq(before));
+  cy.get(svg).scrollIntoView();cy.screenshot('rotated-property-drawing',{capture:'viewport',overwrite:true});
+ });
+ it('in-person presentation lighting and saved image',()=>{
+  open('render',1280,900,'house');
+  exactButton('Present design');
+  const modal='dialog.client-presentation[open]',frame=modal+' canvas';
+  cy.get(modal).should('be.visible');
+  render('client-presentation-day','clientDay',null,frame);
+  cy.get(modal).contains('button','Evening').click().should('have.attr','aria-pressed','true');
+  render('client-presentation-evening',null,'clientDay',frame);
+  cy.get(modal).contains('button','Fit design').click();
+  cy.get(modal).contains('button','Save image').should('be.enabled').click();
+  cy.get(modal).contains('Presentation image saved.').should('be.visible');
+  cy.window().then(w=>{
+   const filename='SS-design-revision-'+saved(w).revision+'-evening.png';
+   cy.readFile(Cypress.config('downloadsFolder')+'/'+filename,null,{timeout:30000}).should(data=>{
+    expect(Array.from(data.subarray(0,8))).deep.eq([137,80,78,71,13,10,26,10]);
+    expect(data.length,'rendered PNG byte length').greaterThan(10000);
+   });
+  });
+  cy.press(Cypress.Keyboard.Keys.ESC);cy.get(modal).should('not.exist');
+ });
+ it('18 x 12 Town and Country centered moved and paired CAD',()=>{
+  cy.viewport(1440,950);cy.visit('/service/patio-covers');
+  function setNumber(label,value){cy.contains('label',label).find('input').clear().type(String(value)).blur();}
+  const sheets=()=>cy.contains('summary','Town & Country installation drawings').parent();
+  setNumber('Width (ft)',18); setNumber('Projection (ft)',12); setNumber('Fan beam count',1);
+  cy.contains('label','Projection overhang (ft)').find('select').select('1');
+  const panels='.patio-sheet-svg [data-panel-kind]';
+  cy.get(panels).should($p=>expect([...$p].map(p=>Number(p.dataset.panelWidthIn))).deep.equal([48,48,24,48,48]));
+  cy.get(panels+'[data-panel-kind="fan-beam"]').should('have.attr','aria-label','2 ft fan beam, center');
+  cy.contains('button','← Slot').click();
+  cy.get(panels+'[data-panel-kind="fan-beam"]').should('have.attr','aria-label','4 ft fan beam, male side');
+  cy.contains('summary','Town & Country installation drawings').click();
+  sheets().find('.cad-sheet-preview').scrollIntoView().should('contain.text','MALE EDGE').and('contain.text','Front gutter');
+  cy.screenshot('patio-18x12-moved-e101',{capture:'viewport',overwrite:true});
+  sheets().find('select').select('1');
+  sheets().find('.cad-sheet-preview').should('contain.text','Atlas beam');
+  sheets().find('select').select('2');
+  sheets().find('.cad-sheet-preview').should('contain.text',`1'-0" FRONT OVERHANG`);
+  setNumber('Fan beam count',2);
+  cy.get(panels+'[data-panel-kind="fan-beam"]').should('have.length',2);
+  sheets().find('select').select('0');
+  sheets().find('.cad-sheet-preview svg text').should($t=>expect([...$t].filter(t=>t.textContent.includes('Fan beam /'))).to.have.length(2));
+  sheets().find('.cad-sheet-preview').scrollIntoView();
+  cy.screenshot('patio-18x12-paired-e101',{capture:'viewport',overwrite:true});
+ });
+});
+
+describe('Client-ready workspace entry',()=>{
+ it('workspace selection and mobile project library',()=>{
+  cy.viewport(1440,950);cy.visit('/');
+  cy.get('.workspace-choice.sales-choice').should('be.visible');
+  cy.get('.workspace-choice').should('have.length',2);
+  cy.screenshot('workspace-entry',{capture:'viewport',overwrite:true});
+  cy.viewport(390,844);cy.contains('button','Dark view').click();
+  cy.get('html').should('have.attr','data-theme','dark');
+  cy.get('.sales-choice').click();cy.url().should('include','/consultation');
+  cy.document().should(doc=>expect(doc.documentElement.scrollWidth).at.most(392));
+  cy.screenshot('mobile-library-dark',{capture:'viewport',overwrite:true});
  });
 });
 

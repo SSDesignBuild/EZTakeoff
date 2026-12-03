@@ -1,4 +1,5 @@
 import {ClientReviewPage} from './components/ClientReviewPage';
+import {StaffInvitation} from './components/StaffInvitation';
 import {ConstructionPreferencesDialog} from './components/ConstructionPreferencesDialog';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
@@ -9,24 +10,19 @@ import { ConsultationStudio } from './components/ConsultationStudio';
 
 function WorkspaceChooser(){
   return <div className="workspace-chooser">
-    <p className="eyebrow">S&S DESIGN BUILD / EZTAKEOFF</p>
     <h2>Choose your workspace</h2>
-    <p className="muted">One construction model, two workflows. Use Admin Takeoff for detailed orders or Sales Consultation to design with homeowners.</p>
     <div className="workspace-choice-grid">
-      <Link className="workspace-choice" to="/service/decks">
-        <span className="workspace-choice-icon">▤</span><span className="workspace-choice-kicker">OFFICE & OPERATIONS</span>
-        <strong>Admin Takeoff</strong>
-        <span>Full service estimators, structural controls, framing plans, installer cuts and supplier material orders.</span>
-        <b>Open takeoff workspace →</b>
-      </Link>
       <Link className="workspace-choice sales-choice" to="/consultation">
-        <span className="workspace-choice-icon">⌂</span><span className="workspace-choice-kicker">CLIENT PRESENTATIONS</span>
         <strong>Sales Consultation</strong>
-        <span>Start with a house photo, draw the project live, select S&S products and show an interactive 3D design.</span>
-        <b>Start consultation →</b>
+        <span>Design with your client. Draw the layout, compare finishes and walk through the project in 3D.</span>
+        <b>Open the design studio <span aria-hidden="true">→</span></b>
+      </Link>
+      <Link className="workspace-choice" to="/service/decks">
+        <strong>Admin Takeoff</strong>
+        <span>Prepare measured drawings, cut lists and supplier orders for your crew.</span>
+        <b>Open takeoff <span aria-hidden="true">→</span></b>
       </Link>
     </div>
-    <p className="workspace-choice-note">These are interface modes, not authentication roles. Salesperson permissions and cloud team sharing require a separate access-control rollout.</p>
   </div>;
 }
 
@@ -46,8 +42,10 @@ export default function App() {
   }, [theme]);
 
   if(location.pathname==='/review')return <ClientReviewPage/>;
+  if(location.pathname==='/staff/invite')return <StaffInvitation/>;
   return (
     <div className={'shell shell-top-tabs'+(onSales?' shell--studio':'')}>
+      <a href="#workspace-content" className="workspace-skip">Skip to workspace</a>
       <header className="topbar">
         <div className="brand-card brand-panel topbar-brand">
           <div className="brand-logo-wrap">
@@ -80,7 +78,7 @@ export default function App() {
       </div>}
 
       {settingsOpen&&<ConstructionPreferencesDialog onClose={()=>setSettingsOpen(false)}/>}
-      <main className="main-panel">
+      <main className="main-panel" id="workspace-content" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<WorkspaceChooser/>} />
           <Route path="/consultation" element={<ConsultationStudio/>} />

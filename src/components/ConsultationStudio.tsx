@@ -1,4 +1,7 @@
+import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
+import {StudioWoodRoofControls} from './StudioWoodRoofControls';
 import {AddressParcelLookup} from './AddressParcelLookup';
+import {ClientPresentation} from './ClientPresentation';
 import {PropertySitePlan} from './PropertySitePlan';
 import {HouseContextControls} from './HouseContextControls';
 import {PhotoHouseBuilder} from './PhotoHouseBuilder';
@@ -95,6 +98,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   },[inspectorSection,detailsFocusRequest]);
   const [layoutMode,setLayoutMode]=useState<'points'|'stairs'|'railing'|'concrete'>('points');
   const [renderBusy,setRenderBusy]=useState(false);
+  const [presenting,setPresenting]=useState(false);
   const [viewportHeight,setViewportHeight]=useState(500);
   const [bridgeError,setBridgeError]=useState('');
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
@@ -161,11 +165,15 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     setLayoutMode(mode);changeStep('layout');
   };
   const requestDetails=(section:string)=>{
+    if(section==='view-screen'||section==='view-sunroom'){
+      setInspectorSection(section==='view-screen'?'screen':'sunroom');
+      return;
+    }
     if(section==='privacy'){setInspectorSection('privacy');setDetailsFocusRequest(value=>value+1);return;}
     if(section==='screen'||section==='sunroom'){
       const action=enclosureQuickAction(project,section);
       if(Object.keys(action.patch).length)onChange(action.patch);
-      setInspectorSection(action.section==='cover'?'screen':action.section);
+      setInspectorSection(section);
       setNotice(action.message);
       setDetailsFocusRequest(value=>value+1);return;
     }
@@ -290,6 +298,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
               viewportHeight={viewportHeight} lightingPreview={lightingPreview} fitRequest={fitRequest}/>
           </Suspense>
           <ConsultationFinishDock project={project} onChange={onChange} onRequestDetails={requestDetails} onShowFinishes={()=>setInspectorSection(null)}
+            detailSection={inspectorSection} woodLighting={(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')&&<StudioWoodRoofControls project={project} onChange={onChange} view="lighting"/>}
             details={inspectorSection&&<ConsultationDetailsPanel key={inspectorSection} photoUrl={photoUrl} project={project} onChange={onChange}
               section={inspectorSection}
               onClose={()=>setInspectorSection(null)} onEditLayout={editLayout}/>}/>
@@ -307,6 +316,8 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             onChange={(e)=>setCalibration(key,Number(e.target.value))}/></label>)}
       </div>}
       {step==='render'&&<div className="studio-plan-access">
+        <button type="button" className="primary-btn" onClick={()=>setPresenting(true)}>Present design</button>
+        {presenting&&<ClientPresentation project={project} photoUrl={photoUrl} onClose={()=>setPresenting(false)}/>}
         <div><h4>Plans, quantities & exports</h4>
           <p>Open this revision in Takeoff to review framing and installation drawings, the concrete site plan and the full material order. Your consultation stays saved.</p></div>
         <button type="button" className="secondary-btn" onClick={openPlans}>Open plans & exports →</button>
@@ -386,9 +397,17 @@ export function ConsultationStudio(){
     catch{setSaveError('This browser could not save your latest changes. Keep this page open and use Save & sync or export the design before leaving.');}
   },[projects]);
   const project=projects.find((p)=>p.id===projectId);
-  const create=()=>{
-    const id=crypto.randomUUID();
-    setProjects((current)=>[makeConsultationProject(id),...current]);
+  const [creating,setCreating]=useState(false);
+  const [createError,setCreateError]=useState('');
+  const create=async()=>{
+    if(creating)return;
+    setCreating(true);setCreateError('');
+    let defaults;
+    try { defaults=await companyConstructionDefaults(); }
+    catch {setCreateError('Could not load your company standards. Check the staff connection and try again.');setCreating(false);return;}
+    const id=crypto.randomUUID(),draft=makeConsultationProject(id,defaults?.preferences);
+    setProjects(current=>[draft,...current]);
+    setCreating(false);
     const quoteId=new URLSearchParams(window.location.search).get('quoteId');
     const linked=quoteId&&/^[0-9a-f-]{36}$/i.test(quoteId)?'?quoteId='+encodeURIComponent(quoteId):'';
     navigate('/consultation/'+id+linked);
@@ -415,18 +434,21 @@ export function ConsultationStudio(){
       setProjects(current=>current.map(p=>p.id===id?
         updateConsultation(p,{photoPresent:true,values:{...p.values,housePhotoFacade:''}}):p));
   };
+  const query=search.trim().toLowerCase();
+  const matchingProjects=projects.filter(p=>[p.client.name,p.client.address,p.title].some(value=>value?.toLowerCase().includes(query)));
   if(estimatorDesignId)return <div className="consultations-shell">
     <ConsultationCloudPanel key={estimatorDesignId} project={null} estimatorDesignId={estimatorDesignId} onOpen={openRemote} onPhotoRestored={photoRestored}/>
   </div>;
   return <div className={'consultations-shell studio-workspace'+(project?' studio-workspace--editing':'')}>
     <div className={project?'studio-workspace-strip':'consultations-banner'}>
       {project?<button type="button" className="ghost-btn small-btn" onClick={()=>navigate('/consultation')}>← All consultations</button>:
-      <div><p className="eyebrow">S&S / CLIENT PRESENTATIONS</p><h2>Sales Consultation Studio</h2>
-        <p className="muted">Draw together. Explore finishes. Turn the design into plans and a material list.</p></div>}
+      <div><p className="eyebrow">Client projects</p><h2>Sales Consultation Studio</h2>
+        <p className="muted">Open a saved design or start a consultation.</p></div>}
       <div className="consultations-banner-actions">
-        <button type="button" className="ghost-btn small-btn" onClick={create}>+ New consultation</button>
+        <button type="button" className="primary-btn small-btn" disabled={creating} onClick={create}>+ New consultation</button>
       </div>
     </div>
+    {createError&&<p role="alert">{createError}</p>}
     <details className="studio-save-sync">
       <summary>Save & sync <span>Private cloud projects and property photos</span></summary>
       <StaffLibrary project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
@@ -441,9 +463,13 @@ export function ConsultationStudio(){
         {projects.length===0&&<div className="consultation-empty">
           <strong>No consultations created yet</strong>
           <p>Start a new project to upload the house photo, draw a deck, configure products and preview it in 3D.</p>
-          <button type="button" className="secondary-btn" onClick={create}>Start first consultation</button>
+          <button type="button" className="secondary-btn" disabled={creating} onClick={create}>Start first consultation</button>
         </div>}
-        {projects.filter((p)=>(p.client.name+' '+p.client.address+' '+p.title).toLowerCase().includes(search.toLowerCase())).map((p)=>
+        {projects.length>0&&matchingProjects.length===0&&<div className="consultation-empty" role="status">
+          <strong>No consultations match your search</strong>
+          <button type="button" className="ghost-btn" onClick={()=>setSearch('')}>Clear search</button>
+        </div>}
+        {matchingProjects.map((p)=>
           <button type="button" key={p.id} className="consultation-project-row" onClick={()=>navigate('/consultation/'+p.id)}>
             <strong>{p.client.name||p.title}</strong>
             <span>{p.client.address||'Property address not entered'}</span>

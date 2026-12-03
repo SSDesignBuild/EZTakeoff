@@ -239,7 +239,7 @@ assert.ok(downspout.includes('routedDownspoutSections')&&
 assert.ok(studio.includes('viewportHeight={viewportHeight}'));
 assert.ok(studio.includes('Stair fascia edge'));
 assert.ok(picks.includes('PCA single-leaf door model')&&
-  picks.includes('Choose one single-leaf PCA 3068 entry for each measured screen-wall run.'),
+  picks.includes('Add another entry')&&picks.includes('French pair'),
   'Per-wall sales editor exposes the verified single-leaf PCA 3068 choices');
 assert.ok(designer.includes('railingFeedback')&&designer.includes('NO RAIL'));
 
@@ -354,7 +354,13 @@ assert.ok(!visualGeometry.includes("'full-trusses','translucent'].includes(cover
   'Fresco does not use the Renaissance architectural wrap gutters');
 assert.ok(render.includes('isSolid&&<group name="renaissance-left-front-right-wrapped-architectural-gutter"'),
   'Only supported solid-roof systems receive gutters');
-assert.ok(render.includes('layout.pieces.map')&&read('src/lib/screenWallScope.ts').includes('count-before'),
+const multipleScope = require('./load-project-ts.cjs')('src/lib/screenWallScope');
+const splitScreen = multipleScope.screenRunPieces({id:'left',from:[0,0],to:[21,0],topFrom:9,topTo:9},0,false,4,[{kind:'french',positionPercent:28},{kind:'single',positionPercent:80}]);
+assert.equal(splitScreen.entries.length,2);
+assert.deepEqual(splitScreen.entries.map(e=>e.widthFt),[6,3]);
+assert.equal(splitScreen.jambs.length,4);
+assert.equal(splitScreen.pieces.reduce((sum,p)=>sum+p.uprights,0),4);
+assert.ok(splitScreen.pieces.every(p=>p.to[0]>p.from[0]),
   'Standard screen uprights must be apportioned around the PCA door opening');
 assert.ok(render.includes('profile.mullions.slice(1,-1)'),
   'Even open-view end columns must not have duplicate screen posts');

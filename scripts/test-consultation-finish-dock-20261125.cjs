@@ -31,7 +31,7 @@ base.values={...base.values,deckShape:rectangle(),attachment:'freestanding',deck
   pictureFrameCount:0,breakerBoardCount:0,stairCount:0,stairEdgeIndex:-1,
   additionalStairs:'[]',manualRailingEdges:'[]',perimeterRailingFt:0};
 const categories=project=>getFinishDockTabs(project).map(tab=>tab.category);
-assert.deepEqual(categories(base),['deck','fascia'],'Absent design features must not create empty finish tabs');
+assert.deepEqual(categories(base),['deck','fascia','add-ons'],'Lighting is always accessible; absent material finishes stay hidden');
 assert.equal(getFinishDockTabs(base)[0].label,'Main deck');
 assert.equal(finishDockDetailSection(base,'sunroom'),'cover',
   'Add / edit Sunroom on an open design opens the cover/enclosure selector, not an empty sunroom inspector');
@@ -87,7 +87,7 @@ assert.ok(categories(withStairs).includes('stairs'));
 assert.ok(categories(withStairs).includes('risers'));
 assert.ok(categories(withStairs).includes('railing'));
 assert.deepEqual(getFinishDockTabs(withStairs).filter(tab=>tab.category==='railing').map(tab=>[tab.label,tab.mode]),
-  [['Railing style','style'],['Railing color','color']]);
+  [['Railing','style']]);
 let rail=changeRailingFinishStyle({...withStairs.values,railingColor:'dark-bronze',railingInfill:'horizontal-cable'},'tt-ire-drink');
 assert.equal(rail.railingColor,'dark-bronze');assert.equal(rail.railingInfill,'horizontal-cable');
 assert.equal(rail.railingPostTermination,'flush-drink');assert.equal(rail.railingPostCap,'none');
@@ -158,7 +158,7 @@ assert.ok(categories(covered).includes('cover'));assert.ok(categories(covered).i
 assert.equal(finishDockDetailSection(covered,'sunroom'),'sunroom');
 assert.deepEqual(changeCoverFinishStyle(covered,'Classico'),{});
 assert.deepEqual(getFinishDockTabs(covered).filter(tab=>tab.category==='cover').map(tab=>[tab.label,tab.mode]),
-  [['Patio cover style','style'],['Patio cover color','color']]);
+  [['Patio cover','style']]);
 const fresco=changeCoverFinishStyle(covered,'Fresco');
 assert.deepEqual(fresco,{},'Browsing a cover must never silently remove the selected Elite sunroom or its material order');
 assert.ok(coverFinishStyleIssue(covered,'Fresco'));
@@ -217,9 +217,9 @@ assert.ok(markup.includes(a.swatch.replace(/&/g,'&amp;')),'Render real catalog s
 
 // Exercise the actual board panel in server rendering, selecting its initial
 // active tab through the hook boundary without changing production defaults.
-function drinkPanelMarkup(values,activeTab='drink-rail'){
+function drinkPanelMarkup(values,activeTab='drink-rail',modes={}){
   const useState=React.useState;
-  React.useState=initial=>useState(initial==='deck'?activeTab:initial);
+  React.useState=initial=>useState(initial==='deck'?activeTab:initial&&typeof initial==='object'&&!Array.isArray(initial)?{...initial,...modes}:initial);
   try{return renderToStaticMarkup(React.createElement(ConsultationFinishDock,{
     project:{...withStairs,values},onChange(){assert.fail('Rendering must not rewrite saved scope');},
   }));}finally{React.useState=useState;}
@@ -254,7 +254,7 @@ for(const [legacyValues,expectedId] of [
   const selectedCard=(styleMarkup.match(/<button\b[^>]*class="finish-dock-choice is-selected"[^>]*>[\s\S]*?<\/button>/g)||[])[0];
   assert.ok(selectedCard?.includes(renderToStaticMarkup(React.createElement('strong',null,expected.label))),
     'Legacy '+expectedId+' must be selected in the railing panel, matching the 3D renderer');
-  const colorMarkup=drinkPanelMarkup(legacy,'railing-color');
+  const colorMarkup=drinkPanelMarkup(legacy,'railing-style',{railing:'color'});
   const colorCards=colorMarkup.match(/<button\b[^>]*class="finish-dock-choice[^>]*>[\s\S]*?<\/button>/g)||[];
   assert.equal(colorCards.length,expected.colors.length,'Only the legacy railing\'s supported colors are offered');
   assert.equal(JSON.stringify(legacy),before,'Opening the railing panel does not migrate or rewrite the design');

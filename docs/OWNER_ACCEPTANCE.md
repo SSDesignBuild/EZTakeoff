@@ -28,9 +28,9 @@ The earlier 25:38 recording and the CAD placement recording are tracked separate
 | 04:35–05:09 | Allow the requested two fan beams when supported by distinct panels. | Two-beam configuration and expansion pass local regressions; exact-head patio case passed with two distinct fan-beam panels. Owner sign-off remains. |
 | 05:21–05:48 | Place two beams symmetrically, rebalance panel cuts, and carry that layout into Studio/CAD. | Current exact-head Cypress panel case passed and its 1440×950 screenshot hash verified; the two fan-beam layout was visually inspected. Owner comparison of the video’s exact dimensions/product remains open. |
 
-Source changes alone do not close these rows. Exact current source, deploy, report and screenshot hashes are recorded above; visual inspection was performed for the relevant images. Owner acceptance is still pending. Keep the release branch unmerged until the owner reviews and accepts.
+Treat the preceding CAD statuses as evidence from the earlier passing candidate. The new browser case also checks the exact 18 × 12 Town & Country layout with centered, moved and paired beams. The living checkpoint records the current release and screenshot verification. Owner review is required before merge.
 
-## Release evidence
+## Earlier release evidence
 
 The candidate includes the adjustable 3D view, one configuration dock, measured wall cards, touch segment feedback and wood/aluminum switching. The ceiling tests cover rafter contact, both board directions, and ½- and ¾-inch boards. Staff Auth, project isolation, concurrent saves, photo permissions, proposal acceptance, expiry and revocation passed against the dedicated US East database with synthetic accounts.
 

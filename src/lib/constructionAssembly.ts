@@ -1,3 +1,4 @@
+import { deckFastenerSchedule } from './deckFastenerSchedule';
 import {guardGateHardwareReference,TRUCLOSE_GATE_HINGE} from './deckGates';
 import { oneSidedPostFootprints, bearingGroup, bearingIntersectionArea, VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planStairFasciaStockPieces} from './stairFasciaCuts';
@@ -135,10 +136,12 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
   }
   if(deck.postLocations.length)a.notes.push('Post-to-beam connection detail is unresolved; final post end/notch cuts and drilling require the approved job detail.');
   const framingById=new Map([...joistParts,...rimParts,...beamParts].map(p=>[p.id,p]));
+  const fastenerSchedule=deckFastenerSchedule(tier.values);
   for(const end of deck.hardware.joistEnds){
     const parts=[end.joistId,...end.rimIds].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});
     addConnection(a,tier,end.id,'joist-end',parts,point3(end.point,(joistBottom+top)/2),
-      [{name:`${deck.joistSize} ${end.angled?'angled ':''}joist hanger`,quantity:1,unit:'ea'}],'deckHardwareGeometry.ts');
+      [{name:`${deck.joistSize} ${end.angled?'angled ':''}joist hanger`,quantity:1,unit:'ea'},
+       ...(end.angled?[]:fastenerSchedule.nailsFor(deck.joistSize)).map(n=>({name:n.name,quantity:n.quantity,unit:'ea',spec:fastenerSchedule.model+' / '+n.face+' / '+fastenerSchedule.reference}))],'deckHardwareGeometry.ts');
   }
   for(const contact of deck.hardware.beamContacts){
     const parts=[contact.joistId,...contact.beamPlyIds].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});
@@ -166,7 +169,7 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
   for(const connection of deck.finishSupport.connections){
     const parts=connection.partIds.flatMap(id=>{const p=supportParts.get(`${tier.id}-${id}`);return p?[p]:[];});
     addConnection(a,tier,connection.id,connection.kind,parts,point3(connection.point,top+connection.elevationOffsetFt),
-      [{name:FINISH_SUPPORT_SCREW_NAME,quantity:connection.screws,unit:'ea',spec:'Two per modeled attachment; exterior-grade screw specification and embedment require the approved job detail.'}],
+      [{name:FINISH_SUPPORT_SCREW_NAME,quantity:connection.screws,unit:'ea',spec:fastenerSchedule.flatSpec||'Two per modeled attachment; exterior-grade screw specification and embedment require the approved job detail.'}],
       connection.kind==='flat-nailer-direct'?'deckFinishSupportDirect.ts':'deckFinishSupportCarriers.ts',['Shared actual contact; two-screw ordering allowance. No nail substitution or unevidenced drilling pattern is specified.']);
   }
 }

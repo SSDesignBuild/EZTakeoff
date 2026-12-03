@@ -81,6 +81,8 @@ const contract=[
  declaredType('src/lib/enclosurePerimeter.ts','PerimeterWall'),
  declaredType('src/lib/renaissanceCoverWallLayout.ts','CoverWallSide'),
  declaredType('src/lib/renaissanceCoverWallLayout.ts','PlanarPoint'),
+ declaredType('src/lib/renaissanceCoverWallLayout.ts','ReceiverSurface'),
+ declaredType('src/lib/renaissanceCoverWallLayout.ts','ReceiverSurfaces'),
  declaredType('src/lib/renaissanceCoverWallLayout.ts','RenaissanceWallRun'),
  'export type PrivacyProps = '+rendererFn.parameters[0].type.getText(rendererAst)+';',
  `declare const wall: RenaissanceWallRun;

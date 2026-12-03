@@ -4,7 +4,7 @@ import {studioRoofModules} from '../../lib/studioOverheadLayout';
 import { paintedMetalness } from './Primitives';
 import { wallTreatment,wallUprights,wallOpenView,wallChairRail,SCREEN_CORNER_WIDTH_FT,SCREEN_CORNER_DEPTH_FT } from '../../lib/enclosurePerimeter';
 import { offsetPrivacyWallRun,privacyWallExtent } from '../../lib/renaissancePrivacyWallGeometry';
-import { screenDoorPercentForRun,screenDoorSelectionForRun,screenRunPieces,screenWallClearanceOffset } from '../../lib/screenWallScope';
+import { screenEntriesForRun,screenRunPieces,screenWallClearanceOffset } from '../../lib/screenWallScope';
 import type { DeckModel } from '../../lib/deckModel';
 import type { ConsultationProject } from '../../lib/consultationProject';
 import { getCoverVisualProduct, getCoverFinish } from '../../data/visualCatalog';
@@ -104,14 +104,14 @@ function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment=
 
 type DolceTreatment='integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
 type ScreenDoorDetail={
-  enabled:boolean;wall:ScreenDoorWall;positionPercent:number;
+  enabled:boolean;wall:ScreenDoorWall;positionPercent:number;kind?:'single'|'french';
   model:PcaDoorModel;pet:PcaPetDoor;finish:string;hinge:'left'|'right';
   swing:'in'|'out';kickPlateIn:number;
 };
 export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish,treatment,
-  door,center,uprights=0,chairRail}:{id:ScreenDoorWall;from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
+  door,doors,center,uprights=0,chairRail}:{id:ScreenDoorWall;from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
   openView:boolean;finish:string;treatment:DolceTreatment;
-  door:ScreenDoorDetail;center:P2;uprights?:number;chairRail?:boolean;
+  door?:ScreenDoorDetail;doors?:ScreenDoorDetail[];center:P2;uprights?:number;chairRail?:boolean;
 }){
   const dx=to[0]-from[0],dz=to[1]-from[1],length=Math.hypot(dx,dz);
   if(length<.05)return null;
@@ -119,30 +119,31 @@ export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish
   const f:P2=[from[0]+displacement[0],from[1]+displacement[1]],t:P2=[to[0]+displacement[0],to[1]+displacement[1]];
   const along=(v:number):P2=>[f[0]+(t[0]-f[0])*v,f[1]+(t[1]-f[1])*v];
   const atTop=(v:number)=>topFrom+(topTo-topFrom)*v;
-  const layout=screenRunPieces({id,from:f,to:t,topFrom,topTo},bottom,openView,uprights,door.enabled&&door.wall===id?door.positionPercent:null);
+  const choices=doors??(door?.enabled&&door.wall===id?[door]:[]);
+  const layout=screenRunPieces({id,from:f,to:t,topFrom,topTo},bottom,openView,uprights,choices);
   const opening=layout.opening;
   const common={bottom,openView,finish,treatment,chairRail};
   const receivers=screenEndReceivers({id,from:f,to:t,topFrom,topTo},bottom).map(j=><group key={j.id} position={[j.point[0],bottom+j.height/2,j.point[1]]} rotation={[0,-Math.atan2(dz,dx),0]}><Block name="screen-side-receiver-1x2-7-8" position={[0,0,0]} size={[1/12,j.height,2.875/12]} color={finish}/></group>);
   if(!opening)return <group name={layout.doorBlocked?'PCA-door-height-blocked-by-cover-clearance':'screen-wall-'+id}>{receivers}{layout.pieces.map((piece,i)=><DolceScreenRun key={i} {...piece} {...common}/>)}</group>;
-  const a=opening.startFt/length,b=opening.endFt/length;
-  const start=along(a),end=along(b);
   const doorHeight=80/12;
   return <group name={'screen-wall-'+id+'-with-PCA-3068-door-cutout'}>
     {receivers}
     {layout.pieces.map((piece,i)=><DolceScreenRun key={i} {...piece} {...common}/>)}
-    {/* Independent screen support: a full-height upright on EACH door jamb.
-        The selected PCA door frame is not a structural screen-wall post. */}
-    {[start,end].map((point,i)=>{
-      const upper=atTop(i===0?a:b);
-      return <group key={'PCA-door-side-upright-'+i} position={[point[0],bottom+(upper-bottom)/2,point[1]]} rotation={[0,-Math.atan2(dz,dx),0]}><Block position={[0,0,0]} size={[2/12,upper-bottom,2.875/12]} color={finish} metalness={.35}/></group>;
+    {layout.entries.map(opening=>{
+      const door=choices[opening.index],a=opening.startFt/length,b=opening.endFt/length;
+      const start=along(a),end=along(b),middle=along((a+b)/2);
+      const french=door.kind==='french';
+      return <group key={opening.index} name={french?'french-screen-door-pair':'single-screen-door'}>
+        {[start,end].map((point,i)=>{
+          const upper=atTop(i===0?a:b);
+          return <group key={'PCA-door-side-upright-'+i} position={[point[0],bottom+(upper-bottom)/2,point[1]]} rotation={[0,-Math.atan2(dz,dx),0]}><Block position={[0,0,0]} size={[2/12,upper-bottom,2.875/12]} color={finish} metalness={.35}/></group>;
+        })}
+        <PcaScreenDoor3D {...door} from={start} to={french?middle:end} bottom={bottom} hinge={french?'left':door.hinge} pet={french&&door.hinge==='right'?'none':door.pet}/>
+        {french&&<PcaScreenDoor3D {...door} from={middle} to={end} bottom={bottom} hinge="right" pet={door.hinge==='right'?door.pet:'none'}/>}
+        {(Math.min(atTop(a),atTop(b))-bottom-doorHeight)>.14&&<DolceScreenRun from={start} to={end}
+          bottom={bottom+doorHeight} topFrom={atTop(a)} topTo={atTop(b)} openView={true} finish={finish} treatment="screens-only"/>}
+      </group>;
     })}
-    <PcaScreenDoor3D from={start} to={end} bottom={bottom}
-      finish={door.finish} model={door.model} pet={door.pet}
-      kickPlateIn={door.kickPlateIn} hinge={door.hinge} swing={door.swing}/>
-    {(Math.min(atTop(a),atTop(b))-bottom-doorHeight)>.14&&
-      <DolceScreenRun from={start} to={end}
-        bottom={bottom+doorHeight} topFrom={atTop(a)} topTo={atTop(b)}
-        openView={true} finish={finish} treatment="screens-only"/>}
   </group>;
 }
 
@@ -550,28 +551,14 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
     </>}
     {wallAnchors.screenRuns.length>0&&<group name="Dolce-integrated-screen-room-with-actual-access">
       {wallAnchors.screenRuns.map(wall=>{
-        const selection=screenDoorSelectionForRun(project,wall,wallAnchors.screenRuns);
-        const station=screenDoorPercentForRun(project,wall,wallAnchors.screenRuns);
+        const entries=screenEntriesForRun(project,wall,wallAnchors.screenRuns);
         return <DolceScreenWall key={'Dolce-wall-'+wall.id} {...wall}
           bottom={deckHeight}
           openView={wallOpenView(project,wall.id)}
           finish={screenPowder} center={[xMid,zMid]}
           treatment={wallTreatment(project,wall.id)}
           chairRail={wallChairRail(project,wall.id)} uprights={wallUprights(project,wall.id)}
-          door={{
-            enabled:station!==null,
-            wall:wall.id,
-            positionPercent:station??selection?.positionPercent??50,
-            model:selection?.model??project.coverDoorModel??'A-100',
-            pet:selection?.pet??project.coverDoorPet??'none',
-            finish:selection?.finish&&selection.finish!=='match'
-              ?getCoverFinish(selection.finish==='Clay'?'Sandstone':selection.finish)
-              :screenPowder,
-            hinge:selection?.hinge??project.coverDoorHinge??'left',
-            swing:selection?.swing??project.coverDoorSwing??'out',
-            kickPlateIn:effectivePcaKickPlateIn(selection?.pet??project.coverDoorPet??'none',
-              selection?.kickPlateIn??project.coverDoorKickPlateIn??8),
-          }}/>
+          doors={entries.map(entry=>({...entry,enabled:true,finish:entry.finish==='match'?screenPowder:getCoverFinish(entry.finish==='Clay'?'Sandstone':entry.finish),kickPlateIn:effectivePcaKickPlateIn(entry.pet,entry.kickPlateIn)}))}/>
       })}
     </group>}
 

@@ -1,3 +1,4 @@
+import { DeckFastenerScheduleFields } from './DeckFastenerScheduleFields';
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Link } from 'react-router-dom';
 import { FieldRenderer } from './FieldRenderer';
@@ -147,6 +148,7 @@ export function DeckWorkspaceFlow({ values, onValuesChange, estimate, visibleFie
           <div className="deck-workflow-form-grid">{renderInputs(section.keys)}</div>
         </article>;
       })}
+      {step === 'structure' && <DeckFastenerScheduleFields values={values} onChange={(key,value)=>onValuesChange(current=>({...current,[key]:value}))}/>}
       {step === 'finishes' && hasSkirting && <DeckSkirtingEditor values={values} onValuesChange={onValuesChange}/>}
       {step === 'stairs-railing' && <>
         <DeckRailingElevation values={values} project={project}/>

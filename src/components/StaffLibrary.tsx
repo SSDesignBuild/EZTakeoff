@@ -1,3 +1,4 @@
+import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
 import { ClientReviewPanel } from './ClientReviewPanel';
 import { useEffect, useState } from 'react';
 import { readHousePhoto, saveHousePhoto } from '../lib/consultationPhoto';
@@ -23,7 +24,7 @@ export function StaffLibrary({project,onOpen,onPhotoRestored}:{
   useEffect(()=>{
     let active=true;
     setRows([]); setVersions({}); setStatus('');
-    if(user)listStaffDesigns().then(result=>{if(active)setRows(result);})
+    if(user)companyConstructionDefaults().then(()=>listStaffDesigns()).then(result=>{if(active)setRows(result);})
       .catch(()=>{if(active)setStatus('Could not load the staff library.');});
     return ()=>{active=false;};
   },[user]);
@@ -55,6 +56,15 @@ export function StaffLibrary({project,onOpen,onPhotoRestored}:{
       <label>Staff email<input name="email" type="email" required autoComplete="username"/></label>
       <label>Password<input name="password" type="password" required autoComplete="current-password"/></label>
       <button disabled={busy} className="secondary-btn">Sign in to EZTakeoff</button>
+      <button type="button" disabled={busy} className="ghost-btn" onClick={event=>{
+        const email=event.currentTarget.form?.elements.namedItem('email') as HTMLInputElement|null;
+        if(!email?.reportValidity())return;
+        void run(async()=>{
+          const {error}=await auth.resetPasswordForEmail(email.value.trim(),{redirectTo:window.location.origin+'/staff/invite'});
+          if(error)throw error;
+          setStatus('If this address belongs to a staff account, a password reset email will arrive shortly.');
+        });
+      }}>Reset staff password</button>
     </form>:<>
       <button disabled={busy} onClick={()=>run(async()=>{const {error}=await auth.signOut();if(error)throw error;})}>Sign out</button>
       {rows.map(row=><button key={row.id} disabled={busy} onClick={()=>{

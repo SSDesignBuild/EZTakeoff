@@ -6,7 +6,9 @@ import type { DeckFacePoint } from '../lib/deckSurfaceClipping';
 import { buildDeckModel, buildLowerTierDeckModel } from '../lib/deckModel';
 import { constructionDeckRailModel } from '../lib/constructionRailing';
 import type { ConsultationProject } from '../lib/consultationProject';
-import { buildPatioPanelLayout, serializeFanSelections, shiftFanSelection } from '../lib/patioLayout';
+import { serializeFanSelections, shiftFanSelection } from '../lib/patioLayout';
+import {townCountryCover} from '../lib/townCountryCover';
+import {TownCountrySheets} from './TownCountrySheets';
 import { parseGableSections, parseSections, parseSunroomSections } from '../lib/sectioning';
 import { isSunroomWindowKind,sunroomDoorWidthFeet,sunroomDoorLeftFeet,
   sunroomSpansExcludingDoor,sunroomUprightMembers,sunroomZoneBays,sunroomRoofTopFtAt,
@@ -1842,36 +1844,28 @@ function ScreenPreview({ values, renaissance }: { values: Record<string, string 
 
 
 function PatioPreview({ values, onValuesChange }: { values: Record<string, string | number | boolean>; onValuesChange?: React.Dispatch<React.SetStateAction<Record<string, string | number | boolean>>> }) {
-  const width = Number(values.width ?? 21);
-  const projection = Number(values.projection ?? 10);
+  const geometry=useMemo(()=>townCountryCover(values),[values]);
+  const {width,projection}=geometry;
   const structureType = String(values.structureType ?? 'attached');
-  const panelWidth = Number(values.panelWidth ?? 4);
   const fanBeamCount = Math.max(0, Number(values.fanBeamCount ?? 0));
   const activeFanBeamIndex = Math.max(0, Number(values.activeFanBeamIndex ?? 0));
-  const screenUnderneath = Boolean(values.screenUnderneath ?? false);
-  const projectionOverhang = Math.max(0, Math.min(2, Number(values.projectionOverhang ?? 2)));
-  const layout = useMemo(() => buildPatioPanelLayout(width, panelWidth, fanBeamCount, String(values.fanBeamSelections ?? '')), [width, panelWidth, fanBeamCount, values.fanBeamSelections]);
-  const panelThickness = Number(values.panelThickness ?? 3);
-  const upgraded3 = String(values.metalGauge ?? '.26') === '.32' && Number(values.foamDensity ?? 1) === 2;
-  const extraBeams = Math.max(0, Number(values.extraBeamCount ?? 0));
-  const effectiveProjection = Math.max(0, projection - projectionOverhang);
-  const supportBeamCount = ((panelThickness === 3 && !upgraded3 && effectiveProjection > 13) ? Math.ceil(effectiveProjection / 13) - 1 : 0) + extraBeams;
+  const projectionOverhang = geometry.projectionOverhang;
+  const layout=geometry.layout;
+  const supportBeamCount=geometry.supportBeamCount;
   const scale = Math.min(560 / Math.max(width, 1), 340 / Math.max(projection, 1));
   const x0 = 92;
   const y0 = 58;
   const roofW = width * scale;
   const roofD = projection * scale;
-  const beamStyle = screenUnderneath ? '3x3' : 'Atlas';
-  const frontOverhang = Number(values.frontOverhang ?? 1);
+  const beamStyle = geometry.beamStyle === 'atlas' ? 'Atlas' : '3x3';
+  const frontOverhang = geometry.frontOverhang;
   const beamLeft = x0 + frontOverhang * scale;
   const beamRight = x0 + roofW - frontOverhang * scale;
-  const spanWidth = Math.max(0, width - frontOverhang * 2);
-  const autoPostCount = beamStyle === 'Atlas' ? (spanWidth <= 14 ? 2 : spanWidth <= 22 ? 3 : Math.max(4, Math.ceil(spanWidth / 8))) : (spanWidth <= 10 ? 2 : spanWidth <= 16 ? 3 : spanWidth <= 22 ? 4 : Math.max(4, Math.ceil(spanWidth / 6)));
-  const frontPostCount = Math.max(2, Number(values.postCount ?? 0) > 0 ? Number(values.postCount) : autoPostCount);
+  const frontPostCount=geometry.frontPostCount;
   const postXs = Array.from({ length: frontPostCount }, (_, index) => beamLeft + ((beamRight - beamLeft) * index) / Math.max(frontPostCount - 1, 1));
   const supportYs = Array.from({ length: supportBeamCount }, (_, index) => y0 + roofD - (projectionOverhang * scale) - ((((index + 1) * (roofD - projectionOverhang * scale)) / (supportBeamCount + 1))));
   let cursor = x0;
-  const supportPostCount = Math.max(2, Number(values.supportBeamPostCount ?? 0) > 0 ? Number(values.supportBeamPostCount) : frontPostCount);
+  const supportPostCount=geometry.supportPostCount;
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const applySelections = (nextSelections: typeof layout.selectedFanOptions, nextActive = activeFanBeamIndex) => {
@@ -1897,7 +1891,7 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
       {Array.from({ length: Math.ceil(projection) + 2 }, (_, index) => <line key={`py-${index}`} x1={x0 - 20} y1={y0 + index * scale} x2={x0 + roofW + 20} y2={y0 + index * scale} className="svg-grid" />)}
       <rect x={x0} y={y0} width={roofW} height={roofD} className="roof-box" rx="8" />
       {layout.pieces.map((piece, index) => {
-        const pieceW = piece.widthFt * scale;
+        const pieceW = piece.widthIn / 12 * scale;
         const x = cursor;
         cursor += pieceW;
         const cls = piece.kind === 'fan-beam' ? 'fan-beam-panel' : piece.kind === 'cut' ? 'cut-panel' : 'roof-panel';
@@ -1986,6 +1980,7 @@ function PatioPreview({ values, onValuesChange }: { values: Record<string, strin
       </g>
     </svg>
     <div className="legend-row wrap-legend"><span><i className="legend-swatch roof-panel-swatch" /> regular panel</span><span><i className="legend-swatch fan-panel-swatch" /> fan-beam panel</span><span><i className="legend-swatch cut-panel-swatch" /> cut closure panel</span><span><i className="legend-swatch beam-line-swatch" /> beam</span></div>
+    <TownCountrySheets values={values} geometry={geometry}/>
   </div>;
 }
 

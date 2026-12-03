@@ -252,7 +252,8 @@ export function shiftFanSelection(slots: PatioPanelLayout['fanOptions'], selecti
   if (!slots.length || !selections.length) return selections;
   const current = selections[activeIndex];
   if (!current) return selections;
-  const eligible = slots.filter((slot) => !selections.some((entry, index) => index !== activeIndex && entry.pieceIndex === slot.pieceIndex));
+  const eligible = slots.filter((slot) => !selections.some((entry, index) => index !== activeIndex && entry.pieceIndex === slot.pieceIndex))
+    .sort((a, b) => a.centerIn - b.centerIn);
   const currentIndex = eligible.findIndex((slot) => slot.pieceIndex === current.pieceIndex && slot.placement === current.placement);
   if (currentIndex === -1) return selections;
   const next = eligible[(currentIndex + dir + eligible.length) % eligible.length];

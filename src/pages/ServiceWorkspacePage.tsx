@@ -28,7 +28,25 @@ export function ServiceWorkspacePage() {
 }
 
 function LocalServiceWorkspace({service}:{service:ServiceDefinition}){
-  const { values, setValues } = useLocalProjectState(service);
+  const [needsDefaults] = useState(() => ['decks','wooden-structures'].includes(service.slug) && !window.localStorage.getItem('sns-takeoff:'+service.slug));
+  const [defaults,setDefaults]=useState<Values|null|undefined>(needsDefaults?undefined:null);
+  const [error,setError]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    if(!needsDefaults)return;
+    let current=true;
+    import('../lib/companyConstructionDefaults').then(module=>module.companyConstructionDefaults())
+      .then(result=>{if(current)setDefaults(result?.preferences??null);})
+      .catch(()=>{if(current)setError(true);});
+    return ()=>{current=false;};
+  },[attempt,needsDefaults]);
+  if(defaults===undefined)return <section className="content-card" aria-live="polite">{error?
+    <><p>Could not load company settings for this job.</p><button onClick={()=>{setError(false);setAttempt(n=>n+1);}}>Try again</button></>:
+    <p>Loading construction settings…</p>}</section>;
+  return <ReadyLocalServiceWorkspace service={service} defaults={defaults??undefined}/>;
+}
+function ReadyLocalServiceWorkspace({service,defaults}:{service:ServiceDefinition;defaults?:Values}){
+  const { values, setValues } = useLocalProjectState(service,defaults);
   return <ServiceWorkspaceContent service={service} values={values} setValues={setValues}/>;
 }
 

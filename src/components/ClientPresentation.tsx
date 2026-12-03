@@ -1,0 +1,38 @@
+import {lazy,Suspense,useEffect,useRef,useState} from 'react';
+import type {ConsultationProject} from '../lib/consultationProject';
+import './ClientPresentation.css';
+
+const View=lazy(()=>import('./Consultation3D').then(m=>({default:m.Consultation3D})));
+
+export function ClientPresentation({project,photoUrl,onClose}:{project:ConsultationProject;photoUrl:string|null;onClose:()=>void}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [evening,setEvening]=useState(false),[fit,setFit]=useState(0),[message,setMessage]=useState('');
+ const [height,setHeight]=useState(()=>Math.max(280,window.innerHeight*.72)),[ready,setReady]=useState(false);
+ useEffect(()=>{
+  const el=dialog.current;if(!el)return;
+  el.showModal();
+  const size=()=>setHeight(Math.max(280,window.innerHeight*.72));
+  window.addEventListener('resize',size);
+  return ()=>{window.removeEventListener('resize',size);el.close();};
+ },[]);
+ const save=()=>{
+  const frame=dialog.current?.querySelector('canvas');
+  if(!frame)return;
+  try{frame.toBlob(blob=>{
+   if(!blob){setMessage('The image could not be saved.');return;}
+   const url=URL.createObjectURL(blob),link=document.createElement('a');
+   link.href=url;link.download='SS-design-revision-'+project.revision+(evening?'-evening':'-day')+'.png';link.click();
+   window.setTimeout(()=>URL.revokeObjectURL(url),1500);setMessage('Presentation image saved.');
+  },'image/png');}catch{setMessage('The image could not be saved from this browser.');}
+ };
+ return <dialog className="client-presentation" ref={dialog} aria-labelledby="presentation-name" onCancel={e=>{e.preventDefault();onClose();}}>
+  <header><div><p>S&amp;S DESIGN BUILD</p><h2 id="presentation-name">{project.title||'Your outdoor living design'}</h2></div>
+   <button type="button" onClick={onClose} autoFocus>Close presentation</button></header>
+  <Suspense fallback={<p role="status">Preparing the design…</p>}>
+   <View project={project} photoUrl={photoUrl} presentation lightingPreview={evening} viewportHeight={height} fitRequest={fit} onFirstFrame={()=>setReady(true)}/>
+  </Suspense>
+  <footer><div role="group" aria-label="Presentation lighting"><button type="button" aria-pressed={!evening} onClick={()=>setEvening(false)}>Day</button><button type="button" aria-pressed={evening} onClick={()=>setEvening(true)}>Evening</button></div>
+   <button type="button" onClick={()=>setFit(f=>f+1)}>Fit design</button><button type="button" onClick={save} disabled={!ready}>Save image</button>
+   <small role="status">{message||'Drag to orbit · Pinch to zoom'}</small></footer>
+ </dialog>;
+}

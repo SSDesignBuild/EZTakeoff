@@ -5,7 +5,8 @@ import {DolceScreenWall} from './RenaissanceCover3D';
 import {EliteAddARoomWall3D} from './EliteAddARoomWall3D';
 import {currentEliteSunroomSettings,eliteWallSections} from '../../lib/eliteSunroomStudio';
 import {wallUprights,wallChairRail} from '../../lib/enclosurePerimeter';
-import {screenDoorPercentForRun} from '../../lib/screenWallScope';
+import {screenEntriesForRun} from '../../lib/screenWallScope';
+import {getCoverFinish} from '../../data/visualCatalog';
 import {PatioFan,CeilingLight,PreviewLamp} from './LightingAddons3D';
 import {planLightingPreviewSources} from '../../lib/lightingAddons';
 
@@ -16,7 +17,7 @@ export function WoodRoofCoordination3D({model,values,lightingPreview=false}:{mod
  const q=model.coordination,finish=woodEnclosureFinish(values),p=q.project;
  const sources=useMemo(()=>planLightingPreviewSources(q.fixtures),[q.fixtures]);
  return <group name="wood-measured-enclosure-and-electrical-review">
-  {q.screenRuns.map(r=>{const pct=screenDoorPercentForRun(p,r,q.screenRuns);return <DolceScreenWall key={r.id} {...r} bottom={r.bottomY} openView={false} finish={finish} treatment="screens-only" center={[model.config.x+model.config.width/2,model.config.z+model.config.depth/2]} uprights={wallUprights(p,r.id)} chairRail={wallChairRail(p,r.id)===true} door={{enabled:pct!==null,wall:r.id,positionPercent:pct??50,model:'A-100',pet:'none',finish,hinge:'left',swing:'out',kickPlateIn:8}}/>;})}
+  {q.screenRuns.map(r=>{const entries=screenEntriesForRun(p,r,q.screenRuns);return <DolceScreenWall key={r.id} {...r} bottom={r.bottomY} openView={false} finish={finish} treatment="screens-only" center={[model.config.x+model.config.width/2,model.config.z+model.config.depth/2]} uprights={wallUprights(p,r.id)} chairRail={wallChairRail(p,r.id)===true} doors={entries.map(entry=>({...entry,enabled:true,finish:entry.finish==='match'?finish:getCoverFinish(entry.finish==='Clay'?'Sandstone':entry.finish)}))}/>;})}
   {q.eliteRuns.map(r=><EliteAddARoomWall3D key={r.id} run={r} sections={eliteWallSections(p,r)} settings={currentEliteSunroomSettings(p)}/>)}
   {q.fixtures.map(f=>f.category==='fan'?<PatioFan key={f.id} fixture={f} on={lightingPreview}/>:<CeilingLight key={f.id} fixture={f} on={lightingPreview}/>)}
   {q.outlets.map(o=><group key={o.id} name={o.id+'-weatherproof-receptacle-envelope'} position={o.position} rotation={[0,o.yaw,0]}>

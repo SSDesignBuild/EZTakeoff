@@ -1,8 +1,8 @@
 import {StudioWoodRoof3D} from './visual3d/StudioWoodRoof3D';
 import {studioWoodEnabled} from '../lib/studioWoodRoof';
 import {HouseContext3D} from './visual3d/HouseContext3D';
-import { Suspense, useMemo, useRef } from 'react';
-import { Canvas,useFrame } from '@react-three/fiber';
+import { Suspense,useEffect,useMemo,useRef } from 'react';
+import { Canvas,useFrame,useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { buildDeckModel, buildLowerTierDeckModel } from '../lib/deckModel';
@@ -15,7 +15,27 @@ import { LightingAddons3D } from './visual3d/LightingAddons3D';
 import { StudioCameraFit } from './visual3d/StudioCameraFit';
 import { planSiteConcrete, siteConcreteSceneBounds } from '../lib/siteConcrete';
 
-function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest,onFirstFrame,photoUrl}:{project:ConsultationProject;photoMode:boolean;lightingPreview:boolean;focusHeight:number;fitRequest:number;onFirstFrame?:()=>void;photoUrl:string|null}){
+function PresentationSky({evening}:{evening:boolean}){
+ const {gl,scene,invalidate}=useThree();
+ useEffect(()=>{
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=256;
+  const ctx=canvas.getContext('2d');if(!ctx)return;
+  const sky=ctx.createLinearGradient(0,0,0,256);
+  sky.addColorStop(0,evening?'#18243b':'#8cadc4');sky.addColorStop(.46,evening?'#65717c':'#e0e9e6');
+  sky.addColorStop(.52,evening?'#8e7e74':'#e9dcc4');sky.addColorStop(1,evening?'#202c32':'#847e6e');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,512,256);
+  const sun=ctx.createRadialGradient(160,88,2,160,88,52);
+  sun.addColorStop(0,evening?'rgba(238,178,124,.75)':'#fff7e6');sun.addColorStop(1,'rgba(255,236,205,0)');
+  ctx.fillStyle=sun;ctx.fillRect(105,30,110,118);
+  const texture=new THREE.CanvasTexture(canvas);texture.mapping=THREE.EquirectangularReflectionMapping;texture.colorSpace=THREE.SRGBColorSpace;
+  const generator=new THREE.PMREMGenerator(gl),env=generator.fromEquirectangular(texture);
+  const oldSky=scene.background,oldEnv=scene.environment;
+  scene.background=texture;scene.environment=env.texture;invalidate();
+  return ()=>{scene.background=oldSky;scene.environment=oldEnv;texture.dispose();env.dispose();generator.dispose();};
+ },[evening,gl,scene,invalidate]);
+ return null;
+}
+function Scene({project,photoMode,lightingPreview,presentation,focusHeight,fitRequest,onFirstFrame,photoUrl}:{project:ConsultationProject;photoMode:boolean;lightingPreview:boolean;presentation:boolean;focusHeight:number;fitRequest:number;onFirstFrame?:()=>void;photoUrl:string|null}){
  const reported=useRef(false);useFrame(()=>{if(onFirstFrame&&!reported.current&&document.visibilityState==='visible'){reported.current=true;onFirstFrame();}});
   const content=useRef<THREE.Group>(null);
   const initialTarget=useRef<[number,number,number]>([0,focusHeight,0]);
@@ -35,6 +55,7 @@ function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest,onFirst
     photoMode,Object.entries(project.values).filter(([key])=>key.startsWith('house')||key.startsWith('wood')),
   ]);
   return <>
+    {presentation&&<PresentationSky evening={lightingPreview}/>}
     <ambientLight intensity={lightingPreview?.18:.9}/>
     <hemisphereLight args={['#e0ebfb','#b5a58e',lightingPreview?.25:.95]}/>
     <directionalLight position={[span*.5,span*1.2,span*.8]} intensity={lightingPreview?.3:2.25} color={lightingPreview?'#adbedc':'#fff7ed'}
@@ -67,10 +88,11 @@ function Scene({project,photoMode,lightingPreview,focusHeight,fitRequest,onFirst
     <StudioCameraFit content={content} geometryKey={geometryKey} request={fitRequest}/>
   </>;
 }
-export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=740,lightingPreview=false,fitRequest=0,onFirstFrame}:{
+export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=740,lightingPreview=false,presentation=false,fitRequest=0,onFirstFrame}:{
   project:ConsultationProject;photoUrl:string|null;photoMode?:boolean;
   viewportHeight?:number;
   lightingPreview?:boolean;
+  presentation?:boolean;
   fitRequest?:number;
   onFirstFrame?:()=>void;
 }){
@@ -96,12 +118,12 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
         '%) scale('+project.calibration.scale+') rotate('+project.calibration.rotationDeg+'deg)',
     }:undefined}>
       <Suspense fallback={<div className="consultation-canvas-placeholder">Loading manufacturer materials and 3D geometry…</div>}>
-        <Canvas frameloop="demand" dpr={[1,1.5]} shadows
+        <Canvas frameloop="demand" dpr={[1,presentation?2:1.5]} shadows
           onCreated={({gl})=>gl.setClearColor('#000000',0)}
           camera={camera}
           gl={{antialias:true,alpha:true,preserveDrawingBuffer:true,
             toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:1.25}}>
-          <Scene project={project} photoMode={photoMode} lightingPreview={lightingPreview} focusHeight={focusHeight} fitRequest={fitRequest} onFirstFrame={onFirstFrame} photoUrl={photoUrl}/>
+          <Scene project={project} photoMode={photoMode} lightingPreview={lightingPreview} presentation={presentation} focusHeight={focusHeight} fitRequest={fitRequest} onFirstFrame={onFirstFrame} photoUrl={photoUrl}/>
         </Canvas>
       </Suspense>
     </div>

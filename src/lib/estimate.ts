@@ -1,3 +1,4 @@
+import { deckFastenerSchedule } from './deckFastenerSchedule';
 import { VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planConstructionFasciaPurchase} from './constructionFasciaPurchase';
 import { planConstructionStair } from './constructionStairs';
@@ -17,7 +18,8 @@ import { isSunroomWindowKind,sunroomDoorWidthFeet,sunroomDoorLeftFeet,
   type EliteGlazingOpening } from './sunroomSectionGeometry';
 import { buildDeckModel, buildLowerTierDeckModel,type DeckModel } from './deckModel';
 import { EstimateResult, MaterialItem, SectionConfig } from './types';
-import { buildPatioPanelLayout } from './patioLayout';
+
+import {townCountryCover} from './townCountryCover';
 import { deriveDeckingLabelPlan } from './deckingLabels';
 import { buildDeckSkirting, packSkirtCuts, type SkirtCut } from './deckSkirting';
 import { buildDeckStairSkirting } from './deckStairSkirting';
@@ -550,30 +552,28 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
   const woodDrinkRailIssues: string[] = [];
   const materials: MaterialItem[] = [];
   const deckingPlan = deriveDeckingLabelPlan(deck);
-  const lowerDeckingPlanForTotals = lowerDeck ? deriveDeckingLabelPlan(lowerDeck) : null;
   const deckingStyleInfo = splitDeckStyle(deckingMaterial);
   const fasciaMaterial = resolveBoardStyle(inputs.fasciaMaterial);
-  const fasciaStyleInfo = splitDeckStyle(fasciaMaterial);
   const stairTreadMaterial = resolveBoardStyle(inputs.stairTreadStyle);
   const stairRiserChoice = String(inputs.stairRiserStyle ?? 'auto');
   const stairRiserUsesFascia = stairRiserChoice === 'fascia' || (stairRiserChoice === 'auto' && !isPressureTreatedDecking);
   const stairRiserMaterial = stairRiserUsesFascia ? fasciaMaterial
     : (stairRiserChoice === 'auto' || stairRiserChoice === 'match' ? deckingMaterial : stairRiserChoice);
   const gatePlan = planDeckGateHardware(inputs.deckGateEntries,inputs,deck);
-  const sumGroupLf = (groups: { length?: number; cutLength?: number; count: number }[]) => groups.reduce((sum, group) => sum + Math.max(0, Number(group.length ?? group.cutLength ?? 0)) * Math.max(0, Number(group.count || 0)), 0);
   const useSubfloorDecking = String(inputs.deckingSurface ?? 'deck-boards') === 'subfloor';
   const subfloorSheetCount = (area: number) => Math.max(0, Math.ceil((area / 32) * 1.05));
-  const pictureFrameBoardLf = useSubfloorDecking ? 0 : sumGroupLf(deckingPlan.groups.filter((group) => group.kind === 'picture-frame')) + (lowerDeckingPlanForTotals ? sumGroupLf(lowerDeckingPlanForTotals.groups.filter((group) => group.kind === 'picture-frame')) : 0);
-  const stairBoardRunLf=(tier:typeof deck)=>tier.stairPlacements.reduce((total,placement)=>total+placement.width,0);
-  const stairDeckBoardLf = stairBoardRunLf(deck)*(deck.stairTreadsPerRun*2+(!stairRiserUsesFascia?deck.stairRisers*2:0))
-    +(lowerDeck?stairBoardRunLf(lowerDeck)*(lowerDeck.stairTreadsPerRun*2+(!stairRiserUsesFascia?lowerDeck.stairRisers*2:0)):0);
   const lowerFinishCustom=inputs.lowerUseCustomSettings===true||String(inputs.lowerUseCustomSettings)==='true';
   const fastenerTiers=[{id:'M',model:deck,height:Number(inputs.deckHeight??0),values:inputs},...(lowerDeck?[{id:'L',model:lowerDeck,height:Number(inputs.lowerDeckHeight??inputs.deckHeight??0),values:{...inputs,deckingType:lowerFinishCustom?(inputs.lowerDeckingType??inputs.deckingType):inputs.deckingType,railingType:valuesLowerRailingType(inputs)}}]:[])];
   const stairSupportPlans=fastenerTiers.flatMap(t=>t.model.stairPlacements.flatMap((placement,i)=>{const stair=planConstructionStair(t.model,placement,t.height,t.values);return stair?[{id:`${t.id}-ST${(placement.sourceIndex??i)+1}`,plan:planDeckStairSupport(t.model,placement,stair,t.height)}]:[];}));
   const stairHeaderStock=packSkirtCuts(stairSupportPlans.flatMap(({id,plan})=>plan.header.map(h=>({id:id+'-'+h.id,edgeIndex:-1,material:'2x8',lengthFt:h.lengthFt,location:id+' drop header'}))),[8,12,16,20]);
   const fasciaPurchase=planConstructionFasciaPurchase(fastenerTiers);
-  const totalFasciaBoardLf=fasciaPurchase.totalLinearFt;
-  let syntheticFieldFasteners=0,ptSurfaceFasteners=0,syntheticTrimFasteners=0;
+  let syntheticFieldFasteners=0,ptSurfaceFasteners=0;
+  const trimByFinish=new Map<string,{contacts:number;fascia:number}>();
+  const addTrim=(material:string,count:number,use:'contacts'|'fascia')=>{
+    if(!count)return;
+    const finish=material||deckingMaterial,group=trimByFinish.get(finish)??{contacts:0,fascia:0};
+    group[use]+=count;trimByFinish.set(finish,group);
+  };
   for(const tier of fastenerTiers){
     const pt=/pressure/i.test(String(tier.values.deckingType));
     const fieldMaterial=String(tier.values.deckingMaterial??'');
@@ -586,7 +586,7 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
         const material=board.kind==='picture-frame'?frames[board.course]:board.kind==='breaker'?breakers[board.course]:fieldMaterial;
         if(woodMaterial(material))ptSurfaceFasteners+=contact.fasteners;
         else if(board.kind==='field-board')syntheticFieldFasteners+=contact.fasteners;
-        else syntheticTrimFasteners+=contact.fasteners;
+        else addTrim(material,contact.fasteners,'contacts');
       }
     }
     for(const placement of tier.model.stairPlacements){
@@ -594,21 +594,30 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
       const same=!tier.values.stairTreadStyle||tier.values.stairTreadStyle==='match';
       const stairPt=same?pt:woodMaterial(String(tier.values.stairTreadStyle));
       const treadFasteners=stair.treadBoards.length*stair.stringerStations.length*2;
-      if(stairPt)ptSurfaceFasteners+=treadFasteners;else syntheticTrimFasteners+=treadFasteners;
+      if(stairPt)ptSurfaceFasteners+=treadFasteners;else addTrim(same?fieldMaterial:String(tier.values.stairTreadStyle),treadFasteners,'contacts');
       const riserFasteners=stair.risers.length*stair.stringerStations.length*2;
       if(woodMaterial(stair.riserMaterial))ptSurfaceFasteners+=riserFasteners;
-      else syntheticTrimFasteners+=riserFasteners;
+      else addTrim(stair.riserMaterial,riserFasteners,'contacts');
     }
   }
-  let fasciaFastenerAllowance=0,woodFasciaFastenerAllowance=0;
+  let woodFasciaFastenerAllowance=0;
   for(const group of fasciaPurchase.groups.filter(g=>g.role==='fascia')){
     const quantity=Math.ceil(group.cuts.reduce((sum,cut)=>sum+cut.lengthFt,0)*2);
-    if(isWoodDeckFinish(group.material,inputs))woodFasciaFastenerAllowance+=quantity;else fasciaFastenerAllowance+=quantity;
+    if(isWoodDeckFinish(group.material,inputs))woodFasciaFastenerAllowance+=quantity;else addTrim(group.material,quantity,'fascia');
   }
   ptSurfaceFasteners+=woodFasciaFastenerAllowance;
-  const colorMatchedTrimFastenerPoints=syntheticTrimFasteners+fasciaFastenerAllowance;
   const totalDeckAreaForNails = Math.max(0, Number(deck.area || 0)) + (lowerDeck ? Math.max(0, Number(lowerDeck.area || 0)) : 0);
-  const connectorNails = (deck.joistHangers + deck.angledJoistHangers + deck.postBases + deck.lateralLoadBrackets + deck.rafterTies) * 10 + (lowerDeck ? (lowerDeck.joistHangers + lowerDeck.angledJoistHangers + lowerDeck.postBases + lowerDeck.lateralLoadBrackets + lowerDeck.rafterTies) * 10 : 0);
+  const fastenerSchedule=deckFastenerSchedule(inputs);
+  let connectorAllowance=0,matchedHangers=0;
+  const scheduledNails:MaterialItem[]=[];
+  for(const tier of fastenerTiers){
+    const model=tier.model,scheduled=fastenerSchedule.nailsFor(model.joistSize);
+    connectorAllowance+=10*(model.angledJoistHangers+model.postBases+model.lateralLoadBrackets+model.rafterTies+(scheduled.length?0:model.joistHangers));
+    if(!scheduled.length||!model.joistHangers)continue;
+    matchedHangers+=model.joistHangers;
+    for(const nail of scheduled)scheduledNails.push(toMaterial(nail.name,'Hardware',model.joistHangers*nail.quantity,'nails',fastenerSchedule.model+' / '+nail.face,undefined,
+      nail.quantity+' per straight '+model.joistSize+' hanger. Reviewed schedule: '+fastenerSchedule.reference));
+  }
 
   // Create skirting plans before deciding the framing screw purchase quantity,
   // so 2x4 skirting fasteners are included in the same 3-inch screw boxes.
@@ -789,9 +798,10 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
       `${ptSurfaceFasteners-woodFasciaFastenerAllowance} screws from actual main/lower deck and stair board/support contacts, two per contact, plus ${woodFasciaFastenerAllowance} explicit wood-fascia allowance screws. Confirm selected 2-in screw package yield and approved length; 365 is the existing ordering conversion, not a verified 5-lb yield.`)]:[]),
     ...(syntheticFieldFasteners>0?[toMaterial('2-3/8 in CAMO screws','Hardware',Math.ceil(syntheticFieldFasteners/1750),'boxes','1750 per box',undefined,
       `${syntheticFieldFasteners} field-board fasteners from actual main/lower support contacts. Picture-frame, breaker and stair top-fastened boards are counted with selected trim fasteners. Confirm selected system compatibility and exact installation detail.`)]:[]),
+    ...scheduledNails,
     ...(connectorFastenerChoice === 'approved-screws'
-      ? [toMaterial('Connector-rated structural fastener screws', 'Hardware', connectorNails, 'ea', 'Manufacturer-approved hanger/connector screw model required', undefined, 'Do not substitute standard deck/framing screws; verify exact hanger manufacturer and schedule before purchasing.')]
-      : [toMaterial('Structural joist-hanger connector nails', 'Hardware', connectorNails, 'nails', 'Manufacturer-approved hanger/connector nails', undefined, 'Connector fastener quantities derived from hangers, bases, lateral brackets and ties; verify approved length and diameter.')]),
+      ? [toMaterial('Connector-rated structural fastener screws', 'Hardware', connectorAllowance, 'ea', 'Manufacturer-approved hanger/connector screw model required', undefined, 'Do not substitute standard deck/framing screws; verify exact hanger manufacturer and schedule before purchasing.')]
+      : [toMaterial(matchedHangers?'Connector nails for other unscheduled hardware':'Structural joist-hanger connector nails', 'Hardware', connectorAllowance, 'nails', 'Manufacturer-approved hanger/connector nails', undefined, 'Preliminary allowance of ten per unscheduled connector. Enter the matching straight hanger in Structure & site → Reviewed fastener schedule. Verify separate schedules for skew hangers, bases, brackets and ties.')]),
     ...(frameFastenerChoice !== 'framing-screws' && skirtingFrameScrews > 0
       ? [toMaterial('3 in exterior framing screws','Hardware',Math.ceil(skirtingFrameScrews/365),'boxes','365 per box',undefined,
           'Separate skirting 2x4 screw boxes; deck framing uses collated nails. '+skirtingFrameScrews+' 3-inch screws required for skirting.')]
@@ -804,13 +814,12 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
       ? [toMaterial('Manufacturer-approved skirting finish fasteners','Hardware',skirtingFinishScrews,'ea','Match PVC/composite manufacturer and board profile',undefined,
           'Synthetic skirting finish; verify clearance, installation schedule and fastener selection.')]
       : []),
-    ...(colorMatchedTrimFastenerPoints > 0 && trimFastenerChoice === 'cortex-fascia' ? [
-      toMaterial('Cortex color match fascia screws', 'Hardware', colorMatchedTrimFastenerPoints, 'ea', '2 per board/support contact; fascia allowance', fasciaStyleInfo.color ?? deckingStyleInfo.color, `${syntheticTrimFasteners} actual picture-frame/breaker/stair contact fasteners plus ${fasciaFastenerAllowance} fascia fasteners at the existing 2/lf ordering allowance. Finish coverage: picture frame ${pictureFrameBoardLf.toFixed(1)} lf, step boards ${stairDeckBoardLf.toFixed(1)} lf, fascia ${totalFasciaBoardLf.toFixed(1)} lf. Exact manufacturer holes and edge distances require selected product detail.`),
-    ] : []),
-    ...(colorMatchedTrimFastenerPoints > 0 && trimFastenerChoice === 'plug-system' ? [
-      toMaterial('Color match screws for plugs', 'Hardware', colorMatchedTrimFastenerPoints, 'ea', '2 per board/support contact; fascia allowance', deckingStyleInfo.color ?? fasciaStyleInfo.color, `${syntheticTrimFasteners} actual trim/stair contact fasteners plus ${fasciaFastenerAllowance} fascia allowance fasteners; exact product detail governs holes.`),
-      toMaterial('Color match plugs', 'Hardware', colorMatchedTrimFastenerPoints, 'ea', '1 plug per color-match screw', deckingStyleInfo.color ?? fasciaStyleInfo.color, `Same count logic as fascia screws: picture-frame boards, step boards, and fascia board runs.`),
-    ] : []),
+    ...Array.from(trimByFinish).flatMap(([finish,group])=>{
+      const qty=group.contacts+group.fascia,color=splitDeckStyle(finish).color;
+      const detail=group.contacts+' measured board-contact fasteners plus '+group.fascia+' fascia allowance fasteners. Confirm the matching product for '+finish+'.';
+      const row=(name:string)=>toMaterial(name,'Hardware',qty,'ea','Match '+finish,color,detail);
+      return trimFastenerChoice==='cortex-fascia'?[row('Cortex color match fascia screws')]:trimFastenerChoice==='plug-system'?[row('Color match screws for plugs'),row('Color match plugs')]:[];
+    }),
     ...fasciaPurchase.groups.flatMap(group=>group.stock.length?[withMaterialCutPlan(toMaterial(group.name,group.category,group.stock.length,'boards',
       `12 ft stock; actual ${group.thicknessIn} × ${group.faceIn} in`,splitDeckStyle(group.material).color,
       `${group.cuts.length} actual perimeter/stair fascia or riser cuts, globally packed by compatible material and dressed section. Selected finish: ${group.material}. Includes1/8-in kerf and1/4-in end trim. See cutting list; verify cut profiles before installation.`),group.stock,'Fascia/riser cut plan')]:[]),
@@ -1037,8 +1046,8 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
   }
   const supportAttachmentScrews=supportModels.reduce((sum,tier)=>sum+tier.model.finishSupport.attachmentScrews,0);
   if(supportAttachmentScrews)materials.push(toMaterial(FINISH_SUPPORT_SCREW_NAME,'Hardware',supportAttachmentScrews,'ea',
-    'Approved exterior-grade screw selection',undefined,
-    'Two screws per modeled direct face or selected carrier attachment station. Preliminary allowance only; final diameter, length, embedment, edge distances and hole layout require the approved detail. Do not substitute nails.'));
+    fastenerSchedule.flatSpec||'Approved exterior-grade screw selection',undefined,
+    'Two screws per modeled direct face or selected carrier attachment station. '+(fastenerSchedule.flatSpec?'Use the referenced attachment detail for embedment and edge distances.':'Set the product, diameter, length and reviewed detail in Structure & site → Reviewed fastener schedule.')));
   materials.push(...gatePlan.materials);
   return {
     summary: [
@@ -1058,6 +1067,9 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
     validationIssues: [
       ...deck.postLayoutIssues.map((issue) => 'Main deck: ' + issue),
       ...finishSupportIssues,
+      ...(fastenerSchedule.nailIssue?[fastenerSchedule.nailIssue]:[]),
+      ...(fastenerSchedule.nailsFor(fastenerSchedule.size).length&&!matchedHangers&&fastenerTiers.some(t=>t.model.joistHangers>0)?['The reviewed straight hanger size does not match the active joists. In Structure & site → Reviewed fastener schedule, select and document the applicable model and joist size.']:[]),
+      ...(supportAttachmentScrews&&fastenerSchedule.flatIssue?[fastenerSchedule.flatIssue]:[]),
       ...stairSupportPlans.flatMap(({id,plan})=>plan.issues.map(i=>id+': '+i)),
       ...stairHeaderStock.issues,
       ...woodDrinkRailIssues,
@@ -1569,7 +1581,8 @@ function estimateSunroom(inputs: EstimateInputs): EstimateResult {
       for (let index = 0; index < piecesPerSpan; index += 1) target.push(width);
     });
   };
-  const addFasteners = (surface: 'wood' | 'metal' | 'concrete', length: number) => {
+  const addFasteners = (surface: 'wood' | 'metal' | 'concrete' | 'unverified', length: number) => {
+    if(surface==='unverified')return;
     if (length > 0) fastenerLf[surface] += length;
   };
 
@@ -1937,16 +1950,15 @@ function estimatePatioCover(inputs: EstimateInputs): EstimateResult {
   const attachmentHeight = Number(inputs.attachmentHeight ?? 9);
   const lowSideHeight = Number(inputs.lowSideHeight ?? 8.25);
   const structureType = String(inputs.structureType ?? 'attached');
-  const panelWidth = Number(inputs.panelWidth ?? 4);
   const panelThickness = Number(inputs.panelThickness ?? 3);
   const metalGauge = String(inputs.metalGauge ?? '.26');
   const foamDensity = Number(inputs.foamDensity ?? 1);
   const framingColor = String(inputs.framingColor ?? 'white');
   const panelColor = String(inputs.panelColor ?? 'white');
-  const fanBeamCount = Math.max(0, Number(inputs.fanBeamCount ?? 0));
   const postAttachmentPoint = String(inputs.postAttachmentPoint ?? 'concrete');
   const houseAttachmentMaterial = String(inputs.houseAttachmentMaterial ?? 'wood-fascia');
-  const screenUnderneath = Boolean(inputs.screenUnderneath ?? false);
+  const geometry=townCountryCover(inputs);
+  const screenUnderneath=geometry.beamStyle==='3x3';
   const beamStyle = screenUnderneath ? '3x3' : 'atlas';
   const projectionOverhang = Math.max(0, Math.min(2, Number(inputs.projectionOverhang ?? 2)));
   const effectiveProjection = Math.max(0, projection - projectionOverhang);
@@ -1956,30 +1968,16 @@ function estimatePatioCover(inputs: EstimateInputs): EstimateResult {
   if (panelThickness === 3 && metalGauge === '.32' && foamDensity === 2) maxProjection = 19;
   if (panelThickness === 6 && metalGauge === '.32' && foamDensity === 2) maxProjection = 26;
   const overLimit = effectiveProjection > maxProjection;
-  const standard3In = panelThickness === 3 && !(metalGauge === '.32' && foamDensity === 2);
-  const extraBeams = Math.max(0, Number(inputs.extraBeamCount ?? 0));
-  const supportBeamCount = (standard3In && effectiveProjection > 13 ? Math.ceil(effectiveProjection / 13) - 1 : 0) + extraBeams;
+  const supportBeamCount=geometry.supportBeamCount;
 
-  const panelLayout = buildPatioPanelLayout(width, panelWidth, fanBeamCount, String(inputs.fanBeamSelections ?? ''));
+  const panelLayout = geometry.layout;
   const panelCount = panelLayout.pieces.length;
   const panelLength = Math.ceil(projection);
   const regular4Count = panelLayout.pieces.filter((piece) => piece.kind === 'regular' && piece.panelWidth === 4).length;
   const regular2Count = panelLayout.pieces.filter((piece) => piece.kind === 'regular' && piece.panelWidth === 2).length;
   const cutPanels = panelLayout.pieces.filter((piece) => piece.kind === 'cut');
   const fanPanels = panelLayout.pieces.filter((piece) => piece.kind === 'fan-beam');
-  const autoPostCount = (() => {
-    if (beamStyle === 'atlas') {
-      if (width <= 16) return 2;
-      if (width <= 24) return 3;
-      return Math.max(4, Math.ceil((width - 2) / 8));
-    }
-    if (width <= 12) return 2;
-    if (width <= 18) return 3;
-    if (width <= 24) return 4;
-    return Math.max(4, Math.ceil((width - 2) / 6));
-  })();
-  const frontPostCount = Math.max(2, Number(inputs.postCount ?? 0) > 0 ? Number(inputs.postCount) : autoPostCount);
-  const supportPostCount = supportBeamCount > 0 ? Math.max(2, Number(inputs.supportBeamPostCount ?? 0) > 0 ? Number(inputs.supportBeamPostCount) : frontPostCount) : 0;
+  const {frontPostCount,supportPostCount}=geometry;
   const hiddenBracketPerPost = beamStyle === '3x3' ? 2 : 1;
   const totalSupportPosts = supportBeamCount * supportPostCount;
   const hiddenBracketCount = (frontPostCount + totalSupportPosts) * hiddenBracketPerPost;

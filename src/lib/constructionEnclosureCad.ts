@@ -2,7 +2,7 @@ import {planRenaissanceGableTrusses} from './renaissanceGableGeometry';
 import {PCA_3068} from './pcaScreenDoorGeometry';
 import {planDolceScreenProfile} from './renaissanceDetailGeometry';
 import {studioRoofPanelLayout} from './studioOverheadLayout';
-import { screenDoorPercentForRun,screenRunPieces,screenWallClearanceOffset } from './screenWallScope';
+import {screenEntriesForRun,screenRunPieces,screenWallClearanceOffset} from './screenWallScope';
 import { wallTreatment,wallUprights,wallOpenView } from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { buildDeckModel } from './deckModel';
@@ -73,12 +73,12 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   poly(overview, deck.points.map(p => at(p.x, p.y)), 'HIDDEN', true);
   outline(overview, [at(roof.left, roof.rear), at(roof.right, roof.rear), at(roof.right, roof.front), at(roof.left, roof.front)], 'E-ROOF');
   partIds.push('E-ROOF');
-  const gutterRuns = planWrapAroundGutter({
+  const gutterRuns = insulatedPanelFamily ? planWrapAroundGutter({
     leftFt: roof.left, rightFt: roof.right, rearFt: roof.rear, frontFt: roof.front,
     rearTopFt: plan.gable ? plan.frontTopFt : plan.backTopFt + plan.rearOverhangFt * plan.pitchInPerFt / 12,
     frontTopFt: plan.frontTopFt - plan.frontOverhangFt * plan.pitchInPerFt / 12,
     ...(plan.gable ? { ridgeTopFt: plan.ridgeTopFt } : {}),
-  });
+  }) : [];
   gutterRuns.forEach(run => {
     const id = 'E-GUTTER-' + run.id.toUpperCase();
     partLine(overview, at(run.start[0], run.start[1]), at(run.end[0], run.end[1]), id, 'HARDWARE', 1.5);
@@ -90,7 +90,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
       const index = String(i + 1).padStart(2, '0'), panelId = 'E-PANEL-' + index;
       const startFt = piece.positionIn / 12, endFt = (piece.positionIn + piece.widthIn) / 12;
       const panelStart = plan.gable ? at(roof.left, roof.rear + startFt) : at(roof.left + startFt, roof.rear);
-      const panelEnd = plan.gable ? at(roof.right, roof.rear + endFt) : at(roof.left + endFt, roof.front);
+      const panelEnd = plan.gable ? at(roof.right, roof.rear + startFt) : at(roof.left + startFt, roof.front);
       if (i > 0) {
         const seamId = 'E-PANEL-SEAM-' + index;
         partLine(overview, panelStart, panelEnd, seamId, 'HIDDEN', .7);
@@ -107,9 +107,10 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
         partLine(overview, beamStart, beamEnd, beamId, 'BEAMS', 1.8);
         partIds.push(beamId);
         const insetIn = Math.min(selected.centerIn - piece.positionIn, piece.positionIn + piece.widthIn - selected.centerIn);
+        const referenceFt = placement === 'male-offset' ? endFt : startFt;
         const dimensionA = plan.gable
-          ? at(centerCross, roof.rear + startFt)
-          : at(roof.left + startFt, centerCross);
+          ? at(centerCross, roof.rear + referenceFt)
+          : at(roof.left + referenceFt, centerCross);
         const dimensionB = plan.gable
           ? at(centerCross, roof.rear + beamStationFt)
           : at(roof.left + beamStationFt, centerCross);
@@ -162,10 +163,10 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   for(const run of cover.screenRuns){
     const [ox,oy]=screenWallClearanceOffset(run,[cover.xMid,(cover.back+cover.frameFront)/2],wallTreatment(project,run.id));
     const pt=(p:[number,number])=>at(p[0]+ox,p[1]+oy);
-    const layout=screenRunPieces(run,height,wallOpenView(project,run.id),wallUprights(project,run.id),screenDoorPercentForRun(project,run,cover.screenRuns));
+    const layout=screenRunPieces(run,height,wallOpenView(project,run.id),wallUprights(project,run.id),screenEntriesForRun(project,run,cover.screenRuns));
     const id='E-SCREEN-'+run.id.toUpperCase();partIds.push(id);
     layout.pieces.forEach(piece=>line(overview,pt(piece.from),pt(piece.to),'RIMS',2));
-    if(layout.jambs.length===2)line(overview,pt(layout.jambs[0].point),pt(layout.jambs[1].point),'STAIRS',2);
+    for(const entry of layout.entries)line(overview,pt(entry.jambs[0].point),pt(entry.jambs[1].point),'STAIRS',2);
     if(layout.doorBlocked)issues.push(id+': screen entry does not fit.');
   }
   for(const corner of cover.corners){partIds.push(corner.id);outline(overview,corner.footprint.map(p=>at(...p)),corner.id,'POSTS');}
@@ -190,7 +191,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   notes(overview, 'SETOUT BASIS', [
     product.name + ' / ' + (plan.gable ? 'gable' : 'studio') + ' / ' + (plan.attached ? 'wall attached' : 'freestanding'),
     ...panelNotes,
-    'Renaissance exposed perimeter uses the selected three-sided gutter layout (front, left and right); confirm outlet locations against the saved downspout-post selection.',
+    ...(insulatedPanelFamily?['Renaissance front, left and right gutters follow the roof perimeter. Check outlets at the selected downspout posts.']:[]),
     'Coordinates use the deck model origin. Post squares show the selected outside envelope; center marks locate the anchors.',
     elite ? 'Elite wall extents follow the clear opening between seated post faces. Door position follows the saved wall section.' : 'Screen lines follow the selected physical perimeter; highlighted entries use the saved opening. Confirm proprietary frame/receiver cuts.',
     'CP = cover post. L = ceiling fixture. Exact X/Y/Z coordinates are in the enclosure register.',
@@ -217,6 +218,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   const sp=(x:number,z:number)=>({x:sx+(x-roof.rear)*sf,y:566-(z-height)*sf});
   const rz=plan.gable?plan.frontTopFt:plan.backTopFt+plan.rearOverhangFt*plan.pitchInPerFt/12,fz=plan.gable?plan.frontTopFt:plan.frontTopFt-plan.frontOverhangFt*plan.pitchInPerFt/12;
   line(side,sp(roof.rear,rz),sp(roof.front,fz),'OUTLINE',2);
+  dimension(side,sp(cover.theoreticalFront,height),sp(roof.front,height),20,ft(plan.frontOverhangFt)+' DESIGN OVERHANG');
   line(side,sp(roof.rear,height),sp(roof.front,height),'CENTER');
   for(const [posts,top] of [[cover.frontPosts,cover.frontHeaderCrownFt],[cover.rearPosts,cover.rearHeaderCrownFt]] as const){const stations=[...new Set(posts.map(p=>p[1]))];for(const z of stations)outline(side,[sp(z-half,height),sp(z+half,height),sp(z+half,top),sp(z-half,top)],'E-POST-ENVELOPE','POSTS');}
   dimension(side,sp(roof.rear,height),sp(roof.front,height),42,ft(plan.roofProjectionFt)+' ROOF PROJECTION');
@@ -224,7 +226,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   dimension(side,sp(roof.front,height),sp(roof.front,fz),38,ft(fz-height)+' FRONT ENVELOPE');
   notes(side,'ROOF SETOUT',[plan.gable?'Gable roof: side projection shows eave line. Use front elevation for ridge.':'Lean-to pitch '+plan.pitchInPerFt+' in per foot. Roof envelope centerline shown.',plan.attached?'Wall attachment: verify structural substrate and connection details.':'Freestanding: rear support row shown.','Confirm supplier panel lengths, support spacing, drainage and connections before fabrication.']);
   cover.screenRuns.forEach((run,i)=>{
-    const layout=screenRunPieces(run,height,wallOpenView(project,run.id),wallUprights(project,run.id),screenDoorPercentForRun(project,run,cover.screenRuns));
+    const layout=screenRunPieces(run,height,wallOpenView(project,run.id),wallUprights(project,run.id),screenEntriesForRun(project,run,cover.screenRuns));
     const len=layout.length,H=Math.max(run.topFrom,run.topTo)-height,scale=scaleFor(Math.max(len*864/690,H*864/400));
     const sheet=newSheet('E-S'+String(i+1).padStart(2,'0'),'SCREEN '+run.id.toUpperCase()+' / FRAME + ENTRY ELEVATION',scale),factor=864/scale,ox=108+(690-len*factor)/2;
     const pt=(u:number,z:number)=>({x:ox+u*factor,y:566-z*factor});const station=(p:[number,number])=>Math.hypot(p[0]-run.from[0],p[1]-run.from[1]);
@@ -235,7 +237,14 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
       profile?.mullions.forEach(m=>line(sheet,pt(start+m.alongFt,0),pt(start+m.alongFt,m.topFt-height),'RIMS',1.2));
       if(['integrated-kick','integrated-picket'].includes(treatment))line(sheet,pt(start,Math.min(2,p.topFrom-height)),pt(end,Math.min(2,p.topTo-height)),'RAILING');
     });
-    if(layout.opening){const a=layout.opening.startFt,b=layout.opening.endFt,id='E-SCREEN-'+run.id.toUpperCase()+'-DOOR';partIds.push(id);outline(sheet,[pt(a,0),pt(b,0),pt(b,PCA_3068.heightFt),pt(a,PCA_3068.heightFt)],id,'STAIRS');dimension(sheet,pt(a,0),pt(b,0),24,ft(b-a)+' OPENING');dimension(sheet,pt(0,0),pt(a,0),24);}
+    for(const opening of layout.entries){
+      const a=opening.startFt,b=opening.endFt,id='E-SCREEN-'+run.id.toUpperCase()+'-DOOR'+(opening.index+1);
+      partIds.push(id);
+      outline(sheet,[pt(a,0),pt(b,0),pt(b,PCA_3068.heightFt),pt(a,PCA_3068.heightFt)],id,'STAIRS');
+      if(opening.widthFt===6)line(sheet,pt(opening.centerFt,0),pt(opening.centerFt,PCA_3068.heightFt),'STAIRS');
+      dimension(sheet,pt(a,0),pt(b,0),24,ft(b-a)+' OPENING');
+      dimension(sheet,pt(0,0),pt(a,0),30+opening.index*10);
+    }
     dimension(sheet,pt(0,0),pt(len,0),50,ft(len)+' CLEAR RUN');dimension(sheet,pt(0,0),pt(0,run.topFrom-height),-32);dimension(sheet,pt(len,0),pt(len,run.topTo-height),32);
     notes(sheet,'SCREEN WALL BASIS',['Measured run '+run.id+' starts at X '+ft(run.from[0])+' / Y '+ft(run.from[1])+'.','Treatment: '+treatment+'. Elevations and mullions derive from the same clear opening as 3D and takeoff.','Confirm frame/channel deductions, door rough opening, kick or picket details and guard/wind approval with supplier.']);
   });

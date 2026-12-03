@@ -17,4 +17,4 @@ export function sanitizeConstructionPreferences(raw:unknown):PreferenceValues{
 export function readConstructionPreferences(){try{return typeof window==='undefined'?{}:sanitizeConstructionPreferences(JSON.parse(window.localStorage.getItem(PREFERENCE_KEY)??'{}'));}catch{return {};}}
 export function saveConstructionPreferences(raw:unknown){const validated=sanitizeConstructionPreferences(raw);window.localStorage.setItem(PREFERENCE_KEY,JSON.stringify(validated));return validated;}
 export function woodPurchasePreferences(){return Object.fromEntries(WOOD_STOCK_SECTIONS.map(s=>['woodStock'+s,DECK_FRAMING_STOCK_FT.join(',')]));}
-export function projectConstructionPreferences(){return {woodCeilingPlane:'sloped',woodPostBearing:'notched',...woodPurchasePreferences(),...readConstructionPreferences()};}
+export function projectConstructionPreferences(overrides:PreferenceValues=readConstructionPreferences()){return {woodCeilingPlane:'sloped',woodPostBearing:'notched',...woodPurchasePreferences(),...sanitizeConstructionPreferences(overrides)};}

@@ -8,5 +8,7 @@ const TRACE:GutterPoint[]=[[0,5],[0,.22],[.03,.09],[.12,.02],[.25,0],[3.62,0],[3
 export function woodKStyleProfile(widthIn:number,thicknessIn:number){
  const scale=widthIn/6,outer=TRACE.map(([x,y])=>[x*scale,y*scale] as GutterPoint),normal=(a:GutterPoint,b:GutterPoint)=>{const d=Math.hypot(b[0]-a[0],b[1]-a[1]);return [-(b[1]-a[1])/d,(b[0]-a[0])/d] as GutterPoint;};
  const inner=outer.map((p,i)=>{const n0=normal(outer[Math.max(0,i-1)],outer[Math.max(1,i)]),n1=normal(outer[Math.min(i,outer.length-2)],outer[Math.min(i+1,outer.length-1)]),dot=n0[0]*n1[0]+n0[1]*n1[1],factor=thicknessIn/Math.max(.4,1+dot);return [p[0]+(n0[0]+n1[0])*factor,p[1]+(n0[1]+n1[1])*factor] as GutterPoint;});
- return {section:[...outer,...inner.reverse()].map(([x,y])=>[x/12,y/12] as GutterPoint),widthFt:widthIn/12,backHeightFt:5*scale/12,bottomWidthFt:3.85*scale/12};
+ const outside=Math.max(...outer.map(([x])=>x));
+ const endPlateStations=outer.reduce((last,[x],i)=>x===outside?i+1:last,0);
+ return {endPlateStations,section:[...outer,...inner.reverse()].map(([x,y])=>[x/12,y/12] as GutterPoint),widthFt:widthIn/12,backHeightFt:5*scale/12,bottomWidthFt:3.85*scale/12};
 }

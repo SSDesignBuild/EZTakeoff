@@ -27,6 +27,7 @@ export function ConsultationDetailsPanel({project,onChange,section,onClose,onEdi
   onEditLayout:(mode:'stairs'|'railing')=>void;
   photoUrl?:string|null;
 }){
+  const woodRoom=project.coverFamily==='none'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true');
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
   const setValue=(key:string,value:string|number|boolean)=>onChange({values:{...project.values,[key]:value}});
   const updateValues=(updater:(current:ConsultationProject['values'])=>ConsultationProject['values'])=>onChange({values:updater(project.values)});
@@ -101,8 +102,9 @@ export function ConsultationDetailsPanel({project,onChange,section,onClose,onEdi
         </article>
       </>}
       {section==='skirting'&&<ConsultationSkirtingOptions values={project.values} onValuesChange={updateValues}/>}
-      {(section==='cover'||section==='privacy'||section==='screen')&&<ManufacturerCoverPicker project={project} onChange={onChange} section={section}/>}
-      {section==='sunroom'&&hasSunroomWalls(project)&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange}/>}
+      {woodRoom&&(section==='screen'||section==='sunroom')&&<StudioWoodRoofControls project={project} onChange={onChange} view="room"/>}
+      {(section==='cover'||section==='privacy'||(section==='screen'&&!woodRoom))&&<ManufacturerCoverPicker project={project} onChange={onChange} section={section}/>}
+      {section==='sunroom'&&!woodRoom&&hasSunroomWalls(project)&&<EliteSunroomStudioOptions project={project} model={model} onChange={onChange}/>}
       {section==='wood'&&<StudioWoodRoofControls project={project} onChange={onChange}/>}
       {section==='house'&&<HouseContextControls photoUrl={photoUrl} model={model} values={project.values} onChange={values=>onChange({values})}/>}
       {section==='gates'&&<DeckGateEditor values={project.values} onValuesChange={updateValues}/>}

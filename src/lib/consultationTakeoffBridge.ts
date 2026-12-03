@@ -8,6 +8,8 @@ import { planLightingAddons } from './lightingAddons';
 import { currentEliteSunroomSettings } from './eliteSunroomStudio';
 import { getCoverVisualProduct } from '../data/visualCatalog';
 import type { EstimateResult } from './types';
+import {buildDeckModel} from './deckModel';
+import {resolveCoverReceiver} from './coverReceiver';
 
 type Values=Record<string,string|number|boolean>;
 type Store=Pick<Storage,'getItem'|'setItem'>;
@@ -76,9 +78,11 @@ export function consultationTakeoffScopeNotes(project:ConsultationProject):strin
     (solid?'; roof '+(project.coverRoofColor??'White')+'; ceiling '+(project.coverCeilingFinish??'White'):'')+'.',
   ];
   const size=(value:number|undefined,fallback:string)=>Number.isFinite(value)&&Number(value)>0?value+' ft':fallback;
+  const receiver=resolveCoverReceiver(buildDeckModel(project.values),project,Math.max(.35,Math.min(26,Number(project.values.deckHeight??5))));
   notes.push('Patio cover dimensions: width '+size(project.coverWidthFt,'follows deck footprint')+
     '; projection '+size(project.coverProjectionFt,'follows deck footprint')+
-    '; post height '+size(project.coverHeightFt, '9 ft')+'.');
+    '; post height '+size(receiver.placement?.postHeight??project.coverHeightFt, '9 ft')+'.');
+  if(receiver.issue)notes.push('Measured attachment requires review. '+receiver.issue);
   if(project.coverScreenStyle==='elite-add-a-room'){
     const room=currentEliteSunroomSettings(project);
     notes.push('Sunroom selection: Elite Add-A-Room; '+(room.roomSystem==='3-thermal'?'3-inch thermal':'2-inch nonthermal')+

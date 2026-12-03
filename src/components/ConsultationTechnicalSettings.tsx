@@ -1,3 +1,4 @@
+import { DeckFastenerScheduleFields } from './DeckFastenerScheduleFields';
 import { SERVICES } from '../data/services';
 type V=Record<string,string|number|boolean>;
 const defs=SERVICES.find(s=>s.slug==='decks')?.defaults??{};
@@ -39,6 +40,7 @@ export function ConsultationTechnicalSettings({values,onValuesChange,open=false}
           value={Number(values.beamCantilever??defs.beamCantilever??2)}
           onChange={e=>set('beamCantilever',Number(e.target.value))}/></label>
       </div>
+      <DeckFastenerScheduleFields values={values} onChange={set}/>
       <p className="consultation-engineering-note">All posts, joists, beams, foundations, connectors and rail heights must be checked against actual spans, loads, house attachment, soil and permit requirements before ordering or construction.</p>
     </div>
   </details>;
