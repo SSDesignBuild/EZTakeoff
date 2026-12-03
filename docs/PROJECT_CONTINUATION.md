@@ -1,10 +1,10 @@
 # EZTakeoff project continuation
 
-Updated 2026-12-03 05:04 UTC. Read [AGENTS.md](../AGENTS.md) and the [timestamped mobile review register](https://github.com/SSDesignBuild/EZTakeoff/blob/6d1e5cdc9d0ea5a1ceba6a2fe128a7546f4e48b0/docs/OWNER_REVIEW_MOBILE.md).
+Updated 2026-12-03 05:09 UTC. Read [AGENTS.md](../AGENTS.md) and the [timestamped mobile review register](https://github.com/SSDesignBuild/EZTakeoff/blob/6d1e5cdc9d0ea5a1ceba6a2fe128a7546f4e48b0/docs/OWNER_REVIEW_MOBILE.md).
 
 ## Release and acceptance
 
-[PR 45](https://github.com/SSDesignBuild/EZTakeoff/pull/45) is open, branch `release/r7-signature-20261202`. The new source is `6d1e5cdc9d0ea5a1ceba6a2fe128a7546f4e48b0`, descended from verified `12822da` and baseline `f540145`. [New Git preview](https://app.netlify.com/projects/eztakeoff/deploys/6b10f81d13283210a97c67a0) is building. The preceding `38c6424` Git preview passed all 21 browser cases and 45 screenshot hashes. Exact-preview Edge confirmed C101, C103, C104, C106 and E101–E103. Visual review revealed legacy white text fill on ivory room inputs. The new commit corrects the contrast and adds a browser CSS assertion. Production is Ready at `348cd6dbf36d03145c14b6feb7dad256b74f7cad`, deploy `6b0e67648a235a0db167964b`. The [preceding Git preview](https://6b10cff2e9cd9c4a73aa0574--eztakeoff.netlify.app) passed 21/21 browser cases and 45 screenshot hashes. Verify the new immutable deploy before reviewing or merging it.
+[PR 45](https://github.com/SSDesignBuild/EZTakeoff/pull/45) is open, branch `release/r7-signature-20261202`. The new source is `6d1e5cdc9d0ea5a1ceba6a2fe128a7546f4e48b0`, descended from verified `12822da` and baseline `f540145`. [Ready Git-built preview](https://6b10f81d13283210a97c67a0--eztakeoff.netlify.app) · [visual gallery](https://6b10f81d13283210a97c67a0--eztakeoff.netlify.app/__qa/review.html) · [exact test report](https://6b10f81d13283210a97c67a0--eztakeoff.netlify.app/__qa/report.json). The final Git gate passed all 21 real browser cases. Verified the names, dimensions and SHA-256 hashes of all 45 screenshots. The markup fixture and form contrast fixes passed. Production is Ready at `348cd6dbf36d03145c14b6feb7dad256b74f7cad`, deploy `6b0e67648a235a0db167964b`. The [preceding Git preview](https://6b10cff2e9cd9c4a73aa0574--eztakeoff.netlify.app) passed 21/21 browser cases and 45 screenshot hashes. Owner review and explicit acceptance of the final immutable build gate any merge.
 
 ## New batch
 
@@ -12,7 +12,7 @@ Local WhisperX covered the new 30:33 video with 64 segments; original SHA-256 `f
 
 Shared room configuration, compact shell, mobile scrolling and grouped Admin forms are implemented. Updated wood finishes, fixture controls, fascia/roofline concept and post-to-grade drainage. Added inline Estimator lead sign-in and explicit errors. Presentation offers PNG and file Share where supported. The local photo worker fits tilted eave/base geometry and applies it to both drawing and model; complex/hidden geometry still needs measurement. W-01 marks connections. Renaissance E101–E103, privacy panels and Classico fan stocks use measured model stations.
 
-Local Edge verified the angled photo workflow, phone-size wood controls and grouped Room editors. PDFium/pdfplumber and native DXF audit covered 22 Renaissance pages and 76 dimensions. A separate native CAD engine re-save remains unverified. The final Git gate, physical iPhone/iPad standalone install and sharing, and owner acceptance are pending.
+Local Edge verified the angled photo workflow, phone-size wood controls and grouped Room editors. PDFium/pdfplumber and native DXF audit covered 22 Renaissance pages and 76 dimensions. A separate native CAD engine re-save remains unverified. Independently reopened C101, C103, C104, C106 and E101–E103 in the final immutable preview, and visually confirmed readable room-control values. Physical iPhone/iPad installation and sharing, and owner acceptance remain pending.
 
 ## Account and next work
 
