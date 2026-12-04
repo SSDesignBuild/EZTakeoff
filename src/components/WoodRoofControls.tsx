@@ -100,6 +100,7 @@ export function WoodRoofControls({values,onValuesChange,studio=false,studioView=
  {c.cover==='membrane'&&color('woodMembraneColor','Membrane finish (sample)',d.membraneColor)}
  {c.cover!=='polycarbonate'?<>{sel('woodSheathingIn','Sheathing thickness (in)',String(d.sheathingIn),['0.4375','0.5','0.625','0.75'])}{num('woodBlockingDepthIn','Edge blocking depth (in)',d.blockingDepthIn,1.5,11.25)}{txt('woodSheathingSku','Reviewed sheathing product / span rating')}</>:<>
  {sel('woodPolySystem','Cover Your Pergola system',d.polySystem,['Hercules','Apollo'])}{sel('woodPolyColor','Polycarbonate color',d.polyColor,['Clear','Bronze','Ice White'])}{d.polySystem==='Apollo'&&<>{num('woodApolloCoverageIn','Supplier confirmed installed coverage (in)',d.polyWidthIn,0,96)}{num('woodApolloThicknessMm','Supplier confirmed thickness (mm)',d.polyThicknessMm,0,32)}</>}{num('woodPolySupportSpacingIn','Max purlin spacing (in)',d.polyMaxSpacingIn,6,d.polySystem==='Apollo'?24:36,1)}{num('woodPolySupportWidthIn','Purlin face (in actual)',d.polySupportWidthIn,1.5,5.5)}{num('woodPolySupportDepthIn','Purlin depth (in actual)',d.polySupportDepthIn,1.5,5.5)}
+ <p className="muted">The translucent roof stays visible for design review. Panel ordering stays on hold if these dimensions do not match the supplier system.</p>
  </>}
  </div></>,true)}
  {group(2,"Ceiling",<div className="form-grid organized-config-grid">

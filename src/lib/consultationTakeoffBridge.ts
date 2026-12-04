@@ -76,7 +76,7 @@ export function consultationTakeoffScopeNotes(project:ConsultationProject):strin
   const notes=[
     'Patio cover selection: '+cover.name+'; '+(project.coverRoofStyle==='gable'?'gable':'studio / lean-to')+
     '; '+(project.coverMount==='freestanding'?'freestanding':'wall-attached')+'; '+framing+' framing; frame '+project.coverColor+
-    (solid?'; roof '+(project.coverRoofColor??'White')+'; ceiling '+(project.coverCeilingFinish??'White'):'')+'.',
+    (solid?'; roof '+(project.coverRoofFinish==='shingles'?'asphalt shingles over insulated panel':project.coverRoofColor??'White')+'; ceiling '+(project.coverCeilingFinish??'White'):'')+'.',
   ];
   const size=(value:number|undefined,fallback:string)=>Number.isFinite(value)&&Number(value)>0?value+' ft':fallback;
   const receiver=resolveCoverReceiver(buildDeckModel(project.values),project,Math.max(.35,Math.min(26,Number(project.values.deckHeight??5))));

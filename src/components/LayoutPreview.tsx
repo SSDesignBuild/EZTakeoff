@@ -2066,7 +2066,8 @@ function SunroomPreview({ values, previewSectionIndex }: { values: Record<string
           const doorTouchesLeft = doorOffset <= 1;
           const doorTouchesRight = doorOffset + doorWidth >= w - 1;
           const mainFillColor = section.mainSection === 'panel' ? panelFill : windowFill;
-          const kickFillColor = section.kickSection === 'panel' || section.kickSection === 'insulated' ? panelFill : section.kickSection === 'window' ? windowFill : 'transparent';
+          const kickFillColor = section.kickSection === 'panel' || section.kickSection === 'insulated' ? panelFill :
+            section.kickSection === 'window' || section.kickSection === 'picture-window' ? windowFill : 'transparent';
           const transomFillColor = !transomNeeded ? 'transparent' : isWindowZone(section.transomType) ? windowFill : panelFill;
           const transomSlopeLeft = bottom - sunroomRoofTopFtAt(section,0)*scale;
           const transomSlopeRight = bottom - sunroomRoofTopFtAt(section,section.width)*scale;

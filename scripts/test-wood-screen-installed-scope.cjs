@@ -39,6 +39,15 @@ for (const fabric of ['tuff', 'suntex-80', 'suntex-90', 'unsupported']) {
     near(segment.heightToFt, run.topTo - run.bottomY, 'segment end height');
   });
 }
+const clearRuns=planStudioWoodRoof(project).model.coordination.screenRuns;
+project.values.woodScreenWallOptions=JSON.stringify(Object.fromEntries(clearRuns.map(run=>[run.id,{treatment:'integrated-kick',kickHeightFt:2}])));
+const standardKick=createEstimateHandoff(project).installedScope.screenRoom.kickPanelEquivalentFt;
+assert.ok(standardKick>0,'A 24 in integrated panel must have a billable net width');
+project.values.woodScreenWallOptions=JSON.stringify(Object.fromEntries(clearRuns.map(run=>[run.id,{treatment:'integrated-kick',kickHeightFt:4}])));
+const tallKick=createEstimateHandoff(project).installedScope.screenRoom.kickPanelEquivalentFt;
+assert.ok(Math.abs(tallKick-2*standardKick)<.03,
+  `A 48 in panel should use twice the 24 in service quantity: ${tallKick} vs ${standardKick}`);
+project.values.woodScreenWallOptions='';
 
 project.values.woodEnclosure = 'sunroom';
 assert.equal(createEstimateHandoff(project).installedScope.screenRoom, null,
@@ -55,5 +64,6 @@ const renaissanceScope = createEstimateHandoff(renaissance).installedScope;
 assert.ok(renaissanceScope.screenRoom?.linearFt > 0);
 assert.equal(renaissanceScope.screenRoom.framing, 'renaissance');
 assert.equal(renaissanceScope.screenRoom.fabric, 'suntex-90');
+assert.ok(renaissanceScope.screenRoom.kickPanelEquivalentFt>0,'Renaissance integrated kick panel is measured separately');
 
 console.log('Wood screen room handoff passed measured runs, all fabric choices, inactive rooms, and Renaissance isolation.');

@@ -21,6 +21,7 @@ import { planSiteConcrete, type SiteConcreteAreaPlan } from './siteConcrete';
 import { siteConcreteFinishMaterials } from './siteConcreteFinishMaterials';
 import { planLightingAddons,lightingEstimateValues,type LightingAddonPlan } from './lightingAddons';
 import { installedFinishPriceScope,type InstalledFinishLine } from './installedFinishPriceScope';
+import {renaissanceShingleRoof} from './renaissanceShingleRoof';
 
 export interface InstalledDeckTier {
   tier:'main'|'lower'; areaSqFt:number; deckingType:string; board:string|null; surface:string;
@@ -36,10 +37,13 @@ export interface InstalledPriceScope {
   intermediateLandings:{tier:'main'|'lower';areaSqFt:number;deckingType:string;board:string|null}[];
   screenRoom:{linearFt:number;
     heightSegments:{widthFt:number;heightFromFt:number;heightToFt:number}[];
-    fabric:'tuff'|'suntex-80'|'suntex-90';framing:'renaissance'|'standard'}|null;
+    fabric:'tuff'|'suntex-80'|'suntex-90';framing:'renaissance'|'standard';
+    /** Net modeled panel area divided by the Estimator's 24 in service height. */
+    kickPanelEquivalentFt:number}|null;
   renaissanceCover:{family:string;roofWidthFt:number;roofProjectionFt:number;frameWidthFt:number;frameProjectionFt:number;
     leftOverhangFt:number;rightOverhangFt:number;frontOverhangFt:number;rearOverhangFt:number;
-    postCountPerRow:number;gable:boolean;attached:boolean;framing:string;fanBeamCount:number}|null;
+    postCountPerRow:number;gable:boolean;attached:boolean;framing:string;fanBeamCount:number;
+    roofFinish:'panel'|'shingles';shingleSquares:number}|null;
   fanInstallationCount:number;
   concretePumping:boolean;
   finishLines:InstalledFinishLine[];
@@ -74,7 +78,7 @@ export interface EstimateHandoffV1 {
   revision:number;
   exportedAt:string;
   customer:{name:string;address:string;phone:string;email:string;ghlContactId?:string};
-  project:{kind:string;coverFamily:string;coverColor:string;coverRoofColor:string;coverCeilingFinish:string;coverScreenColor:string;coverRoofStyle:string;coverFraming:string;coverMount:string;coverTrussMount:string;coverScreenStyle:string;photoAttachedToThisPayload:false};
+  project:{kind:string;coverFamily:string;coverColor:string;coverRoofColor:string;coverCeilingFinish:string;coverScreenColor:string;coverRoofStyle:string;coverRoofFinish:string;coverFraming:string;coverMount:string;coverTrussMount:string;coverScreenStyle:string;photoAttachedToThisPayload:false};
   geometry:{footprint:{x:number;y:number}[];areaSqFt:number;deckHeightFt:number;stairCount:number;
     siteConcreteAreas:SiteConcreteAreaPlan[];siteConcreteQuantitiesValid:boolean};
   selections:Record<string,string|number|boolean>;
@@ -119,6 +123,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const screenColor=project.coverScreenColor&&project.coverScreenColor!=='match'?project.coverScreenColor:project.coverColor;
   const center:[number,number]=[(deck.minX+deck.maxX)/2,(deck.minY+deck.maxY)/2];
   const cover=hasCover?planRenaissanceCoverWalls(deck,project,center,deckY):null;
+  const shingleRoof=renaissanceShingleRoof(project,cover?.plan??null);
   const {finishLines,finishReview}=installedFinishPriceScope(project,{deck,lowerDeck,cover,mainRailPlan:railPlan});
   const eliteWalls=cover?.eliteRuns??[];
   const activeScreenDoors=(cover?.screenRuns??[]).flatMap(run=>{
@@ -136,6 +141,11 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const insulated=hasCover&&['solid-studio','solid-truss-ends','full-trusses'].includes(getCoverVisualProduct(project.coverFamily).family);
   const roofModules=insulated&&cover?studioRoofPanelLayout(project,cover.plan.gable?cover.plan.roofProjectionFt:cover.plan.roofWidthFt,0,cover):null;
   const roofRows:MaterialItem[]=[];
+  if(shingleRoof&&!shingleRoof.issue)roofRows.push({name:'Renaissance insulated-roof shingle overlay',
+    category:'Renaissance roof covering',quantity:Number(shingleRoof.areaSqFt.toFixed(3)),unit:'sq ft',
+    color:project.coverShingleColor??'#4c4b49',
+    stockRecommendation:'Match approved shingle and roof accessory schedule; net area has no waste allowance.',
+    notes:'Net sloped roof area; supplier shingle, underlayment, flashing, ridge, fasteners and waste require approved assembly.'});
   if(cover?.groundPosts.length)roofRows.push({name:'Independent cover post footings',category:'Patio cover foundations',quantity:cover.groundPosts.length,unit:'ea',stockRecommendation:'Ground-bearing support locations; size from project foundation detail'});
   const panelStock=roofModules&&cover?studioPanelStock(project,cover.plan,roofModules,lighting.fixtures):[];
   if(roofModules){
@@ -187,10 +197,14 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
     deckingType:mainLanding.deckingType,board:mainLanding.board}:null;
   const screenRuns=cover?.screenRuns??wood?.model?.coordination.screenRuns??[];
   const screenLinearFt=screenRuns.reduce((sum,run)=>sum+run.widthFt,0);
+  const screenKickAreaSqFt=(cover?screens.materials:wood?.model?.coordination.materials??[])
+    .filter(row=>row.name==='Aluminum kick panel (net modeled area)'&&row.unit==='sq ft')
+    .reduce((sum,row)=>sum+row.quantity,0);
   // Estimator applies the current catalog height threshold to these measured segments.
   const screenHeightSegments=screenRuns.map(run=>({widthFt:run.widthFt,
     heightFromFt:run.topFrom-run.bottomY,heightToFt:run.topTo-run.bottomY}));
   const screenRoom=screenLinearFt>0?{linearFt:screenLinearFt,
+    kickPanelEquivalentFt:Number((screenKickAreaSqFt/2).toFixed(3)),
     heightSegments:screenHeightSegments,
     fabric:cover?(project.coverScreenFabric==='suntex-80'||project.coverScreenFabric==='suntex-90'?project.coverScreenFabric:'tuff'):
       (wood?.model?.coordination.project.coverScreenFabric??'tuff'),
@@ -203,11 +217,14 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
     frontOverhangFt:cover.plan.frontOverhangFt,rearOverhangFt:cover.plan.rearOverhangFt,
     postCountPerRow:cover.plan.postCountPerRow,gable:cover.plan.gable,
     attached:cover.plan.attached,framing:project.coverFraming??'standard',
-    fanBeamCount:roofModules?.selectedFanOptions.length??0}:null;
+    fanBeamCount:roofModules?.selectedFanOptions.length??0,
+    roofFinish:project.coverRoofFinish==='shingles'?'shingles' as const:'panel' as const,
+    shingleSquares:shingleRoof&&!shingleRoof.issue?Number(shingleRoof.squares.toFixed(6)):0}:null;
   const woodFanCount=wood?.model?Math.max(0,Number(project.values.woodFans??0)||0):0;
   const fanInstallationCount=lighting.placedCounts.fan===lighting.requestedCounts.fan
     ?lighting.placedCounts.fan+woodFanCount:woodFanCount;
   const blockers=[...(wood?.issues??[]),...(estimate.validationIssues??[]),...siteConcrete.validationIssues,...siteConcrete.finishWarnings,...lighting.issues,...(cover?.issues??[]),...screens.issues];
+  if(shingleRoof?.issue)blockers.push(shingleRoof.issue);
   if(panelStock.some(panel=>panel.plane==='unassigned'))blockers.push('Choose a roof plane for the unassigned gable fan beams before installation.');
   if(demolition.some(item=>item.quantity===null))blockers.push('Confirm measured demolition scope and disposal before pricing existing-item removal.');
   if(landingSurface(project.values.stairLandingSurface)==='unknown'&&stairCount>0)
@@ -299,7 +316,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const fixtureNames={'post-cap':'post-cap lights',stair:'stair lights',deck:'deck lights','can-light':'recessed lights'} as const;
   for(const [key,label] of Object.entries(fixtureNames)){
     const quantity=lighting.requestedCounts[key as keyof typeof fixtureNames];
-    if(quantity>0)review.push(`${quantity} ${label} — verify fixture supply and installation.`);
+    if(quantity>0&&key==='can-light')review.push(`${quantity} ${label} — choose the exact manufacturer fixture before material pricing.`);
   }
   if(lighting.requestedCounts.fan>lighting.placedCounts.fan)
     review.push('Patio fan installation — confirm placed fan count and support before pricing.');
@@ -311,6 +328,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverRoofColor:project.coverRoofColor??'White',coverCeilingFinish:project.coverCeilingFinish??'White',
       coverScreenColor:screenColor,
       coverRoofStyle:project.coverRoofStyle??'studio',
+      coverRoofFinish:project.coverRoofFinish??'panel',
       coverFraming:project.coverFraming??'standard',coverMount:project.coverMount??'wall-attached',
       coverTrussMount:project.coverTrussMount??'flush',
       coverScreenStyle:screenStyle,photoAttachedToThisPayload:false},
@@ -320,6 +338,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
     geometry:{footprint:deck.points,areaSqFt:deck.area,deckHeightFt:Number(project.values.deckHeight??0),stairCount,
       siteConcreteAreas:siteConcrete.areas,siteConcreteQuantitiesValid:siteConcrete.canQuantify},
     selections:{...exportValues,existingSiteItems:JSON.stringify(existingItems),demolitionScope:JSON.stringify(demolition),coverRoofStyle:project.coverRoofStyle??'studio',
+      coverRoofFinish:project.coverRoofFinish??'panel',
       coverShadePercent:project.coverShadePercent??65,coverLouverAngle:project.coverLouverAngle??12,
       coverFamily:project.coverFamily,coverColor:project.coverColor,
       coverRoofColor:project.coverRoofColor??'White',coverCeilingFinish:project.coverCeilingFinish??'White',

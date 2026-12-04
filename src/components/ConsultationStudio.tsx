@@ -12,6 +12,7 @@ import {ClientPresentation} from './ClientPresentation';
 import {PropertySitePlan} from './PropertySitePlan';
 import {HouseContextControls} from './HouseContextControls';
 import {PrivateDepthContext} from '../lib/houseFacadeRelief';
+import {formatSceneHour} from '../lib/solarLighting';
 import type {HouseDepth} from '../lib/houseDepth';
 import {PhotoHouseBuilder} from './PhotoHouseBuilder';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
@@ -31,7 +32,7 @@ import { ConsultationCloudPanel } from './ConsultationCloudPanel';
 import { ConsultationFinishDock } from './ConsultationFinishDock';
 import { ConsultationDetailsPanel, type ConsultationDetailSection } from './ConsultationDetailsPanel';
 import { openConsultationInTakeoff } from '../lib/consultationTakeoffBridge';
-import { finishDockDetailSection,selectStudioWoodRoof } from '../lib/consultationFinishDock';
+import { changeCoverFinishStyle,finishDockDetailSection,selectStudioWoodRoof } from '../lib/consultationFinishDock';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import './ConsultationWorkbench.css';
 const HouseDepthPreview=lazy(()=>import('./HouseDepthPreview'));
@@ -111,7 +112,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const [photoError,setPhotoError]=useState('');
   const [notice,setNotice]=useState('');
   const [overlay,setOverlay]=useState(false);
-  const [lightingPreview,setLightingPreview]=useState(false);
+  const [timeOfDay,setTimeOfDay]=useState(14);
   const [viewFraction,setViewFraction]=useState(1);
   const [fitRequest,setFitRequest]=useState(0);
   const [roomDraft,setRoomDraft]=useState<Partial<ConsultationProject>|null>(null);
@@ -295,8 +296,10 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <label>Phone<input value={project.client.phone} onChange={(e)=>setClient('phone',e.target.value)} placeholder="Phone"/></label>
             <label>Email<input type="email" value={project.client.email} onChange={(e)=>setClient('email',e.target.value)} placeholder="Email"/></label>
           </div>
-          <label>Initial project scope<select value={project.kind} onChange={(e)=>
-            onChange({kind:e.target.value as ConsultationProject['kind'],coverFamily:e.target.value==='covered-deck'?'Moderno':'none'})}>
+          <label>Initial project scope<select value={project.kind} onChange={(e)=>{
+            if(e.target.value===project.kind)return;
+            onChange(changeCoverFinishStyle(project,e.target.value==='covered-deck'?'Moderno':'none'));
+          }}>
             <option value="deck">Deck / multi-tier deck</option>
             <option value="covered-deck">Deck with a patio cover</option>
           </select></label>
@@ -355,15 +358,16 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           <div className="studio-preview-stage">
             <Suspense fallback={<div className="consultation-3d-loading">Loading your 3D design…</div>}>
               <Live3D project={liveProject} photoUrl={photoUrl} photoMode={overlay}
-                viewportHeight={viewportHeight} lightingPreview={lightingPreview} fitRequest={fitRequest}/>
+                viewportHeight={viewportHeight} timeOfDay={timeOfDay} fitRequest={fitRequest}/>
             </Suspense>
-            <div className="studio-preview-modes" role="group" aria-label="Scene view">
-              <button type="button" title="Day" aria-pressed={!overlay&&!lightingPreview}
-                onClick={()=>{setOverlay(false);setLightingPreview(false);}}><span className="workspace-sr-only">Day</span></button>
-              <button type="button" title="Evening" aria-pressed={!overlay&&lightingPreview}
-                onClick={()=>{setOverlay(false);setLightingPreview(true);}}><span className="workspace-sr-only">Evening</span></button>
+            <div className="studio-scene-time" role="group" aria-label="Scene time and view">
+              <label>Time of day
+                <input type="range" min="6" max="22" step="0.5" value={timeOfDay}
+                  aria-label="Time of day" onChange={event=>setTimeOfDay(Number(event.target.value))}/>
+                <output>{formatSceneHour(timeOfDay)}</output>
+              </label>
               {photoUrl&&<button type="button" title="House photo" aria-pressed={overlay}
-                onClick={()=>setOverlay(true)}><span className="workspace-sr-only">House photo</span></button>}
+                onClick={()=>setOverlay(value=>!value)}>{overlay?'Orbit view':'House photo'}</button>}
             </div>
             <div className="studio-preview-tools">
               <details className="studio-view-menu">
@@ -375,8 +379,8 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
                 {renderBusy?'Saving…':'Save image'}</button>
                 </div>
               </details>
-              <button type="button" className="workspace-icon-button" aria-label="Expand preview"
-                onClick={()=>setPresenting(true)}><WorkspaceIcon name="expand"/></button>
+              {step!=='render'&&<button type="button" className="workspace-icon-button" aria-label="Expand preview"
+                onClick={()=>setPresenting(true)}><WorkspaceIcon name="expand"/></button>}
             </div>
           </div>
           <ConsultationFinishDock project={liveProject} onChange={onChange} onRequestDetails={requestDetails}
@@ -438,7 +442,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       </details></>}
     </section>}
     {presenting&&<ClientPresentation project={liveProject} photoUrl={photoUrl}
-      initialEvening={lightingPreview} onClose={()=>setPresenting(false)}/>}
+      initialTimeOfDay={timeOfDay} onClose={()=>setPresenting(false)}/>}
     {saveError&&<div className="studio-storage-alert" role="alert">{saveError}</div>}
     {notice&&<div className="consultation-notice" role="status">{notice}</div>}
     {!activeRoom&&<footer className="consultation-footer">

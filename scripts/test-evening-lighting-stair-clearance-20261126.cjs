@@ -12,6 +12,15 @@ function load(file){
 const {makeConsultationProject,saveConsultations,loadConsultations}=load('src/lib/consultationProject');
 const {buildDeckModel}=load('src/lib/deckModel');
 const {planLightingAddons,planCanLightStations,planLightingPreviewSources,fixtureHasLight,readLightingSettings,lightingRailStations}=load('src/lib/lightingAddons');
+const {sceneLightingAt,formatSceneHour}=load('src/lib/solarLighting');
+const morning=sceneLightingAt(8,30),midday=sceneLightingAt(14,30),duskScene=sceneLightingAt(19.5,30);
+assert.equal(formatSceneHour(6),'6:00 AM');assert.equal(formatSceneHour(19.5),'7:30 PM');
+assert.ok(midday.sunPosition[1]>morning.sunPosition[1]&&midday.sunIntensity>duskScene.sunIntensity,
+ 'Time slider changes solar elevation and daylight strength');
+assert.ok(morning.sunPosition[0]>0&&duskScene.sunPosition[0]<0,
+ 'Morning and evening cast shadows in opposing horizontal directions');
+assert.equal(midday.evening,false);assert.equal(duskScene.evening,true);
+assert.ok(duskScene.photoExposure<midday.photoExposure,'A photo-aligned evening image receives dusk grading');
 const {planStairRailingRuns,stairFlightFrame,stairRailDatumAt}=load('src/lib/stairRailVisualGeometry');
 const {stairEnclosureClearanceWalls}=load('src/lib/stairEnclosureClearance');
 const {railingSurfaceInsetFt,planDrinkRailPieces,railPointKey}=load('src/lib/railingLayout');

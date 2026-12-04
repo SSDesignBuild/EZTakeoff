@@ -469,9 +469,27 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
       </details>
       {selected.roofStyles.length>1&&<label>Roof shape
         <select value={project.coverRoofStyle??'studio'}
-          onChange={(e)=>onChange({coverRoofStyle:e.target.value as 'studio'|'gable'})}>
+          onChange={(e)=>onChange({coverRoofStyle:e.target.value as 'studio'|'gable',
+            ...(e.target.value==='studio'?{coverRoofFinish:'panel' as const}:{})})}>
           <option value="studio">Studio / lean-to</option><option value="gable">Gable / A-frame</option>
         </select></label>}
+      {section==='cover'&&['Moderno','Contempo','Classico'].includes(project.coverFamily)&&<>
+        <label>Roof covering
+          <select value={project.coverRoofFinish??'panel'} onChange={e=>onChange({
+            coverRoofFinish:e.target.value as 'panel'|'shingles',
+            ...(e.target.value==='shingles'?{coverRoofStyle:'gable' as const}:{}),
+          })}>
+            <option value="panel">Insulated panel finish</option>
+            <option value="shingles">Shingles over insulated panel · gable</option>
+          </select>
+          <small>Shingles switch to the nominal 3.43:12 gable layout. Side overhangs affect the rendered slope; quoting requires at least 2:12. The Studio roof is 0.5:12. Verify the selected shingle assembly and roof loads with the supplier and engineer.</small>
+        </label>
+        {project.coverRoofFinish==='shingles'&&<label>Shingle preview color
+          <input type="color" value={/^#[0-9a-f]{6}$/i.test(project.coverShingleColor??'')?project.coverShingleColor:'#4c4b49'}
+            onChange={e=>onChange({coverShingleColor:e.target.value})}/>
+          <small>Match the approved house shingle sample before ordering.</small>
+        </label>}
+      </>}
       {selected.family==='lattice'&&<label>Shade lattice coverage: {project.coverShadePercent??65}%
         <input type="range" min={40} max={90} step={5} value={project.coverShadePercent??65}
           onChange={(e)=>onChange({coverShadePercent:Number(e.target.value)})}/></label>}

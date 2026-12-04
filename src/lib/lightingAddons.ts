@@ -32,6 +32,8 @@ export interface LightingSettings {
 export interface LightingOption {id:string;label:string;enabled:boolean;reason?:string}
 export interface LightingFixture {
   id:string;category:AddonCategory;productId:string;label:string;tier:LightingTier;
+  /** Exact manufacturer order code for the saved finish and mounting size. */
+  orderSku?:string;
   position:LightingPoint;rotation:LightingPoint;sizeFt:LightingPoint;finish:string;
   mounting:'post-face'|'post-top'|'riser-face'|'board-centerline'|'ceiling';
   geometryFidelity:'published-envelope'|'mounting-symbol'|'generic-concept';
@@ -459,8 +461,10 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
   const post=selected(settings.lightingPostFixture,'post'),cap=selected(settings.lightingPostCapFixture,'post-cap');
   const riser=selected(settings.lightingStairFixture,'stair'),deck=selected(settings.lightingDeckFixture,'deck');
   const add=(product:LightingProduct,tier:LightingTier,extra:Omit<LightingFixture,'category'|'productId'|'label'|'tier'|'finish'|'sourceUrl'|'geometryFidelity'>)=>{
-    fixtures.push({...extra,category:product.category,productId:product.id,label:product.label,tier,
-      finish:fixtureFinish(product,values),sourceUrl:product.sourceUrl,geometryFidelity:product.geometryFidelity});
+    const finish=fixtureFinish(product,values);
+    const orderSku=lightingOrder(product.id,finish,railStyle(values).postWidthIn)?.sku;
+    fixtures.push({...extra,category:product.category,productId:product.id,label:product.label,tier,finish,
+      ...(orderSku?{orderSku}:{}),sourceUrl:product.sourceUrl,geometryFidelity:product.geometryFidelity});
   };
   for(const entry of tiers){
     if(!tierSelected(settings,entry.tier))continue;

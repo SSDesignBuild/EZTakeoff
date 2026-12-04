@@ -9,7 +9,11 @@
 .client-presentation button[aria-pressed=true]{background:#eee5cf;color:#15352e}
 .client-presentation button:disabled{opacity:.6}
 .client-presentation footer [role=group]{display:flex;gap:.25rem}
+.client-presentation .presentation-time-control{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;min-width:min(210px,100%);font-size:.78rem;font-weight:600}
+.client-presentation .presentation-time-control input{grid-column:1 / -1;width:100%;min-height:28px;accent-color:#e2b76d}
+.client-presentation .presentation-time-control output{font-variant-numeric:tabular-nums}
+.client-presentation .presentation-time-control input:focus-visible{outline:3px solid #e9ca8c;outline-offset:2px}
 .client-presentation footer small{margin-inline-start:auto;color:#e0dfcd}
 .client-presentation .consultation-3d-frame{border-radius:0}
 .client-presentation .consultation-render-stamp,.client-presentation .consultation-render-specs{display:none}
-@media(max-width:600px){.client-presentation{width:100%;max-height:100dvh;border-radius:0}.client-presentation header,.client-presentation footer{padding:.65rem}.client-presentation footer small{width:100%;margin:0}.client-presentation button{padding:.45rem .65rem}}
+@media(max-width:600px){.client-presentation{width:100%;max-height:100dvh;border-radius:0}.client-presentation header,.client-presentation footer{padding:.65rem}.client-presentation .presentation-time-control{width:100%}.client-presentation footer small{width:100%;margin:0}.client-presentation button{padding:.45rem .65rem}}

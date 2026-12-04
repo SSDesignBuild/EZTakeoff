@@ -274,6 +274,7 @@ export function changeCoverFinishStyle(project:ConsultationProject,id:CoverFamil
   return {...(id!=='none'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')?{values:{...project.values,woodRoofEnabled:false}}:{}),coverFamily:item.id,kind:item.id==='none'?'deck':'covered-deck',
     coverColor:item.colors.includes(project.coverColor)?project.coverColor:item.colors[0],
     coverRoofStyle:item.roofStyles.includes(project.coverRoofStyle??'studio')?project.coverRoofStyle:'studio',
+    coverRoofFinish:['Moderno','Contempo','Classico'].includes(item.id)?project.coverRoofFinish??'panel':'panel',
     coverAccentEnd:['Contempo','Classico'].includes(item.id)?'curved':'straight',
   };
 }

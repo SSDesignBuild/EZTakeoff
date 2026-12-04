@@ -50,6 +50,8 @@ assert.ok(plan.placedCounts.deck>0);
 assert.equal(plan.fixtures.length,Object.values(plan.placedCounts).reduce((a,b)=>a+b,0));
 assert.equal(plan.materials.reduce((sum,m)=>sum+m.quantity,0),plan.fixtures.length,'Estimator quantities equal actual fixture meshes');
 assert.equal(plan.issues.length,0);
+assert.ok(plan.fixtures.filter(f=>f.productId==='tt-ire-post-cap').every(f=>f.orderSku==='AZTDL3X3LEDCAP'),
+ 'The Estimator handoff carries the exact IRE cap module order code');
 for(const fixture of plan.fixtures){
  assert.ok([...fixture.position,...fixture.rotation,...fixture.sizeFt].every(Number.isFinite));
  if(fixture.category==='post'){
@@ -112,6 +114,9 @@ for(const [railingColor,finish] of [['white','matte-white'],['black','matte-blac
  assert.ok(p.fixtures.some(f=>f.category==='post-cap'));
  assert.ok(p.fixtures.filter(f=>f.category==='post-cap').every(f=>f.finish===finish),
   'Composite lanterns use their published Matte finish variant');
+ assert.ok(p.fixtures.filter(f=>f.category==='post-cap').every(f=>f.orderSku==='AZTDL5X55LANCAP'+
+  ({'matte-white':'MW','matte-black':'MB','matte-espresso':'ME'}[finish])),
+  'Composite lantern handoff identifies its five-inch mounting size and finish');
  assert.equal(p.materials.find(m=>m.name==='TimberTech LED Lantern Post Cap Light').color,finish,
   'The material order retains the correct mounting-family finish');
 }
@@ -119,6 +124,9 @@ for(const railingColor of ['white','black','dark-bronze']){
  const p=planLightingAddons(mutate(base,{lightingPostCapFixture:'tt-lantern',railingColor}));
  assert.ok(p.fixtures.filter(f=>f.category==='post-cap').every(f=>f.finish===railingColor),
   'IRE lanterns retain their published White/Black/Dark Bronze variants');
+ assert.ok(p.fixtures.filter(f=>f.category==='post-cap').every(f=>f.orderSku==='AZTDL3X3LANCAP'+
+  ({white:'W',black:'B','dark-bronze':'BR'}[railingColor])),
+  'IRE lantern handoff identifies its three-inch mounting size and finish');
 }
 const open=planLightingAddons(mutate(base,{stairRiserStyle:'open'}));
 assert.equal(open.placedCounts.stair,0);assert.ok(open.issues.some(s=>s.includes('open risers')));
@@ -301,6 +309,8 @@ const overhead=mutate(base,{patioFanCount:1,patioCanLightCount:4},{coverFamily:'
 const handoff=createEstimateHandoff(overhead),expected=planLightingAddons(overhead);
 assert.deepEqual(handoff.addOns.placedCounts,expected.placedCounts);
 assert.deepEqual(handoff.addOns.settings,readLightingSettings(overhead.values));
+assert.deepEqual(handoff.addOns.fixtures.map(f=>f.orderSku),expected.fixtures.map(f=>f.orderSku),
+ 'Saved Estimator handoff preserves exact fixture order codes');
 assert.equal(handoff.project.coverScreenColor,'Bronze');assert.equal(handoff.selections.coverScreenColor,'Bronze');
 assert.equal(handoff.materials.filter(m=>m.category==='Outdoor lighting'||m.category==='Patio fans').reduce((sum,m)=>sum+m.quantity,0),expected.fixtures.length);
 assert.ok(handoff.assumptions.some(s=>s.includes('electrical load')));

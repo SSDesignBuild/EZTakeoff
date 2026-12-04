@@ -51,6 +51,8 @@ const allWindows=createSunroomSection(0,{width:8,height:9,doorType:'none',
 const openings=geom.sunroomWindowOpenings(allWindows);
 assert.ok(openings.some(o=>o.zone==='main'&&o.style==='double-horizontal-sliders'));
 assert.ok(openings.some(o=>o.zone==='kick'&&o.style==='picture-window'));
+assert.deepEqual(geom.sunroomWindowOpenings({...allWindows,kickSection:'window'}),openings,
+ 'Saved legacy picture-window kick sections resolve to the same fixed glazing geometry');
 assert.ok(openings.some(o=>o.zone==='transom'&&o.style==='picture-window'));
 assert.ok(openings.every(o=>o.end>o.start&&o.bottomFt<Math.min(o.topLeftFt,o.topRightFt)));
 const admin=calculateEstimate('sunrooms',{roomSystem:'3-thermal',
@@ -143,6 +145,7 @@ assert.ok(render.includes('index===0')&&render.includes('index===total-1')&&
  'Only exterior ends may receive Renaissance wall receivers; interior section joins share one H');
 const ui=source('src/components/EliteSunroomStudioOptions.tsx');
 const adminEditor=source('src/components/SunroomSectionEditor.tsx');
+assert.equal(adminEditor.includes('Picture window (legacy)'),false,'Do not present duplicate fixed picture-window choices');
 assert.ok(ui.includes('<SunroomSectionEditor')&&ui.includes('onValuesChange={editWall}'));
 for(const marker of ['double-horizontal-sliders','vertical-sliders','casement',
  '<option value="picture-window">','doorWidthIn','doorHinge'])assert.ok(adminEditor.includes(marker));

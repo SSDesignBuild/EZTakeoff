@@ -6,7 +6,7 @@ import { postInsideDeck } from './coverDeckPlacement';
 export type WallPoint=[number,number];
 export type ScreenTreatment=NonNullable<ConsultationProject['coverScreenRailTreatment']>;
 export type EnclosureSystem='open'|'screen'|'sunroom';
-export interface WallSectionChoice{system?:'inherit'|EnclosureSystem;treatment?:ScreenTreatment;uprights?:number;chairRail?:boolean;}
+export interface WallSectionChoice{system?:'inherit'|EnclosureSystem;treatment?:ScreenTreatment;uprights?:number;chairRail?:boolean;/** Integrated kick-panel height; legacy walls default to 24 in. */kickHeightFt?:number;}
 export interface PerimeterWall {id:ScreenDoorWall;from:WallPoint;to:WallPoint;topFrom:number;topTo:number;edgeIndex?:number;startVertex?:number;endVertex?:number;}
 export interface CornerFramePiece{id:string;center:WallPoint;footprint:WallPoint[];angle:number;bottomY:number;topY:number;kind:'screen'|'sunroom';widthFt?:number;depthFt?:number;sku?:string;}
 export const SCREEN_CORNER_WIDTH_FT=2/12,SCREEN_CORNER_DEPTH_FT=2.875/12;
@@ -30,6 +30,11 @@ export function wallSystem(project:ConsultationProject,id:ScreenDoorWall):Enclos
  return project.coverScreenStyle==='elite-add-a-room'?'sunroom':'screen';
 }
 export const wallTreatment=(project:ConsultationProject,id:ScreenDoorWall):ScreenTreatment=>wallChoice(project,id).treatment??project.coverScreenRailTreatment??'integrated-kick';
+export const wallKickHeightFt=(project:ConsultationProject,id:ScreenDoorWall):number=>{
+ if(wallTreatment(project,id)!=='integrated-kick')return 0;
+ const saved=wallChoice(project,id).kickHeightFt;
+ return saved===undefined?2:Number.isFinite(saved)?Math.max(.5,Math.min(4,saved)):2;
+};
 export const wallUprights=(project:ConsultationProject,id:ScreenDoorWall)=>Math.max(0,Math.min(24,Math.round(wallChoice(project,id).uprights??project.coverScreenUprights?.[wallBaseId(id)]??(id==='front'||id==='rear'?2:1))));
 export const wallOpenView=(project:ConsultationProject,id:ScreenDoorWall)=>project.coverScreenStyle==='dolce-open-view'&&wallChoice(project,id).uprights===undefined;
 export const wallChairRail=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).chairRail;

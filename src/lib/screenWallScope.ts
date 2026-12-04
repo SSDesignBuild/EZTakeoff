@@ -2,7 +2,7 @@ import type { ConsultationProject,ScreenWallDoorChoice } from './consultationPro
 import type { PcaDoorModel,PcaPetDoor,ScreenDoorWall } from './pcaScreenDoorGeometry';
 import { effectivePcaKickPlateIn,PCA_3068,planPcaDoorOnWall } from './pcaScreenDoorGeometry';
 import type { RenaissanceWallRun } from './renaissanceCoverWallLayout';
-import { wallBaseId,wallTreatment,wallUprights,wallOpenView,wallChairRail,type CornerFramePiece,type ScreenTreatment } from './enclosurePerimeter';
+import { wallBaseId,wallTreatment,wallKickHeightFt,wallUprights,wallOpenView,wallChairRail,type CornerFramePiece,type ScreenTreatment } from './enclosurePerimeter';
 import { dolceScreenStyleSetout,planDolceScreenProfile } from './renaissanceDetailGeometry';
 import type { MaterialItem } from './types';
 type P=[number,number];
@@ -183,11 +183,12 @@ export function screenWallMaterials(project:ConsultationProject,runs:readonly Re
   }
   layout.pieces.forEach((p,i)=>{
    const id=run.id+'-'+(i+1);
-   const style=dolceScreenStyleSetout(Math.hypot(p.to[0]-p.from[0],p.to[1]-p.from[1]),openView,treatment,wallChairRail(project,run.id));
+   const style=dolceScreenStyleSetout(Math.hypot(p.to[0]-p.from[0],p.to[1]-p.from[1]),openView,treatment,wallChairRail(project,run.id),wallKickHeightFt(project,run.id));
    const profile=planDolceScreenProfile({...p,bottomFt:bottom,topFromFt:p.topFrom,topToFt:p.topTo,openView,interiorUprights:p.uprights,screenBottomOffsetFt:style.kickHeightFt});if(!profile)return;
+   if(style.kickHeightFt>profile.screenBottomOffsetFt+.01)issues.push(run.id+': selected kick panel is taller than the clear wall; reduce its height before quoting.');
    const l=profile.lengthFt;cut('1x2 7/8 screen base frame',l,id);cut('1x2 7/8 screen head frame',Math.hypot(l,p.topTo-p.topFrom),id);
    for(const m of profile.mullions.slice(1,-1))cut('2x2 7/8 screen intermediate upright',m.heightFt,id);
-   if(style.kickHeightFt){kickArea+=l*style.kickHeightFt;cut('2x2 7/8 kick-panel chair rail',l,id);}
+   if(profile.screenBottomOffsetFt){kickArea+=l*profile.screenBottomOffsetFt;cut('2x2 7/8 kick-panel chair rail',l,id);}
    else if(style.picketStationsFt.length){pickets+=style.picketStationsFt.length;cut('2x2 7/8 integrated picket top rail',l,id);}
    else if(style.railHeightFt)cut('2x2 7/8 screen chair rail',l,id);
    screenArea+=profile.screenAreaFt2;
@@ -206,7 +207,7 @@ export function screenWallMaterials(project:ConsultationProject,runs:readonly Re
    }else add(`PCA 3068 ${door?.model??project.coverDoorModel??'A-100'} screen entry`,1,'ea','36 x 80 in; verify rough opening',
     run.id+'; finish '+finish+' ('+doorColor+'); hinge '+(door?.hinge??project.coverDoorHinge??'left')+'; '+(door?.swing??project.coverDoorSwing??'out')+' swing; selected pet insert '+pet+'; effective kick panel '+effectivePcaKickPlateIn(pet,kick)+' in; supplier hardware review.',doorColor);
   }
-  add('Screen mesh (net modeled area)',Math.round(screenArea*100)/100,'sq ft','Confirm roll width, seams and waste',run.id);add('Aluminum kick panel (net modeled area)',Math.round(kickArea*100)/100,'sq ft','24 in band; confirm sheet cuts',run.id);add('Dolce integrated pickets',pickets,'ea','Verify profile and guard approval',run.id);
+  add('Screen mesh (net modeled area)',Math.round(screenArea*100)/100,'sq ft','Confirm roll width, seams and waste',run.id);add('Aluminum kick panel (net modeled area)',Math.round(kickArea*100)/100,'sq ft',`${(wallKickHeightFt(project,run.id)*12).toFixed(1)} in selected height; confirm sheet cuts`,run.id);add('Dolce integrated pickets',pickets,'ea','Verify profile and guard approval',run.id);
  }
  for(const c of corners.filter(c=>c.kind==='screen'))cut('2x2 7/8 corner framing',c.topY-c.bottomY,c.id+'; one of two pieces at unposted corner');
  for(const c of corners.filter(c=>c.kind==='sunroom'&&c.sku))materials.push({name:'Elite Add-A-Room corner post '+c.sku,category:'Sunroom framing',quantity:1,unit:'cut',stockRecommendation:'24 ft extrusion; '+((c.topY-c.bottomY)*12).toFixed(2)+' in cut',notes:c.id+' · 90-degree room return'});

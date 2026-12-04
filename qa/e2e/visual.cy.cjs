@@ -44,6 +44,13 @@ function open(stage,w,h,mode='room'){
  cy.get('.studio-workspace').should('exist');
 }
 const exactButton=label=>cy.contains('button',new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')).should('be.enabled').scrollIntoView().click();
+const setTime=(selector,hour)=>cy.get(selector).then($input=>{
+ const input=$input[0],win=input.ownerDocument.defaultView;
+ const setter=Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value').set;
+ setter.call(input,String(hour));
+ input.dispatchEvent(new win.Event('input',{bubbles:true}));
+ input.dispatchEvent(new win.Event('change',{bubbles:true}));
+});
 const menuItem=label=>cy.get('.finish-dock-add-menu').contains('[role="menuitem"]',label).scrollIntoView().should('be.visible').click();
 const openFeature=label=>{
  cy.get('.finish-dock-add-button').scrollIntoView().click();
@@ -177,14 +184,16 @@ describe('EZTakeoff browser release gate',()=>{
  it(cases[5],()=>{open('options',1440,950,'stairs');render('fascia-before','beforeFascia');exactButton('Fascia');chooseFinish('fasciaMaterial','Dark Hickory','TimberTech Vintage - Dark Hickory');render('fascia-changed','afterFascia','beforeFascia');exactButton('Stairs');exactButton('Side fascia');chooseFinish('stairFasciaMaterial','Boardwalk','TimberTech Landmark - Boardwalk');render('stair-fascia-changed',null,'afterFascia');});
  it(cases[6],()=>{
   open('options',1440,950,'lighting');
-  exactButton('Evening');cy.get('.consultation-3d-frame').should('have.class','studio-evening');
+  setTime('input[aria-label="Time of day"]',19.5);
+  cy.get('.consultation-3d-frame').should('have.class','studio-evening').and('have.attr','data-time-hour','19.5');
   render('lighting-evening-off','noLamps');
   cy.get('.finish-dock-add-button').scrollIntoView().click();cy.contains('button[role="menuitem"]','Lighting & add-ons').click();
   exactButton('Post lights');chooseFinish('lightingPostFixture','TimberTech Small Accent Light','tt-small-accent');render('lighting-post','postLamps','noLamps');
   exactButton('Post caps');chooseFinish('lightingPostCapFixture','TimberTech 3″ IRE Post Cap Light','tt-ire-post-cap');render('lighting-cap','capLamps','postLamps');
   exactButton('Riser lights');chooseFinish('lightingStairFixture','TimberTech Recessed LED Riser Light','tt-recessed-riser');render('lighting-riser','riserLamps','capLamps');
   exactButton('Deck lights');chooseFinish('lightingDeckFixture','TimberTech In-Deck Light','tt-in-deck');render('lighting-deck','allLamps','riserLamps');
-  exactButton('Day');cy.get('.consultation-3d-frame').should('not.have.class','studio-evening');
+  setTime('input[aria-label="Time of day"]',14);
+  cy.get('.consultation-3d-frame').should('not.have.class','studio-evening').and('have.attr','data-time-hour','14');
   readSaved(p=>{expect(p.values.lightingPostFixture).eq('tt-small-accent');expect(p.values.lightingPostCapFixture).eq('tt-ire-post-cap');expect(p.values.lightingStairFixture).eq('tt-recessed-riser');expect(p.values.lightingDeckFixture).eq('tt-in-deck');});
   render('lighting-day-off',null,'allLamps');
  });
@@ -242,7 +251,8 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('#studio-detail-options select[data-wood-opening="front:left:1"]').should('have.value','screen');
   cy.contains('Configure the measured wood structure screen walls.').should('not.exist');
   render('wood-elite','woodElite','woodScreen');
-  exactButton('Evening');render('wood-evening',null,'woodElite');
+  setTime('input[aria-label="Time of day"]',19.5);cy.get('.consultation-3d-frame').should('have.class','studio-evening');
+  render('wood-evening',null,'woodElite');
  });
  it(cases[9],()=>{
   open('options',1440,950,'wood');render('wood-services-before','woodBare');
@@ -568,7 +578,8 @@ describe('EZTakeoff browser release gate',()=>{
   exactButton('Build my house');checkMountedFacade(canvas,true);checkMountedArchitecture(canvas);
   render('photo-depth-studio');
   studioStage(3);exactButton('Present design');
-  checkMountedFacade('dialog '+canvas,true);exactButton('Photo view');
+  cy.get('dialog [data-photo-view="calibrated"]').should('exist');
+  exactButton('Orbit view');checkMountedFacade('dialog '+canvas,true);exactButton('House photo view');
   cy.get('dialog [data-photo-view="calibrated"] canvas').should(el=>{
    const photo=scenes.map(scene=>scene.getObjectByName('photographed-property-context')).find(mesh=>mesh?.__r3f.root.getState().gl.domElement===el[0]);
    expect(photo?.material.uniforms.photo.value,'calibrated source photograph present').to.exist;
@@ -705,19 +716,33 @@ describe('Property drawing and client presentation',()=>{
   const modal='dialog.client-presentation[open]',frame=modal+' canvas';
   cy.get(modal).should('be.visible');
   render('client-presentation-day','clientDay',null,frame);
-  cy.get(modal).contains('button','Evening').click().should('have.attr','aria-pressed','true');
+  setTime(modal+' input[aria-label="Presentation time of day"]',19.5);
+  cy.get(modal+' [data-time-hour]').should('have.attr','data-time-hour','19.5');
   render('client-presentation-evening',null,'clientDay',frame);
   cy.get(modal).contains('button','Fit design').click();
   cy.get(modal).contains('button','Save image').should('be.enabled').click();
   cy.get(modal).contains('Presentation image saved.').should('be.visible');
   cy.window().then(w=>{
-   const filename='EZTakeoff-design-'+saved(w).revision+'-evening.png';
+   const filename='EZTakeoff-design-'+saved(w).revision+'-730PM.png';
    cy.readFile(Cypress.config('downloadsFolder')+'/'+filename,null,{timeout:30000}).should(data=>{
     expect(Array.from(data.subarray(0,8))).deep.eq([137,80,78,71,13,10,26,10]);
     expect(data.length,'rendered PNG byte length').greaterThan(10000);
    });
   });
   cy.focused().should('have.text','Save image');
+  cy.get(modal).contains('button','Save day + evening').click();
+  cy.get(modal).contains('Day and evening images saved.').should('be.visible');
+  cy.window().then(w=>{
+   const prefix=Cypress.config('downloadsFolder')+'/EZTakeoff-design-'+saved(w).revision+'-';
+   let day;
+   cy.readFile(prefix+'day.png',null,{timeout:30000}).then(bytes=>{
+    expect(bytes.length,'day image bytes').greaterThan(10000);day=bytes;
+   });
+   cy.readFile(prefix+'evening.png',null,{timeout:30000}).should(bytes=>{
+    expect(bytes.length,'evening image bytes').greaterThan(10000);
+    expect(bytes.equals(day),'distinct light and shadow output').eq(false);
+   });
+  });
   cy.press(Cypress.Keyboard.Keys.ESC);cy.get(modal).should('not.exist');
   cy.focused().should('have.text','Present design');
  });

@@ -4,14 +4,14 @@ import type { ConsultationProject, ScreenWallDoorChoice } from '../lib/consultat
 import type { RenaissanceWallMeasure, RenaissanceWallRun } from '../lib/renaissanceCoverWallLayout';
 import { effectivePcaKickPlateIn, type ScreenDoorWall } from '../lib/pcaScreenDoorGeometry';
 import {
-  wallBaseId, wallSystem, wallTreatment, wallUprights, wallChairRail, wallOpenView,
+  wallBaseId, wallSystem, wallTreatment, wallKickHeightFt, wallUprights, wallChairRail, wallOpenView,
   isSolidEnclosureRoof, type WallSectionChoice,
 } from '../lib/enclosurePerimeter';
 import { screenDoorChoicesForEditing, screenEntriesForRun, screenRunPieces, nextScreenEntryStation } from '../lib/screenWallScope';
 
 const treatments = [
   { value: 'screens-only', label: 'Full-height screen' },
-  { value: 'integrated-kick', label: '24″ kick panel + chair rail' },
+  { value: 'integrated-kick', label: 'Kick panel + chair rail' },
   { value: 'integrated-picket', label: 'Integrated pickets' },
   { value: 'inside', label: 'Screen inside independent guard' },
   { value: 'outside', label: 'Screen outside independent guard' },
@@ -48,6 +48,8 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
   const height = Math.max(0, Math.max(run.topFrom, run.topTo) - bottom);
   const uprights = wallOpenView(project, id) ? 0 : wallUprights(project, id);
   const treatment = wallTreatment(project, id);
+  const kickHeightFt = wallKickHeightFt(project,id);
+  const maxKickIn = Math.max(6,Math.min(48,Math.floor((Math.min(run.topFrom,run.topTo)-bottom-.25)*12)));
   const integrated = treatment === 'integrated-kick' || treatment === 'integrated-picket';
   const chairRail = wallChairRail(project, id) ?? !wallOpenView(project, id);
   const choice = screenDoorChoicesForEditing(project, screenRuns)[id];
@@ -58,7 +60,8 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
   const setWall = (key: ScreenDoorWall, patch: WallSectionChoice) => onChange({
     coverWallSections: { ...project.coverWallSections, [key]: { ...project.coverWallSections?.[key], ...patch } },
   });
-  const screenStyle: WallSectionChoice = { treatment, uprights, chairRail };
+  const screenStyle: WallSectionChoice = { treatment, uprights, chairRail,
+    kickHeightFt:treatment==='integrated-kick'?kickHeightFt:undefined };
   const duplicateTargets = roomWallSections(screenRuns.filter(item=>item.id!==id), displayWall);
   const availableWalls = addWalls?.targets ?? (wood ? [] : wallOptions.filter(item=>wallSystem(project,item.id)==='open'&&
     !Number(project.coverPrivacyWallGaps?.[item.id]??0)));
@@ -118,19 +121,20 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
             <label key={key}>{({bottomAttach:'Floor',topAttach:'Top',leftAttach:'Wall',rightAttach:'Column'})[key]}
               <output>{furnishings[key]}</output></label>)}</> : <small>Confirm the floor, head and jamb surfaces.</small>}
         </RoomSettingsGroup>}
-        {screen&&<RoomSettingsGroup title="Kick panel" summary={treatment==='integrated-kick'?'24 in · integrated aluminum':'None'}>
-          <label>Kick panel<select value={treatment==='integrated-kick'?'integrated-kick':'other'} onChange={event=>
-            setWall(id,{treatment:event.target.value==='integrated-kick'?'integrated-kick':'screens-only'})}>
-            <option value="other">None</option><option value="integrated-kick">Aluminum</option>
-          </select></label>
-          {treatment==='integrated-kick'&&<><label>Height<output>24 in</output></label><label>Color<output>{finish==='match'?'Match cover frame':finish}</output></label></>}
-        </RoomSettingsGroup>}
-        {screen && <RoomSettingsGroup title="Rail" summary={treatments.find(option => option.value === treatment)?.label} wide>
+        {screen && <RoomSettingsGroup title="Wall infill & rail" summary={treatment==='integrated-kick'?`${Number((kickHeightFt*12).toFixed(1))} in kick panel`:treatments.find(option => option.value === treatment)?.label} wide>
           <label>Screen / railing arrangement<select value={treatment}
             onChange={e => setWall(id, { treatment: e.target.value as WallSectionChoice['treatment'] })}>
             {treatments.filter(option => !wood || !['inside', 'outside'].includes(option.value))
               .map(option => <option value={option.value} key={option.value}>{option.label}</option>)}
           </select></label>
+          {treatment==='integrated-kick'&&<>
+            <label>Kick panel height (in)<input type="number" min={6} max={maxKickIn} step={1}
+              value={Number((kickHeightFt*12).toFixed(1))}
+              onChange={e=>{const inches=Number(e.target.value);if(Number.isFinite(inches))setWall(id,{kickHeightFt:Math.max(6,Math.min(maxKickIn,inches))/12});}}/></label>
+            <label>Kick panel color<output>{finish==='match'?'Match cover frame':finish}</output></label>
+            {kickHeightFt*12>maxKickIn+.01&&<small role="alert">This saved panel height exceeds the clear wall. Lower it before quoting.</small>}
+            <small>Estimator counts panel width × selected height ÷ 24 in against the 24 in kick-panel service. Confirm taller panels with the supplier before ordering.</small>
+          </>}
           <label className="consultation-checkbox"><input type="checkbox" checked={integrated || chairRail} disabled={integrated}
             onChange={e => setWall(id, { chairRail: e.target.checked })} /> Intermediate chair rail</label>
           {wood && <small>Retain required deck guards until the project’s connection and replacement are approved.</small>}

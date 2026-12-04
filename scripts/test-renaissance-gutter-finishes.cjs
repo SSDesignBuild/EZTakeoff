@@ -112,7 +112,9 @@ for(const color of ['mahogany','hickory'])assert.ok(fs.existsSync(path.resolve(r
 const dock=read('src/components/ConsultationFinishDock.tsx');
 assert.ok(dock.includes('coverRoofColors.map')&&dock.includes('coverCeilingFinishes.map'));
 assert.ok(!picker.includes('coverRoofColors.map')&&!picker.includes('coverCeilingFinishes.map'),'Finish pickers appear only in the live dock');
-assert.ok(dock.includes("['solid-studio','solid-truss-ends','full-trusses'].includes(cover.family)")&&dock.includes("...(solid?[{id:'roof'"),'Restrict roof and ceiling choices to insulated panels');
+assert.ok(dock.includes("['solid-studio','solid-truss-ends','full-trusses'].includes(cover.family)")&&
+  dock.includes("solid&&project.coverRoofFinish!=='shingles'")&&dock.includes("...(solid?[{id:'ceiling'"),
+  'Restrict roof and ceiling choices to insulated panels and hide their roof color behind shingles');
 assert.ok(renderer.includes("attached&&shape==='studio'&&isSolid&&<RenaissanceReceivingChannel"),
   'The 3-inch insulated roof receiver should not be used on Fresco polycarbonate');
 

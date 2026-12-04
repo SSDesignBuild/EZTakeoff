@@ -3,7 +3,7 @@ import {PCA_3068} from './pcaScreenDoorGeometry';
 import {dolceScreenStyleSetout,planDolceScreenProfile} from './renaissanceDetailGeometry';
 import {studioRoofPanelLayout,studioPanelStock} from './studioOverheadLayout';
 import {screenEntriesForRun,screenRunPieces,screenWallClearanceOffset} from './screenWallScope';
-import { wallTreatment,wallUprights,wallOpenView,wallChairRail } from './enclosurePerimeter';
+import { wallTreatment,wallKickHeightFt,wallUprights,wallOpenView,wallChairRail } from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { buildDeckModel } from './deckModel';
 import { planRenaissanceCoverWalls } from './renaissanceCoverWallLayout';
@@ -387,10 +387,11 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     const treatment=wallTreatment(project,run.id),openView=wallOpenView(project,run.id);
     layout.pieces.forEach((p,j)=>{const start=station(p.from),end=station(p.to),id='E-SCREEN-'+run.id.toUpperCase()+'-'+(j+1);partIds.push(id);
       outline(sheet,[pt(start,0),pt(end,0),pt(end,p.topTo-height),pt(start,p.topFrom-height)],id,'RIMS');
-      const style=dolceScreenStyleSetout(end-start,openView,treatment,wallChairRail(project,run.id));
+      const style=dolceScreenStyleSetout(end-start,openView,treatment,wallChairRail(project,run.id),wallKickHeightFt(project,run.id));
       const profile=planDolceScreenProfile({...p,bottomFt:height,topFromFt:p.topFrom,topToFt:p.topTo,openView,interiorUprights:p.uprights,screenBottomOffsetFt:style.kickHeightFt});
       profile?.mullions.forEach(m=>line(sheet,pt(start+m.alongFt,0),pt(start+m.alongFt,m.topFt-height),'RIMS',1.2));
-      if(style.railHeightFt>0)line(sheet,pt(start,style.railHeightFt),pt(end,style.railHeightFt),'RAILING');
+      const railHeight=treatment==='integrated-kick'?profile?.screenBottomOffsetFt??0:style.railHeightFt;
+      if(railHeight>0)line(sheet,pt(start,railHeight),pt(end,railHeight),'RAILING');
       for(const s of style.picketStationsFt)line(sheet,pt(start+s,.11),pt(start+s,2.99),'RAILING');
     });
     for(const opening of layout.entries){

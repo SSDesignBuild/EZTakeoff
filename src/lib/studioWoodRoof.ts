@@ -2,13 +2,22 @@ import type {ConsultationProject} from './consultationProject';
 import {buildDeckModel,buildLowerTierDeckModel,type DeckModel} from './deckModel';
 import {planHouseWalls,readHouseSettings} from './houseContext';
 import {planSiteConcrete} from './siteConcrete';
-import {planWoodRoof,readWoodRoof,readWoodAttachment,woodAttachmentTargets,resolveWoodMemberSchedule,type WoodValues,type WoodRoofPlan} from './woodRoofModel';
+import {planWoodRoof,readWoodRoof,readWoodAttachment,woodAttachmentTargets,resolveWoodMemberSchedule,type WoodValues,type WoodRoofPlan,type WoodPoint} from './woodRoofModel';
 import type {DeckPoint} from './types';
 import {woodRoomRetainsDeckRailing} from './woodRoofCoordination';
 import {readWoodLayers} from './woodRoofLayers';
 import {subtractRailingOpenings} from './salesRailOpenings';
 
 export const studioWoodEnabled=(values:WoodValues)=>values.woodRoofEnabled===true||values.woodRoofEnabled==='true';
+/** A requested translucent cover stays visible for design review when its
+ * exact supplier width or Apollo dimensions do not yield an orderable panel
+ * schedule. This is visual-only: the measured model, CAD and BOM still refuse
+ * to count unsupported cuts. */
+export function polycarbonateConceptFaces(model:WoodRoofPlan,values:WoodValues):WoodPoint[][]{
+ if(model.config.cover!=='polycarbonate'||model.parts.some(p=>p.kind==='polycarbonate'))return [];
+ const d=readWoodLayers(values),lift=d.polySupportDepthIn/12*Math.hypot(1,model.config.pitch/12)+.012;
+ return model.faces.map(face=>face.corners.map(p=>[p[0],p[1]+lift,p[2]] as WoodPoint));
+}
 const postWrapFt=(wrap:WoodRoofPlan['config']['postWrap'],values:WoodValues)=>{
  const thickness=readWoodLayers(values).wrapThicknessIn;
  return wrap==='none'?0:(wrap==='coil'?Math.min(thickness,.032):thickness)/12;

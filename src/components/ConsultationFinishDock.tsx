@@ -364,7 +364,8 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     const cover=getCoverVisualProduct(project.coverFamily);
     const solid=project.coverFamily!=='none'&&['solid-studio','solid-truss-ends','full-trusses'].includes(cover.family);
     const coverModes=[{id:'style',label:'Style'},...(project.coverFamily==='none'?[]:[{id:'color',label:'Frame color'}]),
-      ...(solid?[{id:'roof',label:'Roof color'},{id:'ceiling',label:'Ceiling'}]:[])];
+      ...(solid&&project.coverRoofFinish!=='shingles'?[{id:'roof',label:'Roof color'}]:[]),
+      ...(solid?[{id:'ceiling',label:'Ceiling'}]:[])];
     const coverMode=coverModes.some(item=>item.id===mode)?mode:'style';
     controls=<ModeButtons items={coverModes} value={coverMode} onChange={setMode} label="Patio cover selection"/>;
     if(coverMode==='style'){

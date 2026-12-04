@@ -181,13 +181,13 @@ const designer=read('src/components/DeckDesigner.tsx');
 const downspout=read('src/components/visual3d/RenaissanceExtrusions.tsx');
 const finishes=load('src/data/visualCatalog');
 assert.ok(render.includes('DolceScreenWall')&&render.includes('PcaScreenDoor3D'));
-assert.ok(render.includes('integrated-Dolce-24in-aluminum-kick-panel'));
+assert.ok(render.includes('integrated-Dolce-aluminum-kick-panel'));
 assert.ok(render.includes('integrated-Dolce-guard-picket-panel'));
 assert.ok(door.includes('PCA-Magnador-'));
 assert.ok(rails.includes('omitLevel:screenIntegrated')&&read('src/lib/constructionRailing.ts').includes('options.omitLevel?[]'));
 assert.ok(rails.includes('{wooden&&<Beam'),
   'Unrelated S&S standard wood railing top-profile must be preserved');
-assert.ok(render.includes('dolceScreenStyleSetout(Math.hypot(dx,dz),openView,treatment,chairRail)') &&
+assert.ok(render.includes('dolceScreenStyleSetout(Math.hypot(dx,dz),openView,treatment,chairRail,kickHeightFt)') &&
   render.includes('integrated-Dolce-guard-picket-panel'),
   'No redundant standard mid-rail in integrated Dolce picket screen');
 const coverWalls=read('src/lib/renaissanceCoverWallLayout.ts');

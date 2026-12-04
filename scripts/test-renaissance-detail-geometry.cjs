@@ -55,9 +55,11 @@ assert.ok(render.includes('planDolceScreenProfile'));
 assert.equal(dolceScreenStyleSetout(8,false,'integrated-picket').railHeightFt,3);
 assert.equal(dolceScreenStyleSetout(8,false,'screens-only',false).railHeightFt,0);
 assert.equal(dolceScreenStyleSetout(8,true,'screens-only',true).railHeightFt,2.3);
-assert.ok(render.includes('dolceScreenStyleSetout(Math.hypot(dx,dz),openView,treatment,chairRail)'));
+assert.equal(dolceScreenStyleSetout(8,false,'integrated-kick').kickHeightFt,2,'Saved legacy walls retain a 24 in band');
+assert.equal(dolceScreenStyleSetout(8,false,'integrated-kick',true,4).kickHeightFt,4,'A 48 in selection doubles the physical band');
+assert.ok(render.includes('dolceScreenStyleSetout(Math.hypot(dx,dz),openView,treatment,chairRail,kickHeightFt)'));
 assert.ok(render.includes('integrated-Dolce-guard-picket-panel'));
-assert.ok(render.includes('height={bottom+style.railHeightFt}'));
+assert.ok(render.includes('height={bottom+railHeightFt}'));
 assert.ok(render.includes('height={bottom+.065}'), 'Common bottom rail must remain');
 assert.ok(render.includes('shapeGeometry args={[shape]}'));
 assert.ok(render.includes('planRenaissanceCoverWalls') &&

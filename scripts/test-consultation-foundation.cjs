@@ -85,6 +85,24 @@ const photo=updateConsultation(priced,{photoPresent:true});
 assert.equal(photo.revision,priced.revision);
 const covered=updateConsultation(project,{coverFamily:'Moderno',kind:'covered-deck'});
 assert.ok(createEstimateHandoff(covered).blockers.some((line)=>line.toLowerCase().includes('cover')));
+for(const family of ['Moderno','Contempo','Classico']){
+ const shingled=updateConsultation(covered,{coverFamily:family,coverRoofStyle:'gable',coverRoofFinish:'shingles'});
+ const request=createEstimateHandoff(shingled);
+ const roof=request.installedScope.renaissanceCover;
+ assert.equal(roof.roofFinish,'shingles');
+ assert.ok(roof.shingleSquares>0&&Math.abs(roof.shingleSquares*100-
+   request.materials.find(row=>row.name==='Renaissance insulated-roof shingle overlay').quantity)<.001);
+ assert.equal(request.project.coverRoofFinish,'shingles');
+ assert.ok(!request.blockers.some(line=>line.includes('Asphalt shingles require')));
+}
+const lowSlope=updateConsultation(covered,{coverRoofStyle:'studio',coverRoofFinish:'shingles'});
+assert.equal(createEstimateHandoff(lowSlope).installedScope.renaissanceCover.shingleSquares,0);
+assert.ok(createEstimateHandoff(lowSlope).blockers.some(line=>line.includes('Asphalt shingles require')));
+const {changeCoverFinishStyle}=load('src/lib/consultationFinishDock');
+const changedCover=changeCoverFinishStyle({...covered,values:{...covered.values,woodRoofEnabled:true}},'Classico');
+assert.equal(changedCover.values.woodRoofEnabled,false,'Switching to Renaissance must retire the wood roof');
+assert.equal(changeCoverFinishStyle({...covered,coverRoofFinish:'shingles'},'Fresco').coverRoofFinish,'panel',
+ 'Unsupported roof family must clear the shingle overlay');
 const app=fs.readFileSync(path.resolve(__dirname,'../src/App.tsx'),'utf8');
 assert.ok(app.includes('Admin Takeoff')&&app.includes('Sales Consultation'));
 assert.ok(app.includes('/consultation/:projectId'));

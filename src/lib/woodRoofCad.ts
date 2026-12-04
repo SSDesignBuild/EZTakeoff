@@ -5,7 +5,7 @@ import {readWoodLayers} from './woodRoofLayers';
 import {woodRoomSetbacks} from './woodPartialRoom';
 import {woodRunEntry,type WoodGableOpening} from './woodRoofCoordination';
 import {screenRunPieces,screenEntriesForRun,screenEndReceivers} from './screenWallScope';
-import {wallChairRail,wallTreatment,wallUprights} from './enclosurePerimeter';
+import {wallChairRail,wallTreatment,wallKickHeightFt,wallUprights} from './enclosurePerimeter';
 import {dolceScreenStyleSetout,planDolceScreenProfile} from './renaissanceDetailGeometry';
 import {eliteWallSections} from './eliteSunroomStudio';
 import {sunroomMainTopFt,sunroomUprightMembers,sunroomWindowOpenings,sunroomKickHeightFt} from './sunroomSectionGeometry';
@@ -151,7 +151,7 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
    const chairRail=wallChairRail(q.project,r.id);
    for(const [i,p] of layout.pieces.entries()){
     const a=station(p.from),b=station(p.to),id=prefix+'-P'+(i+1);
-    const style=dolceScreenStyleSetout(b-a,false,treatment,chairRail);
+    const style=dolceScreenStyleSetout(b-a,false,treatment,chairRail,wallKickHeightFt(q.project,r.id));
     outline(id,[at(a,0),at(b,0),at(b,p.topTo-r.bottomY),at(a,p.topFrom-r.bottomY)]);
     const profile=planDolceScreenProfile({...p,bottomFt:r.bottomY,topFromFt:p.topFrom,topToFt:p.topTo,openView:false,
       interiorUprights:p.uprights,screenBottomOffsetFt:style.kickHeightFt});
@@ -159,8 +159,9 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
      const x=a+u.alongFt;
      frame(id+'-U'+(j+1),x-1/12,x+1/12,0,head(x-1/12),head(x+1/12));
     });
-    if(style.kickHeightFt)frame(id+'-KICK',a,b,0,style.kickHeightFt);
-    if(style.railHeightFt)frame(id+'-RAIL',a,b,style.railHeightFt-.06,style.railHeightFt+.06);
+    const actualKick=profile?.screenBottomOffsetFt??0,railHeight=treatment==='integrated-kick'?actualKick:style.railHeightFt;
+    if(actualKick)frame(id+'-KICK',a,b,0,actualKick);
+    if(railHeight)frame(id+'-RAIL',a,b,railHeight-.06,railHeight+.06);
     for(const [j,position] of style.picketStationsFt.entries()){
      const x=a+position;
      frame(id+'-PICKET-'+(j+1),x-.0275,x+.0275,.11,2.99);

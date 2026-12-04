@@ -122,7 +122,7 @@ assert.equal(kickStyle.railHeightFt,kickStyle.kickHeightFt);
 assert.ok(screenSource.includes('screenBottomOffsetFt:style.kickHeightFt'));
 assert.ok(screenSource.includes('profile.screenContour.forEach'));
 assert.ok(screenSource.includes('dolce-screen-mesh-stops-at-chair-rail-above-kick'));
-assert.ok(screenSource.includes('height={bottom+style.railHeightFt}'));
+assert.ok(screenSource.includes('height={bottom+railHeightFt}'));
 assert.ok(!screenSource.includes('profile.contour.forEach'));
 const {buildDeckModel}=load('src/lib/deckModel');
 const {SERVICES}=load('src/data/services');

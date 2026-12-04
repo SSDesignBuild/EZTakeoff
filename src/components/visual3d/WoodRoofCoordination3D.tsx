@@ -4,7 +4,7 @@ import {woodEnclosureFinish} from '../../lib/woodRoofCoordination';
 import {DolceScreenWall} from './RenaissanceCover3D';
 import {EliteAddARoomWall3D} from './EliteAddARoomWall3D';
 import {currentEliteSunroomSettings,eliteWallSections} from '../../lib/eliteSunroomStudio';
-import {wallUprights,wallChairRail,wallTreatment,SCREEN_CORNER_WIDTH_FT,SCREEN_CORNER_DEPTH_FT} from '../../lib/enclosurePerimeter';
+import {wallUprights,wallChairRail,wallTreatment,wallKickHeightFt,SCREEN_CORNER_WIDTH_FT,SCREEN_CORNER_DEPTH_FT} from '../../lib/enclosurePerimeter';
 import {screenEntriesForRun} from '../../lib/screenWallScope';
 import {getCoverFinish} from '../../data/visualCatalog';
 import {PatioFan,CeilingLight,PreviewLamp} from './LightingAddons3D';
@@ -22,7 +22,7 @@ export function WoodRoofCoordination3D({model,values,lightingPreview=false}:{mod
    <boxGeometry args={[c.widthFt??SCREEN_CORNER_WIDTH_FT,c.topY-c.bottomY,c.depthFt??SCREEN_CORNER_DEPTH_FT]}/>
    <meshStandardMaterial color={c.kind==='sunroom'?({bronze:'#574b40',wheat:'#c6b59a',clay:'#aa9d87',white:'#e7e9e7'}[currentEliteSunroomSettings(p).framingColor]):finish} metalness={.35} roughness={.55}/>
   </mesh>)}
-  {q.screenRuns.map(r=>{const entries=screenEntriesForRun(p,r,q.screenRuns);return <DolceScreenWall key={r.id} {...r} bottom={r.bottomY} openView={false} finish={finish} fabric={p.coverScreenFabric??'tuff'} treatment={wallTreatment(p,r.id)} center={[model.config.x+model.config.width/2,model.config.z+model.config.depth/2]} uprights={wallUprights(p,r.id)} chairRail={wallChairRail(p,r.id)===true} doors={entries.map(entry=>({...entry,enabled:true,finish:entry.finish==='match'?finish:getCoverFinish(entry.finish==='Clay'?'Sandstone':entry.finish)}))}/>;})}
+  {q.screenRuns.map(r=>{const entries=screenEntriesForRun(p,r,q.screenRuns);return <DolceScreenWall key={r.id} {...r} bottom={r.bottomY} openView={false} finish={finish} fabric={p.coverScreenFabric??'tuff'} treatment={wallTreatment(p,r.id)} kickHeightFt={wallKickHeightFt(p,r.id)} center={[model.config.x+model.config.width/2,model.config.z+model.config.depth/2]} uprights={wallUprights(p,r.id)} chairRail={wallChairRail(p,r.id)===true} doors={entries.map(entry=>({...entry,enabled:true,finish:entry.finish==='match'?finish:getCoverFinish(entry.finish==='Clay'?'Sandstone':entry.finish)}))}/>;})}
   {q.eliteRuns.map(r=><EliteAddARoomWall3D key={r.id} run={r} sections={eliteWallSections(p,r)} settings={currentEliteSunroomSettings(p)}/>)}
   {q.fixtures.map(f=>f.category==='fan'?<PatioFan key={f.id} fixture={f} on={lightingPreview}/>:<CeilingLight key={f.id} fixture={f} on={lightingPreview}/>)}
   {q.outlets.map(o=><group key={o.id} name={o.id+'-weatherproof-receptacle-envelope'} position={o.position} rotation={[0,o.yaw,0]}>

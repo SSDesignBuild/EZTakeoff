@@ -49,6 +49,10 @@ export interface ConsultationProject {
   coverRoofColor?: CoverRoofColor;
   coverCeilingFinish?: CoverCeilingFinish;
   coverRoofStyle?: 'studio'|'gable';
+  /** Asphalt shingle overlay is permitted only on supported gable insulated roofs. */
+  coverRoofFinish?: 'panel'|'shingles';
+  /** Approximate color for visualization; confirm the actual supplier shingle. */
+  coverShingleColor?: string;
   coverShadePercent?: number;
   coverLouverAngle?: number;
   coverFraming?: 'standard'|'hd'|'wide'|'wide-insert';
@@ -140,7 +144,7 @@ export const makeConsultationProject = (id: string, preferences?:PreferenceValue
     railingVisualId:'tt-ire-modern',
     railingType:'aluminum',railingSystem:'timbertech-ire',
     railingTopProfile:'modern',railingColor:'black',railingInfill:'aluminum'},
-  coverFamily:'none',coverColor:'White',coverScreenColor:'match',coverRoofColor:'White',coverCeilingFinish:'White',coverRoofStyle:'studio',coverShadePercent:65,coverLouverAngle:12,
+  coverFamily:'none',coverColor:'White',coverScreenColor:'match',coverRoofColor:'White',coverCeilingFinish:'White',coverRoofStyle:'studio',coverRoofFinish:'panel',coverShingleColor:'#4c4b49',coverShadePercent:65,coverLouverAngle:12,
   coverFraming:'standard',coverMount:'wall-attached',coverScreenStyle:'none',coverScreenFabric:'tuff',
   coverAccentEnd:'straight',coverTrussMount:'flush',coverScreenUprights:{front:2,left:1,right:1,rear:2},
   coverScreenRailTreatment:'integrated-kick',coverPrivacyWallGaps:{front:0,left:0,right:0,rear:0},
@@ -162,7 +166,7 @@ export const loadConsultations = (legacy=false): ConsultationProject[] => {
     if(!Array.isArray(stored))return [];
     return stored.filter(valid).map((p)=>({
       ...p,coverScreenColor:p.coverScreenColor??'match',coverRoofColor:p.coverRoofColor??'White',coverCeilingFinish:p.coverCeilingFinish??'White',
-      coverRoofStyle:p.coverRoofStyle??'studio',coverShadePercent:p.coverShadePercent??65,
+      coverRoofStyle:p.coverRoofStyle??'studio',coverRoofFinish:p.coverRoofFinish==='shingles'?'shingles':'panel',coverShingleColor:p.coverShingleColor??'#4c4b49',coverShadePercent:p.coverShadePercent??65,
       coverLouverAngle:p.coverLouverAngle??12,
       coverFraming:p.coverFraming??'standard',coverMount:p.coverMount??'wall-attached',
       coverScreenStyle:p.coverScreenStyle==='lumino-sunroom'?'none':(p.coverScreenStyle??'none'),
