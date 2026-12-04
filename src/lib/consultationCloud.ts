@@ -232,7 +232,7 @@ async function repairSoldDesignImageOnOpen(record:CloudDesignRecord){
  if(pendingSoldImageRepairs.has(key))return;
  pendingSoldImageRepairs.add(key);
  try{
-  const allowed=await rest('rpc/sns_sold_job_image_repair_v1','POST',{p_design:id,p_revision:revision});
+  const allowed:unknown=await rest('rpc/sns_sold_job_image_repair_v1','POST',{p_design:id,p_revision:revision});
   if(allowed!==true||currentCloudUser()?.id!==account)return;
   const [saved]=await listEstimatorDesigns(id);
   if(!saved||saved.quote_id!==quote||saved.current_revision!==revision||
