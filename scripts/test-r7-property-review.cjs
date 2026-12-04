@@ -50,3 +50,16 @@ assert.deepEqual(reviewLinkActivity(row,4,today),{status:'Active',changed:['rail
 for(const [job,revision] of [[{...row,proposal:{}},4],[{...row,editable:false},4],[{...row,expires_at:'invalid'},4],[{...row,revoked_at:row.opened_at},4],[row,5]])assert.equal(reviewLinkActivity(job,revision,today).canAccept,false);
 assert.equal(reviewLinkActivity(row,4,Date.parse(row.expires_at)).status,'Expired');
 (async()=>{const a=makeReviewToken(),b=makeReviewToken();assert.match(a,/^[a-f0-9]{64}$/);assert.notEqual(a,b);assert.equal((await hashReviewToken(a)).length,64);assert.notEqual(await hashReviewToken(a),a);await assert.rejects(hashReviewToken('bad'));console.log('PASS R7 site geometry, WGS84 projection, parcel validation, site CAD, photo transform, finish proposal validation and token generation (not backend authorization).');})().catch(e=>{console.error(e);process.exit(1)});
+
+{
+ const {alignDesignToHouse,transformSitePoint}=load('src/lib/propertySitePlan');
+ const deck=[{x:0,y:0},{x:16,y:0},{x:16,y:8},{x:0,y:8}];
+ const house=[{x:10,y:14},{x:30,y:24},{x:20,y:44},{x:0,y:34}];
+ for(const [outline,index] of [[house,0],[[...house].reverse(),2]]){
+  const placement=alignDesignToHouse(deck,0,outline,index);
+  const anchor=transformSitePoint({x:8,y:0},placement),outer=transformSitePoint({x:8,y:8},placement);
+  assert.ok(Math.abs(anchor.x-20)<1e-6&&Math.abs(anchor.y-19)<1e-6);
+  assert.ok((outer.x-anchor.x)*10-(outer.y-anchor.y)*20>0,'Deck extends away from this house wall for either polygon winding');
+ }
+ console.log('PASS chosen mapped facade aligns to the deck drawing, preserving scale with clockwise or counterclockwise house outlines.');
+}

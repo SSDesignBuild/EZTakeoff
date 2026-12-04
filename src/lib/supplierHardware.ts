@@ -17,8 +17,7 @@ export function straightHanger(size: string) {
   return { ...entry, widthIn: 1.5625, seatIn: 1.75, gauge: 18, joistNails: 4 };
 }
 
-export function straightHangerStock(size: string, reviewedModel: string, reviewedSize: string) {
-  if (reviewedModel && reviewedSize === size) return reviewedModel + ' · ' + size + ' straight face mount, per reviewed detail';
+export function straightHangerStock(size: string) {
   const hanger = straightHanger(size);
   return hanger ? `${hanger.sku} · ${size} straight 2x face-mount candidate · W ${hanger.widthIn} × H ${hanger.heightIn} × seat ${hanger.seatIn} in` : 'Confirm hanger for ' + size;
 }

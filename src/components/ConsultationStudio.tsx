@@ -1,3 +1,4 @@
+import {legacyTakeoffKeys} from '../lib/workspaceAccount';
 import {photoCanvasForExport} from '../lib/housePhotoCamera';
 import {StudioEstimate} from './StudioEstimate';
 import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
@@ -464,21 +465,33 @@ export function ConsultationStudio(){
     if(!user||recovering)return;
     setRecovering(true);
     try{
-      const {listEstimatorDesigns}=await import('../lib/consultationCloud');
+      const {listEstimatorDesigns,mayRecoverUnassignedDrafts}=await import('../lib/consultationCloud');
       const {recoverLegacyPhoto}=await import('../lib/consultationPhoto');
       const recovered:ConsultationProject[]=[];
+      const admin=await mayRecoverUnassignedDrafts().catch(()=>false);
+      const claimKey='sns-legacy-workspace-recovery-owner';
+      if(admin&&currentCloudUser()?.id===user.id&&!localStorage.getItem(claimKey))localStorage.setItem(claimKey,user.id);
+      const offlineAdmin=admin&&localStorage.getItem(claimKey)===user.id;
+      let takeoffs=0;
+      if(offlineAdmin&&currentCloudUser()?.id===user.id){
+        for(const name of legacyTakeoffKeys()){
+          const scoped=name+':'+user.id,raw=localStorage.getItem(name);
+          if(raw&&!localStorage.getItem(scoped)){localStorage.setItem(scoped,raw);takeoffs++;}
+        }
+      }
       for(const old of loadConsultations(true)){
         if(!/^[0-9a-f-]{36}$/i.test(old.id))continue;
         const [authorized]=await listEstimatorDesigns(old.id);
         if(currentCloudUser()?.id!==user.id)return;
-        if(authorized){
+        const unassigned=offlineAdmin&&!old.ghlContactId&&!old.pendingEstimatorQuoteId&&!old.estimatingResponse;
+        if(authorized||unassigned){
           await recoverLegacyPhoto(old.id,user.id);
           recovered.push(old);
         }
       }
       if(currentCloudUser()?.id!==user.id)return;
       setProjects(current=>[...current,...recovered.filter(old=>!current.some(p=>p.id===old.id))]);
-      setRecovery(recovered.length+' accessible device design'+(recovered.length===1?'':'s')+' recovered.');
+      setRecovery(recovered.length+' accessible device design'+(recovered.length===1?'':'s')+' recovered.'+(takeoffs?' Takeoffs recovered: '+takeoffs+'.':''));
     }catch{setRecovery('Reconnect to Estimator to recover accessible device designs.');}
     finally{setRecovering(false);}
   };
@@ -559,7 +572,7 @@ export function ConsultationStudio(){
     <details className="studio-save-sync" id="studio-sync" ref={syncPanel}>
       <summary>Save & sync <span>Private cloud projects and property photos</span></summary>
       {location.pathname==='/staff/library'&&<StaffLibrary project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>}
-      {!project&&loadConsultations(true).length>0&&<div><button type="button" className="ghost-btn" disabled={recovering} onClick={()=>void recoverDevice()}>{recovering?'Recovering…':'Recover earlier cloud-linked designs on this device'}</button>{recovery&&<span role="status">{recovery}</span>}</div>}
+      {!project&&(loadConsultations(true).length>0||legacyTakeoffKeys().length>0)&&<div><button type="button" className="ghost-btn" disabled={recovering} onClick={()=>void recoverDevice()}>{recovering?'Recovering…':'Recover earlier designs on this device'}</button>{recovery&&<span role="status">{recovery}</span>}</div>}
       <ConsultationCloudPanel project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
     </details>
     {project?<ConsultationEditor key={project.id} project={project} onChange={update} saveError={saveError}/>:

@@ -1,3 +1,4 @@
+import {accountStorageKey} from './workspaceAccount';
 import {cachePhotoRepair,localPhotoDigest,photoHash,readPhotoDepthState,readPhotoRepair} from './consultationPhoto';
 import {openingMask,type PhotoHouse} from './photoHouseModel';
 import type {PhotoExclusion} from './housePhotoFacade';
@@ -33,7 +34,7 @@ function infer(pixels:ImageData,masks:PhotoExclusion[],signal:AbortSignal,onProg
  });
 }
 export async function generateHouseRepair(projectId:string,photoUrl:string,house:PhotoHouse,signal:AbortSignal,onProgress:(status:string)=>void){
- const key=houseRepairKey(house);
+ const key=houseRepairKey(house),workspace=accountStorageKey('sns-consultation-media');
  if(!key)return null;
  const cached=await readHouseRepair(projectId,photoUrl,house);
  if(cached)return cached;
@@ -42,8 +43,9 @@ export async function generateHouseRepair(projectId:string,photoUrl:string,house
  if(!source.photo||await photoHash(source.photo)!==house.photoDigest)throw Error('Reopen the current property photo.');
  signal.throwIfAborted();
  const bitmap=await createImageBitmap(source.photo);
- const scale=Math.min(1,2048/Math.max(bitmap.width,bitmap.height));
- const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+ // The upload flow bounds stored photos at 2,400 px. Keep every stored source pixel at its native resolution.
+ if(bitmap.width*bitmap.height>10000000){bitmap.close();throw Error('Resize this older photo before removing objects.');}
+ const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
  const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx){bitmap.close();throw Error('Unable to process this photo.');}
  try{ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);}finally{bitmap.close();}
  const result=await infer(ctx.getImageData(0,0,canvas.width,canvas.height),houseRepairMasks(house),signal,onProgress);
@@ -51,6 +53,7 @@ export async function generateHouseRepair(projectId:string,photoUrl:string,house
  ctx.putImageData(new ImageData(result,canvas.width,canvas.height),0,0);
  const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Could not save the edited photo.')),'image/png'));
  signal.throwIfAborted();
+ if(accountStorageKey('sns-consultation-media')!==workspace)throw Error('The signed-in workspace changed.');
  if(!await cachePhotoRepair(projectId,source.version,key,blob))throw Error('The photo changed before the edit could be saved.');
  return blob;
 }

@@ -20,7 +20,7 @@ export function countyForAddress(address:string):PublicCounty|undefined{
 }
 export type ParcelMatch={choice:ParcelChoice;source:CountyParcelMetadata};
 export function useSavedParcel({choice,source}:ParcelMatch,address:string){
- return importParcel(choice,{...source,kind:'county-gis',parcelId:choice.id,address});
+ return importParcel({...choice,address},{...source,kind:'county-gis',parcelId:choice.id,address});
 }
 export async function findAddressParcel(address:string,online:boolean,signal:AbortSignal,county:PublicCounty='Davidson'):Promise<{site?:SitePlan;choices?:ParcelMatch[];message:string}> {
   let saved:ParcelMatch[]=[];

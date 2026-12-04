@@ -176,3 +176,25 @@ for(const viewAspect of [.65,1,2.3]){
  }
 }
 console.log('PASS modular brick with alternating head joints, door and matching-window estimates, siding ambiguity, protected source pixels, localized object repair, door-centered deck placement and source-camera corner registration.');
+
+// The model can fill only the explicitly excluded pixels. Test aspect-preserving coordinate
+// mapping, protected overlap, alpha and all untouched RGB bytes with a known synthetic prediction.
+{
+ const {prepareHouseRepair,compositeHouseRepair,REPAIR_SIZE}=load('src/lib/houseRepairPixels');
+ const source=Uint8ClampedArray.from({length:97*61*4},(_,i)=>(i*47+31)%255);
+ const removed={kind:'Patio cover',left:.1,top:.1,right:.85,bottom:.87};
+ const keep={kind:'Protected area',left:.4,top:.33,right:.6,bottom:.7};
+ const plan=prepareHouseRepair(source,97,61,[removed,keep]);assert.ok(plan);
+ const prediction=new Float32Array(REPAIR_SIZE*REPAIR_SIZE*3).fill(.4);
+ const edited=compositeHouseRepair(source,97,plan,prediction);
+ let retained=0,changed=0;
+ for(let i=0;i<97*61;i++){
+  assert.equal(source[i*4+3],edited[i*4+3]);
+  if(!plan.selected[i]){for(let c=0;c<3;c++)assert.equal(edited[i*4+c],source[i*4+c]);retained++;}
+  else{for(let c=0;c<3;c++)assert.equal(edited[i*4+c],102);changed++;}
+ }
+ assert.ok(retained>100&&changed>100);assert.equal(plan.selected[30*97+48],0);
+ assert.equal(prepareHouseRepair(source,97,61,[keep]),null);
+ assert.throws(()=>compositeHouseRepair(source,97,plan,new Float32Array(3)));
+ console.log('PASS local inpainting crop and explicit mask compositing preserve the exact source and alpha everywhere outside the selected pixels, including protected overlaps.');
+}

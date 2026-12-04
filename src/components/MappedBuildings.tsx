@@ -17,8 +17,9 @@ export function MappedBuildings({site,onChange}:{site:SitePlan;onChange:(site:Si
       const rows=await mappedCountyBuildings(site,controller.signal);
       if(controller.signal.aborted)return;
       const current=latest.current;
+      if(current.site.source.parcelId!==site.source.parcelId||current.site.source.reference!==site.source.reference)return;
       if(rows.length===1&&!current.site.house){
-        current.onChange({...current.site,house:rows[0].points,houseReference:rows[0].reference});
+        current.onChange({...current.site,house:rows[0].points,houseLookupDismissed:false,houseReference:rows[0].reference});
         setBuildings([]);setMessage('Mapped building added to drawing.');return;
       }
       setBuildings(rows);setMessage(rows.length?'Select the building footprint that represents the house.':'No supported building footprint was found inside this parcel.');
@@ -26,10 +27,10 @@ export function MappedBuildings({site,onChange}:{site:SitePlan;onChange:(site:Si
     finally{if(!controller.signal.aborted)setBusy(false);}
   };
   useEffect(()=>{
-    if(source&&!site.house)void load();
+    if(source&&!site.house&&!site.houseLookupDismissed)void load();
     return ()=>request.current?.abort();
-  },[site.source.parcelId,site.source.reference,!!site.house]);
-  if(!source)return null;
+  },[site.source.parcelId,site.source.reference,!!site.house,site.houseLookupDismissed]);
+  if(!source||site.house)return null;
   const points=buildings.flatMap(b=>b.points);
   const minX=Math.min(...points.map(p=>p.x)),minY=Math.min(...points.map(p=>p.y));
   const width=Math.max(...points.map(p=>p.x))-minX,height=Math.max(...points.map(p=>p.y))-minY;

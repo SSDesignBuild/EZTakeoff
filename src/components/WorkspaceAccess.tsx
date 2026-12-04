@@ -21,7 +21,7 @@ export function WorkspaceAccess({children}:{children:ReactNode}){
   async function verify(token?:string,origin=''){
    const n=++sequence;
    try {
-    if(!token && (embedded || !currentCloudUser())){if(active){setAccount('');setWaiting(false);}return;}
+    if(!token && (embedded || !currentCloudUser())){if(active){setWorkspaceAccount('');setAccount('');setWaiting(false);}return;}
     const user=token?await estimatorHostSession(token,origin,()=>active&&sequence===n):await validateWorkspaceUser();
     if(active&&n===sequence){if(embedded){
       window.clearTimeout(expiry);

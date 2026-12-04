@@ -103,7 +103,7 @@ export async function recoverLegacyPhoto(id:string,account:string){
  const name=accountStorageKey(DB_NAME);
  if(name!==DB_NAME+':'+account)return;
  const db=await openDb(DB_NAME);
- const keys:IDBValidKey[]=[id,[id,'photoVersion'],[id,'depth']];
+ const keys:IDBValidKey[]=[id,[id,'photoVersion'],[id,'depth'],[id,'repairs']];
  const data=await new Promise<unknown[]>((resolve,reject)=>{
   const tx=db.transaction(STORE),requests=keys.map(k=>tx.objectStore(STORE).get(k));
   tx.oncomplete=()=>{db.close();resolve(requests.map(r=>r.result));};

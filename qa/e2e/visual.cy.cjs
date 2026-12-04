@@ -522,7 +522,7 @@ describe('EZTakeoff browser release gate',()=>{
   const snapshot={schemaVersion:1,id,createdAt:now,updatedAt:now,copyRevision:1,sourceProjectId:project.id,sourceRevision:project.revision,title:project.title,
    project,values:{...project.values,poJobName:project.title,customerName:'',jobAddress:'',customerPhone:'',customerEmail:''}};
   cy.viewport(1440,950);
-  cy.visit('/service/decks?studioTakeoff='+id,{onBeforeLoad(win){win.localStorage.setItem('sns-studio-takeoff-v1:'+id,JSON.stringify(snapshot));}});
+  cy.visit('/service/decks?studioTakeoff='+id,{onBeforeLoad(win){win.localStorage.setItem('sns-studio-takeoff-v1:'+id+':'+fixtureRep,JSON.stringify(snapshot));}});
   cy.get('.construction-cad-panel').should('be.visible');
   cy.get('[data-sheet-id="C101"]').should('exist').click();
   cy.get('[data-testid="construction-cad-sheet"]').scrollIntoView().should('contain.text','PROPOSED SUPPORT BEAM');

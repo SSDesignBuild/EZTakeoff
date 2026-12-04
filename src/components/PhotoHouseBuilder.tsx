@@ -134,13 +134,13 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
    {building&&<button type="button" className="ghost-btn" onClick={()=>{task.current?.abort();task.current=null;setBuilding(false);setMessage('Build canceled.');}}>Cancel</button>}
   </div>
   {building&&<p role="status">{message}</p>}
-  {!building&&<small>On-device rendering · about 41 MB on first use.{house&&houseRepairKey(house)?' Object removal downloads another 62 MB on first use.':''}</small>}
+  {!building&&<small>On-device rendering · about 41 MB on first use.{house&&houseRepairKey(house)&&<> Object removal adds 62 MB on first use. <a href="/licenses/lama.txt" target="_blank" rel="noreferrer">Model license</a></>}</small>}
   <details className="photo-house-adjustments" open={editing} onToggle={e=>setEditing(e.currentTarget.open)}>
   <summary>Adjust house or remove an object</summary>
   {editing&&<fieldset disabled={building} className="photo-house-edit-fields">
   <div className="photo-house-views">
    <div className={'photo-house-source mode-'+mode}>
-    <img src={url} alt="Property photo with selectable house sections" onClick={e=>{const r=e.currentTarget.getBoundingClientRect();pick({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height});}}/>
+    <img src={url} alt="Property photo with selectable house sections" onClick={e=>{const r=e.currentTarget.getBoundingClientRect();pick({x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))});}}/>
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
      {house&&f&&<><polygon className="house-boundary" points={points(house.quad)}/>
       {house.sidePhoto&&<polygon className="house-boundary" points={points(sidePhotoQuad(house.quad,house.sidePhoto))}/>}

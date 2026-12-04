@@ -1,4 +1,4 @@
-import {straightHanger,straightHangerNote,straightHangerStock} from './supplierHardware';
+import {straightHanger,straightHangerNote} from './supplierHardware';
 import { deckFastenerSchedule } from './deckFastenerSchedule';
 import { VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planConstructionFasciaPurchase} from './constructionFasciaPurchase';
@@ -714,7 +714,7 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
       toMaterial(`${lowerDeck.footingDiameterIn} in x ${lowerDeck.footingTubeStockIn} in Sonotubes`, 'Structure', lowerDeck.footingTubeCount, 'tubes', `${Math.max(1, Math.floor(lowerDeck.footingTubeStockIn / lowerDeck.footingDepthIn))} footing cuts per tube`, undefined, `Lower tier: ${lowerDeck.postCount} round footing(s), ${lowerDeck.footingDepthIn} in concrete depth; confirm tube use and embedment`),
       toMaterial('Post brackets', 'Hardware', lowerDeck.postBases, 'ea', `Compatible with ${lowerDeck.postSize} posts`, undefined, 'Lower tier approved post base at each footing'),
       toMaterial('Concrete submersible J Anchors', 'Hardware', lowerDeck.concreteAnchors, 'ea', '1 per post bracket', undefined, 'Lower tier concrete anchor for post base bracket'),
-      toMaterial('Joist hangers', 'Hardware', lowerDeck.joistHangers, 'ea', straightHangerStock(lowerDeck.joistSize,fastenerSchedule.model,fastenerSchedule.size), undefined, 'Lower tier: one hanger at each end of every joist. '+(fastenerSchedule.model && fastenerSchedule.size===lowerDeck.joistSize ? 'Use the project-reviewed model and matching fastener detail.' : straightHangerNote(lowerDeck.joistSize))),
+      toMaterial('Joist hangers', 'Hardware', lowerDeck.joistHangers, 'ea', fastenerSchedule.stockFor(lowerDeck.joistSize), undefined, 'Lower tier: one hanger at each end of every joist. '+fastenerSchedule.noteFor(lowerDeck.joistSize)),
       ...(lowerDeck.angledJoistHangers > 0 ? [toMaterial('Angled joist hangers', 'Hardware', lowerDeck.angledJoistHangers, 'ea', 'Match joist size', undefined, 'Lower tier joists landing against angled deck edges')] : []),
       toMaterial('Hurricane ties', 'Hardware', lowerDeck.rafterTies, 'ea', '1 per joist to beam condition', undefined, 'Lower tier hurricane ties'),
       toMaterial('Hex head LedgerLOK screws 5 in', 'Hardware', lowerDeck.sdsCorners, 'ea', '4 per corner', undefined, 'Lower tier band-board corners')
@@ -745,7 +745,7 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
     toMaterial(`${deck.footingDiameterIn} in x ${deck.footingTubeStockIn} in Sonotubes`, 'Structure', deck.footingTubeCount, 'tubes', `${Math.max(1, Math.floor(deck.footingTubeStockIn / deck.footingDepthIn))} footing cuts per tube`, undefined, `${deck.postCount} round footing(s) at ${deck.footingDepthIn} in concrete depth; verify tube use and embedment`),
     toMaterial('Post brackets', 'Hardware', deck.postBases, 'ea', `Compatible with ${deck.postSize} posts`, undefined, 'Approved post base bracket at each footing'),
     toMaterial('Concrete submersible J Anchors', 'Hardware', deck.concreteAnchors, 'ea', '1 per post bracket', undefined, 'Concrete anchor for post base bracket'),
-    toMaterial('Joist hangers', 'Hardware', deck.joistHangers, 'ea', straightHangerStock(deck.joistSize,fastenerSchedule.model,fastenerSchedule.size), undefined, 'One hanger at each end of every joist. '+(fastenerSchedule.model && fastenerSchedule.size===deck.joistSize ? 'Use the project-reviewed model and matching fastener detail.' : straightHangerNote(deck.joistSize))),
+    toMaterial('Joist hangers', 'Hardware', deck.joistHangers, 'ea', fastenerSchedule.stockFor(deck.joistSize), undefined, 'One hanger at each end of every joist. '+fastenerSchedule.noteFor(deck.joistSize)),
     ...(deck.angledJoistHangers > 0 ? [toMaterial('Angled joist hangers', 'Hardware', deck.angledJoistHangers, 'ea', 'Match joist size', undefined, 'Joists landing against angled deck edges') ] : []),
     toMaterial('Hurricane ties', 'Hardware', deck.rafterTies, 'ea', '1 per joist to beam condition', undefined, 'One hurricane tie where each joist bears on each beam'),
     toMaterial(VERSALOK_ORDER_NAME, 'Hardware', versaLokScrews, 'ea', '6 in; approved connection required', undefined,

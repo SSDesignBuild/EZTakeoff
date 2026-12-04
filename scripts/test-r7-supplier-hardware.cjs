@@ -24,6 +24,10 @@ for(const size of ['2x8','2x10','2x12']){
    assert.equal(assembly.connections.flatMap(c=>c.hardware).filter(h=>h.name===name).reduce((s,h)=>s+h.quantity,0),deck.joistHangers*n);
  }
 }
+const partial={...values,joistSizeChoice:'2x8',straightHangerSize:'2x8',straightHangerModel:'Custom incomplete'};
+const pending=calculateEstimate('decks',partial).materials.find(r=>r.name==='Joist hangers');
+assert.match(pending.stockRecommendation,/Confirm straight hanger/);assert.doesNotMatch(pending.stockRecommendation,/per reviewed detail/);
+assert.ok(buildConstructionAssembly(partial).connections.some(c=>c.hardware.some(row=>row.spec?.includes('entered model Custom incomplete'))));
 assert.equal(straightHanger('2x8').heightIn,6.625);
 assert.equal(straightHanger('2x12').sku,'LUS210Z');
 assert.equal(straightHanger('__proto__'),null);

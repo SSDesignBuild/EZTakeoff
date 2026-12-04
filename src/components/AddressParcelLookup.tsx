@@ -1,8 +1,9 @@
+import {MappedBuildings} from './MappedBuildings';
 import { useEffect, useRef, useState } from 'react';
 import { countyForAddress,findAddressParcel,useSavedParcel,type ParcelMatch } from '../lib/addressParcel';
 import { parseSitePlan, type SitePlan } from '../lib/propertySitePlan';
 import {normalizeParcelAddress,parcelAddressMatches} from '../lib/parcelLibrary';
-import type {PublicCounty} from '../lib/publicCountyParcel';
+import {parcelStreet,type PublicCounty} from '../lib/publicCountyParcel';
 
 export function AddressParcelLookup({address,stored,onFound}:{address:string;stored:unknown;onFound:(site:SitePlan)=>void}){
   const [message,setMessage]=useState('');
@@ -17,7 +18,9 @@ export function AddressParcelLookup({address,stored,onFound}:{address:string;sto
     const existing=parseSitePlan(stored);
     if(existing){
       const prior=existing.source.address;
-      const different=prior&&normalizeParcelAddress(address)&&!parcelAddressMatches(prior,'',address);
+      const entered=parcelStreet(address).split(' ');
+      const legacyReversed=[...entered.slice(1),entered[0]].join(' ');
+      const different=prior&&normalizeParcelAddress(address)&&!parcelAddressMatches(prior,'',address)&&parcelStreet(prior)!==legacyReversed;
       setMessage(different?'The saved boundary is for '+prior+'. Use Replace parcel in Site plan to change properties.':'Saved site plan · '+(prior||existing.source.name));return;
     }
     if(!/^\s*\d+\s+\S+/.test(address)){setMessage('');return;}
@@ -33,7 +36,9 @@ export function AddressParcelLookup({address,stored,onFound}:{address:string;sto
     },650);
     return ()=>{clearTimeout(timer);controller.abort();};
   },[address,stored,county]);
+  const site=parseSitePlan(stored);
   return <div className="property-address-lookup">
+    {site&&<MappedBuildings site={site} onChange={onFound}/>}
     {!parseSitePlan(stored)&&address&&!countyForAddress(address)&&<label>Property county<select value={override} onChange={e=>setCounty(e.target.value as PublicCounty)}>
       <option value="">Choose county</option>{(['Davidson','Wilson','Rutherford'] as const).map(name=><option key={name}>{name}</option>)}
     </select></label>}

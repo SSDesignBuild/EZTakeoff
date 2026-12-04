@@ -186,6 +186,10 @@ async function rest(path:string,method='GET',body?:unknown){
  });
  return decode(result);
 }
+export async function mayRecoverUnassignedDrafts(){
+ const role:unknown=await rest('rpc/current_user_role','POST',{});
+ return role==='admin';
+}
 export async function signOutEstimator(){
  const current=read();
  store(null);
