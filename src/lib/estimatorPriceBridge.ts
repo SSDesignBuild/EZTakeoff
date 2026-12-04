@@ -30,7 +30,7 @@ export function estimatorPriceBridgeOrigin(){
  const configured=String(import.meta.env.VITE_ESTIMATOR_WEB_ORIGIN||'');
  if(import.meta.env.DEV&&/^http:\/\/localhost:\d+$/.test(configured))return configured;
  if(previewHost.test(location.hostname)&&estimatorPreview.test(configured))return configured;
- return previewHost.test(location.hostname)?'https://studio-440--snsestimating.netlify.app':production;
+ return previewHost.test(location.hostname)?'https://studio-443--snsestimating.netlify.app':production;
 }
 
 export function estimatorPriceBridgeUrl(origin:string,nonce:string){

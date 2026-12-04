@@ -140,8 +140,10 @@ export function buildClientRenderManifest(project:ConsultationProject,hour:numbe
   const existing=readExistingSiteItems(values.existingSiteItems);
   const uncertainty=[
     ...(photoCoverageIssue?[{code:'photo-coverage',detail:photoCoverageIssue}]:[]),
-    ...(matched?[
+    ...(camera?[
       {code:'hidden-house-geometry',detail:'Only photographed faces are observed; hidden faces and depth require measurement.'},
+      {code:'off-plane-registration',detail:'The traced wall plane is aligned, but the deck, roof and other objects away from that plane have not been checked against a second measured view.'},
+      ...(camera.focalSource==='fallback'?[{code:'camera-focal-fallback',detail:'The wall quad did not determine a stable camera focal length; a default focal value was used.'}]:[]),
       {code:'original-photo-lighting',detail:'Original photo shadows and exposure are preserved; the scene lighting is illustrative.'},
       {code:'solar-orientation',detail:'Surveyed north and photograph capture time are unavailable to this render.'},
     ]: [{code:'unmatched-camera',detail:'The orbit camera pose is not recorded for image refinement.'}]),
@@ -170,7 +172,7 @@ export function buildClientRenderManifest(project:ConsultationProject,hour:numbe
   };
   const refinementInstruction=[
     'Use the actual Studio color render referenced by renderPasses.color and the structured geometry in this manifest. Refine appearance only; do not move, add or remove measured construction.',
-    `Camera: ${camera?'use camera.viewMatrixColumnMajor and camera.projectionMatrixColumnMajor exactly, including image crop':'unavailable; preserve the supplied image view without inventing a new camera'}.`,
+    `Camera: ${camera?`the wall plane is aligned; use camera.viewMatrixColumnMajor and camera.projectionMatrixColumnMajor exactly, including image crop. Focal source is ${camera.focalSource}; off-plane registration is unverified`:'unavailable; preserve the supplied image view without inventing a new camera'}.`,
     tierInstruction(main,'M',Number(values.deckHeight??5)),
     ...(lower?[tierInstruction(lower,'L',Number(values.lowerDeckHeight??0))]:[]),
     cover?`Patio cover ${cover.family}: roof ${cover.roof.finish} in ${JSON.stringify(cover.roof.color??'unselected')}, `+
@@ -190,7 +192,7 @@ export function buildClientRenderManifest(project:ConsultationProject,hour:numbe
     source:{projectId:project.id,revision:project.revision,updatedAt:project.updatedAt,
       coordinateSystem:'X/Z = saved plan feet; Y = elevation feet; rendered X/Z are offset by sceneCenterFt'},
     image:{canvasPx:[frame.canvasWidthPx,frame.canvasHeightPx],outputPx:[frame.outputWidthPx,frame.outputHeightPx],
-      view:matched?'photo-matched':'orbit-concept',sceneCenterFt:center,
+      view:camera?'photo-matched':'orbit-concept',sceneCenterFt:center,
       referenceImageFile:frame.referenceImageFile,footnoteBandPx:frame.footnoteBandPx},
     renderPasses:{color:{file:frame.referenceImageFile,role:'actual Studio WebGL frame plus local caption band'},
       geometry:{role:'saved model coordinates and product selections below'},
@@ -199,8 +201,10 @@ export function buildClientRenderManifest(project:ConsultationProject,hour:numbe
       segmentation:frame.capturedPasses?{status:'captured',file:frame.capturedPasses.maskFile,
         encoding:'white construction / black context',scope:'proposed construction only',
         occlusion:'unoccluded construction; reapply retained foreground masks from design.house'}:{status:'not-captured'}},
-    camera:camera?{status:'measured-photo-alignment' as const,viewMatrixColumnMajor:camera.view.elements,
+    camera:camera?{status:'photo-plane-aligned' as const,viewMatrixColumnMajor:camera.view.elements,
       projectionMatrixColumnMajor:camera.projection.elements,fitX:camera.fitX,fitY:camera.fitY,
+      focalSource:camera.focalSource,focalLengthNormalized:camera.focalLengthNormalized,
+      offPlaneRegistration:camera.offPlaneRegistration,
       sourceQuadNormalized:photo!.quad,photoAspect:photo!.photoAspect}:
       {status:'unavailable' as const,reason:matched?'Photo calibration did not produce a valid projection.':'No matched photo camera was used.'},
     house:photo&&placement?{
@@ -234,7 +238,10 @@ export function buildClientRenderManifest(project:ConsultationProject,hour:numbe
       selectedFixtureCount:lighting.fixtures.length},
     lighting:{...daylight,interpretation:'Illustrative local-time arc; not surveyed sun or photometric analysis.'},
     uncertainty,
-    refinement:{ready:false,reason:photoCoverageIssue??'No approved image inference backend or aligned depth/segmentation pass is connected. Preserve the rendered geometry and camera.',
+    refinement:{ready:false,reason:photoCoverageIssue??(camera?.focalSource==='fallback'
+      ?'The wall plane aligns, but the camera used a fallback focal length; off-plane construction placement remains unverified.'
+      :camera?'The wall plane aligns, but off-plane construction placement remains unverified and no approved image inference backend is connected.'
+      :'No measured photo camera or approved image inference backend is connected.'),
       instruction:refinementInstruction},
   };
 }

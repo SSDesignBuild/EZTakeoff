@@ -1,16 +1,14 @@
 import {useEffect,useState,type ReactNode} from 'react';
 import {clearEstimatorHost,estimatorHostExpiry,currentCloudUser,estimatorHostSession,signOutEstimator,validateWorkspaceUser} from '../lib/consultationCloud';
+import {estimatorPriceBridgeOrigin} from '../lib/estimatorPriceBridge';
 import {setWorkspaceAccount} from '../lib/workspaceAccount';
 import {EstimatorSignInForm} from './EstimatorSignInForm';
 import {EZTakeoffLogo} from './EZTakeoffLogo';
 
 const estimatorOrigin='https://snsestimating.netlify.app';
 const trustedParents=new Set([estimatorOrigin,'capacitor://localhost','https://localhost']);
-const configured=import.meta.env.VITE_ESTIMATOR_WEB_ORIGIN;
-const pair=/^(deploy-preview-47|[a-f0-9]{24})--eztakeoff\.netlify\.app$/.test(window.location.hostname);
-const previewHost=configured&&/^https:\/\/[a-z0-9-]+--snsestimating\.netlify\.app$/.test(configured)?configured:
- pair?'https://studio-440--snsestimating.netlify.app':'';
-if(previewHost && /^https:\/\/[a-z0-9-]+--snsestimating\.netlify\.app$/.test(previewHost))trustedParents.add(previewHost);
+const pairedEstimator=estimatorPriceBridgeOrigin();
+if(/^https:\/\/[a-z0-9-]+--snsestimating\.netlify\.app$/.test(pairedEstimator))trustedParents.add(pairedEstimator);
 
 export function WorkspaceAccess({children}:{children:ReactNode}){
  const [account,setAccount]=useState(''),[waiting,setWaiting]=useState(true),[error,setError]=useState('');

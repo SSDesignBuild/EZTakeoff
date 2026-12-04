@@ -11,6 +11,9 @@ async function main(){
  const bridge=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
  const nonce='11111111-1111-4111-8111-111111111111';
  assert.equal(bridge.estimatorPriceBridgeOrigin(),'https://snsestimating.netlify.app');
+ global.location=new URL('https://deploy-preview-47--eztakeoff.netlify.app/consultation');
+ assert.equal(bridge.estimatorPriceBridgeOrigin(),'https://studio-443--snsestimating.netlify.app');
+ global.location=new URL('https://eztakeoff.netlify.app/consultation');
  const target=new URL(bridge.estimatorPriceBridgeUrl(bridge.estimatorPriceBridgeOrigin(),nonce));
  assert.equal(target.origin,'https://snsestimating.netlify.app');
  assert.equal(target.searchParams.get('ez-origin'),'https://eztakeoff.netlify.app');

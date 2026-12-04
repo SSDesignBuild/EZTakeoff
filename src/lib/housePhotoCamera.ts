@@ -15,7 +15,8 @@ export function matchedPhotoCamera(h:PhotoHouse,model:DeckModel,center:[number,n
  const xu=(b.x-.5)*(1+g)-(a.x-.5),xv=(d.x-.5)*(1+k)-(a.x-.5);
  const yu=(b.y-.5)*(1+g)-(a.y-.5),yv=(d.y-.5)*(1+k)-(a.y-.5);
  const f2=Math.abs(g*k)>1e-5?-(xu*xv+yu*yv/(aspect*aspect))/(g*k):0;
- const fx=f2>.25&&f2<9?Math.sqrt(f2):1.05,fy=fx*aspect;
+ const focalSource=Number.isFinite(f2)&&f2>.25&&f2<9?'vanishing-estimate':'fallback';
+ const fx=focalSource==='vanishing-estimate'?Math.sqrt(f2):1.05,fy=fx*aspect;
  const ray=(p:typeof a)=>new Vector3((p.x-.5)/fx,(.5-p.y)/fy,-1);
  const topLeft=ray(a),right=ray(b).multiplyScalar(1+g).sub(topLeft).divideScalar(h.width);
  const down=ray(d).multiplyScalar(1+k).sub(topLeft).divideScalar(h.height);
@@ -27,7 +28,11 @@ export function matchedPhotoCamera(h:PhotoHouse,model:DeckModel,center:[number,n
  const fitX=Math.min(1,aspect/viewAspect),fitY=Math.min(1,viewAspect/aspect);
  const near=.04,far=2000;
  const projection=new Matrix4().set(2*fx*fitX,0,0,0,0,2*fy*fitY,0,0,0,0,-(far+near)/(far-near),-2*far*near/(far-near),0,0,-1,0);
- return {view,projection,fitX,fitY};
+ // The traced wall plane registers to its quad even when focal length falls
+ // back. Neither path independently verifies the projection of objects away
+ // from that plane, such as a deck projection or roof ridge.
+ return {view,projection,fitX,fitY,focalSource,focalLengthNormalized:fx,
+  offPlaneRegistration:'unverified' as const};
 }
 
 // A portrait presentation may letterbox a wide property photo. Export the photographed

@@ -43,7 +43,7 @@ assert.ok(api.includes('sessionStorage')&&api.includes('grant_type=password')&&
  api.includes('grant_type=refresh_token'), 'Use Estimator Supabase Auth session refresh');
 assert.ok(access.includes('<EstimatorSignInForm workspace/>')&&
  !access.includes('sharedLogin')&&!access.includes('Continue with S&amp;S Estimator')&&
- access.includes("e.data?.type!=='sns.studio.session.v1'"),
+ access.includes("e.data?.type!=='sns.studio.session.v1'")&&access.includes('estimatorPriceBridgeOrigin'),
  'The EZTakeoff arrival screen signs in directly while Estimator-hosted sessions remain supported');
 assert.ok(app.includes("location.pathname==='/staff/invite'" )&&
  app.includes('<LegacyStaffInvitationNotice/>')&&!app.includes('<StaffInvitation/>')&&
