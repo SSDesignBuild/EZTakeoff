@@ -740,7 +740,8 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('[data-wall-id^="right"]').first().within(()=>{
    cy.contains('label','Include a screen door').find('input').scrollIntoView().check();
    const station=()=>cy.contains('label','Door center from wall start (in)').find('input').scrollIntoView();
-   station().click().clear().type('60{enter}');
+   // Keep replacement in one keyboard action: Cypress clear() can blur an empty draft in Electron.
+   station().click().type('{selectall}60{enter}');
    station().should('have.value','60');
    cy.contains('label','PCA single-leaf door model').find('select').scrollIntoView().select('A-500');
    cy.contains('label','Door finish').find('select').scrollIntoView().select('Bronze');
