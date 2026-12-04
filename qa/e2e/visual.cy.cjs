@@ -5,6 +5,9 @@ const fixtureRep='8b5cbe8e-a5fe-4ac9-a39d-59fe5818965d';
 const KEY='sns-consultation-projects-v1:'+fixtureRep;
 beforeEach(()=>{
  cy.intercept('GET','**/auth/v1/user',{id:fixtureRep,email:'qa@example.invalid'});
+ cy.intercept({method:'GET',pathname:'/rest/v1/profiles',middleware:true},req=>{
+  req.reply([{id:fixtureRep,role:'sales_rep'}]);
+ });
  cy.on('window:before:load',win=>win.sessionStorage.setItem('sns-estimator-cloud-session-v1',JSON.stringify({access_token:'synthetic-only',refresh_token:'fixture-refresh',expires_at:Date.now()+3600000,user:{id:fixtureRep}})));
 });
 const svg='svg.deck-canvas',canvas='.consultation-3d-frame canvas';

@@ -15,6 +15,9 @@ export const currentEstimatorHost=()=>hostOrigin;
 let hostedSession:AuthSession|null=null;
 const SESSION_KEY='sns-estimator-cloud-session-v1';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Keep in sync with the Estimator's src/app/permissions.js VALID_ROLES.
+const approvedRoles=new Set(['admin','manager','sales_rep','installer','subcontractor','marketing','office_staff']);
+const approvalMessage='Your account is waiting for admin approval. An admin must approve your account and assign a role before you can sign in.';
 type AuthSession={
  access_token:string;refresh_token:string;expires_at:number;
  user:{id:string;email?:string};
@@ -76,13 +79,24 @@ async function verifiedUser(token:string){
  if(typeof result?.id!=='string'||!uuid.test(result.id))throw Error('Your Estimator session is unavailable.');
  return {id:result.id,email:typeof result.email==='string'?result.email:undefined};
 }
+async function requireApprovedRole(token:string,userId:string){
+ const params=new URLSearchParams({select:'id,role',id:'eq.'+userId,limit:'1'});
+ const result=await decode(await fetch(URL_ROOT+'/rest/v1/profiles?'+params,{
+  headers:{apikey:PUBLISHABLE,Authorization:'Bearer '+token},cache:'no-store',
+ }));
+ if(!Array.isArray(result))throw Error('Estimator account approval could not be verified.');
+ const profile=result.find(row=>row?.id===userId);
+ if(!approvedRoles.has(profile?.role))throw Error(approvalMessage);
+}
 export async function estimatorHostSession(token:string,origin:string,stillCurrent:()=>boolean){
  const user=await verifiedUser(token);
  if(!stillCurrent())throw Error('Session changed.');
- hostOrigin=origin;
+ await requireApprovedRole(token,user.id);
+ if(!stillCurrent())throw Error('Session changed.');
  const payload=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
  const expires=Number(payload.exp)*1000;
  if(!Number.isFinite(expires)||expires<=Date.now())throw Error('Your Estimator session expired.');
+ hostOrigin=origin;
  hostedSession={access_token:token,refresh_token:'',expires_at:expires,user};
  return user;
 }
@@ -152,20 +166,29 @@ export async function findEstimatorContacts(term:string,signal:AbortSignal){
 export async function signInEstimator(email:string,password:string){
  if(!email.trim()||!password)throw new Error('Email and password required.');
  const data=await authPost('token?grant_type=password',{email:email.trim(),password});
- const session=parseSession(data);store(session);return session.user;
+ const session=parseSession(data);
+ await requireApprovedRole(session.access_token,session.user.id);
+ store(session);return session.user;
 }
 let refreshing:{token:string;request:Promise<AuthSession>}|undefined;
 async function session(){
  const saved=read();if(!saved)throw new Error('Sign in using your Estimator account.');
  if(saved===hostedSession){
   if(saved.expires_at<=Date.now())throw Error('Your Estimator session expired.');
+  await requireApprovedRole(saved.access_token,saved.user.id);
   return saved;
  }
- if(saved.expires_at>=Date.now()+60000)return saved;
+ if(saved.expires_at>=Date.now()+60000){
+  await requireApprovedRole(saved.access_token,saved.user.id);
+  return saved;
+ }
  if(refreshing?.token===saved.refresh_token)return refreshing.request;
- const request=authPost('token?grant_type=refresh_token',{refresh_token:saved.refresh_token}).then(data=>{
+ const request=authPost('token?grant_type=refresh_token',{refresh_token:saved.refresh_token}).then(async data=>{
   if(read()?.refresh_token!==saved.refresh_token)throw Error('Estimator sign-in changed. Try again.');
-  const next=parseSession(data);store(next);return next;
+  const next=parseSession(data);
+  await requireApprovedRole(next.access_token,next.user.id);
+  if(read()?.refresh_token!==saved.refresh_token)throw Error('Estimator sign-in changed. Try again.');
+  store(next);return next;
  }).catch(error=>{
   if(read()?.refresh_token===saved.refresh_token)store(null);
   throw error;
