@@ -433,8 +433,9 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
                 onChange={()=>onChange({estimatingResponse:{...project.estimatingResponse!,selectedTierId:tier.id}})}/>
               <span><strong>{tier.name}</strong><small>{tier.scope.slice(0,180)}</small></span>
               <span className="consultation-tier-totals">
-                <span><small>Cash total</small><strong>{tierAmount.format(tier.price)}</strong></span>
-                {tier.financingPrice!=null&&<span><small>Financing total</small><strong>{tierAmount.format(tier.financingPrice)}</strong></span>}
+                {tier.financingPrice!=null&&tier.financingPrice!==tier.price
+                  ? <span><small>Financing total</small><strong>{tierAmount.format(tier.financingPrice)}</strong></span>
+                  : <span><small>Cash total</small><strong>{tierAmount.format(tier.price)}</strong></span>}
               </span>
             </label>)}
             {currentTier&&<div className="consultation-accepted-scope">

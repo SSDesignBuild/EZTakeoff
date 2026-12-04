@@ -52,8 +52,9 @@ export function StudioEstimate({project,handoff}:{project:ConsultationProject;ha
   {!!rows?.length&&<table><thead><tr><th>Service</th><th>Quantity</th><th>Amount</th></tr></thead>
   <tbody>{rows.map((line,i)=><tr key={i}><td>{line.name}</td><td>{line.quantity.toLocaleString(undefined,{maximumFractionDigits:2})} {line.unit}</td><td>{usd.format(line.total)}</td></tr>)}</tbody></table>}
   {saved&&!rows?.length&&!!base?.includedOptions.length&&<ul>{base.includedOptions.map((name,i)=><li key={i}>{name}</li>)}</ul>}
-  {cash!=null&&<div className="studio-estimate-total"><strong>{live?.manual.length?'Priced services':'Cash total'}</strong><strong>{usd.format(cash)}</strong></div>}
-  {financed!=null&&financed!==cash&&<div className="studio-estimate-total"><span>Financing total</span><span>{usd.format(financed)}</span></div>}
+  {financed!=null&&financed!==cash
+    ? <div className="studio-estimate-total"><strong>Financing total</strong><strong>{usd.format(financed)}</strong></div>
+    : cash!=null&&<div className="studio-estimate-total"><strong>{live?.manual.length?'Priced services':'Cash total'}</strong><strong>{usd.format(cash)}</strong></div>}
   {!!live?.manual.length&&<details><summary>Items to price ({live.manual.length})</summary><ul>{live.manual.map((x,i)=><li key={i}>{x}</li>)}</ul></details>}
   {error?<p role="status">{error} <button className="ghost-btn" onClick={()=>retry(n=>n+1)}>Refresh</button></p>:
     !saved&&!live&&<p>{embedded?'Loading Estimator pricing…':'Open this design in Estimator for current pricing.'}</p>}
