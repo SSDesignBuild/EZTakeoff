@@ -117,6 +117,39 @@ function framedOpenings({w,h,luma}:ReturnType<typeof wallRaster>){
  return merged;
 }
 
+/** Only propose steps when a detected door has a broad neutral landing and
+ * several coherent horizontal tread edges below its sill. Ambiguous grade
+ * stays unmodeled and remains editable in the Studio. */
+export function visibleEntrySteps(p:PhotoPixels,draft:PhotoHouse,door:PhotoHouse['openings'][number]['box']):number{
+ const project=photoHomography(draft.quad),u=(door.left+door.right)/2;
+ const sill=project(u,door.bottom),left=project(door.left,door.bottom),right=project(door.right,door.bottom);
+ const doorPixels=Math.abs(right.x-left.x)*p.width;
+ if(doorPixels<8)return 0;
+ const wallPixels=(Math.abs(draft.quad[3].y-draft.quad[0].y)+Math.abs(draft.quad[2].y-draft.quad[1].y))*p.height/2;
+ const x0=Math.max(2,Math.round(sill.x*p.width-doorPixels*1.25));
+ const x1=Math.min(p.width-3,Math.round(sill.x*p.width+doorPixels*1.25));
+ const y0=Math.max(3,Math.round(sill.y*p.height+3));
+ const y1=Math.min(p.height-4,Math.round(y0+Math.max(28,wallPixels*.85)));
+ if(x1-x0<16||y1-y0<24)return 0;
+ const rows:{tone:number;neutral:number}[]=[];
+ for(let y=y0;y<=y1;y+=2){let tone=0,neutral=0,n=0;
+  for(let x=x0;x<=x1;x+=3){const i=(y*p.width+x)*4,r=p.data[i],g=p.data[i+1],b=p.data[i+2];
+   const v=.21*r+.72*g+.07*b;tone+=v;
+   if(v>125&&v<225&&Math.max(r,g,b)-Math.min(r,g,b)<43&&r>=g-8&&g>=b-9)neutral++;
+   n++;
+  }
+  rows.push({tone:tone/n,neutral:neutral/n});
+ }
+ const concrete=rows.filter(row=>row.neutral>.54).length/rows.length;
+ if(concrete<.30)return 0;
+ let edges=0,last=-10;
+ for(let i=2;i<rows.length-2;i++){
+  const delta=Math.abs(rows[i+1].tone-rows[i-1].tone);
+  if(delta>11&&delta>=Math.abs(rows[i].tone-rows[i-2].tone)&&delta>=Math.abs(rows[i+2].tone-rows[i].tone)&&i-last>=4){edges++;last=i;}
+ }
+ return edges>=3?3:0;
+}
+
 export function scalePhotoDraft(p:PhotoPixels,draft:PhotoHouse):PhotoHouse{
  const aspect=facadeAspect(p,draft.quad),nominalHeight=10,nominalWidth=nominalHeight*aspect;
  const raster=wallRaster(p,draft.quad,aspect);
@@ -145,5 +178,6 @@ export function scalePhotoDraft(p:PhotoPixels,draft:PhotoHouse):PhotoHouse{
  const entrance=openings.find(o=>o.kind==='door')?.box;
  const depth=draft.depth===12&&(draft.roof==='ridge-parallel'||draft.roof==='hip')?rounded(Math.max(12,Math.min(50,width*.55))):draft.depth;
  return {...draft,width,height,depth,rise:rounded(draft.rise*width/draft.width),scaleSource:source,openings,
+  ...(entrance&&draft.entrySteps===undefined?{entrySteps:visibleEntrySteps(p,draft,entrance)}:{}),
   ...(entrance?{attachmentStation:(entrance.left+entrance.right)/2}:{})};
 }

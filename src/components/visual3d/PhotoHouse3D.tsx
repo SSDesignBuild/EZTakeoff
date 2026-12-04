@@ -42,17 +42,52 @@ function useStoneTexture(h:PhotoHouse,url:string|null){
   const img=new Image();
   img.onload=()=>{
    if(!active)return;
-   const left=h.quad[3],right=h.quad[2],u=.16;
-   const sx=(left.x+(right.x-left.x)*u)*img.naturalWidth;
-   const sy=(left.y+(right.y-left.y)*u+.003)*img.naturalHeight;
-   const sw=(right.x-left.x)*.16*img.naturalWidth,sh=Math.min(img.naturalHeight-sy,.055*img.naturalHeight);
-   if(sw<20||sh<12)return;
-   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
-   const ctx=canvas.getContext('2d');if(!ctx)return;
-   ctx.drawImage(img,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
-   texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
-   texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.anisotropy=4;
-   setPhoto({key,texture});
+   try{
+    // A facade trace commonly ends at the siding/veneer boundary. Extrapolate
+    // its homography by the selected veneer height, then choose a masonry
+    // patch on a flank away from the door, landing and stairs. Reject lawn.
+    const scale=Math.min(1,2048/Math.max(img.naturalWidth,img.naturalHeight));
+    const source=document.createElement('canvas');source.width=Math.round(img.naturalWidth*scale);source.height=Math.round(img.naturalHeight*scale);
+    const sourceContext=source.getContext('2d',{willReadFrequently:true});if(!sourceContext)return;
+    sourceContext.drawImage(img,0,0,source.width,source.height);
+    const pixels=sourceContext.getImageData(0,0,source.width,source.height).data,project=photoHomography(h.quad);
+    const patchWidth=.16,stoneBand=Math.min(.15,(h.stonePlinthFt??1.5)/h.height*.75);
+    const sample=(u:number,v:number)=>{
+     const p=project(u,v),x=Math.round(p.x*(source.width-1)),y=Math.round(p.y*(source.height-1));
+     if(x<0||x>=source.width||y<0||y>=source.height)return null;
+     const i=(y*source.width+x)*4;return [pixels[i],pixels[i+1],pixels[i+2]];
+    };
+    let best:{u:number;score:number}|null=null;
+    for(const u of [.06,.18,.66,.78]){
+     if(retainedOpenings(h).some(o=>o.kind==='door'&&u<o.box.right+.10&&u+patchWidth>o.box.left-.10))continue;
+     let n=0,rs=0,gs=0,bs=0,l=0,l2=0,bright=0,brightStripes=0;
+     for(let x=0;x<36;x++){let columnBright=0;
+      for(let y=0;y<16;y++){
+       const color=sample(u+patchWidth*x/35,1.012+stoneBand*y/15);
+       if(!color)continue;
+       const [r,g,b]=color,v=(r+g+b)/3;rs+=r;gs+=g;bs+=b;l+=v;l2+=v*v;if(v>205){bright++;columnBright++;}n++;
+      }
+      if(columnBright>11)brightStripes++;
+     }
+     if(n<480)continue;
+     const r=rs/n,g=gs/n,b=bs/n,mean=l/n,variation=Math.sqrt(Math.max(0,l2/n-mean*mean));
+     const score=variation-Math.abs(mean-128)*.2-(bright/n)*35-brightStripes*6-
+      Math.max(0,g-r)*2-Math.max(0,b-g)*2-(u>.5?5:0);
+     if(r>70&&r<195&&r-g>2&&g-b>2&&variation>11&&(!best||score>best.score))best={u,score};
+    }
+    if(!best)return;
+    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
+    const ctx=canvas.getContext('2d');if(!ctx)return;
+    const patch=ctx.createImageData(canvas.width,canvas.height);
+    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){
+     const color=sample(best.u+patchWidth*x/(canvas.width-1),1.012+stoneBand*y/(canvas.height-1));
+     const i=(y*canvas.width+x)*4;patch.data.set(color??[168,160,144],i);patch.data[i+3]=255;
+    }
+    ctx.putImageData(patch,0,0);
+    texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+    texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.anisotropy=4;
+    setPhoto({key,texture});
+   }catch{setPhoto(null);}
   };
   localPhotoDigest(url).then(hash=>{if(active&&hash===h.photoDigest)img.src=url;}).catch(()=>{});
   return ()=>{active=false;texture?.dispose();};
@@ -121,6 +156,20 @@ export function metalSeamSegments(h:PhotoHouse,depthSign:number):[Vertex,Vertex]
    if(Math.hypot(b[1]-a[1],b[2]-a[2])>.2)seams.push([a,b]);
    if(Math.hypot(d[1]-c[1],d[2]-c[2])>.2)seams.push([c,d]);
   }
+  if(h.roof==='hip')for(let side=0;side<2;side++){
+   const eaveX=side?right+o:left-o,ridgeX=side?right-run:left+run;
+   for(let along=1.5;along<depthFt+o*2-.2;along+=1.5){
+    const zAt=front+(back-front)*along/(depthFt+o*2);
+    const fraction=Math.max(0,1-Math.abs((zAt-ridge)/(back-front)*2));
+    if(fraction<.08)continue;
+    const eaveY=(frontY+backY)/2;
+    const a:Vertex=[eaveX,eaveY+.045,zAt];
+    // Both hip ends have a planar rise from their eave to the ridge. Metal
+    // panels run up that plane, perpendicular to the end eave.
+    const b:Vertex=[eaveX+(ridgeX-eaveX)*fraction,a[1]+(h.height+h.rise-eaveY)*fraction,zAt];
+    if(Math.abs(b[0]-a[0])>.2)seams.push([a,b]);
+   }
+  }
  }
  return seams;
 }
@@ -135,8 +184,9 @@ function EntrySteps({house,depthSign,stoneMap}:{house:PhotoHouse;depthSign:numbe
  const door=retainedOpenings(house).find(o=>o.kind==='door'),count=house.entrySteps??0;
  if(!door||count<1)return null;
  const opening=facadeOpening(house,door.box),x=(opening.left+opening.right)/2;
- const top=Math.max(.5,opening.bottom),width=Math.min(12,Math.max(5,opening.right-opening.left+3));
- const projection=Math.min(5,Math.max(2.5,top*1.5)),tread=.95,outward=-depthSign;
+ const top=Math.max(.5,opening.bottom),doorWidth=opening.right-opening.left;
+ const width=Math.min(12,Math.max(7,doorWidth*2.2)),stairWidth=Math.min(5,Math.max(3,doorWidth+.8));
+ const projection=Math.min(5,Math.max(3.5,top*2.1)),tread=.95,outward=-depthSign;
  return <group name="measured-photo-entry-steps">
   <mesh name="entry-landing-stone-base" position={[x,top/2,outward*projection/2]} castShadow receiveShadow>
    <boxGeometry args={[width,top,projection]}/><meshStandardMaterial map={stoneMap} roughness={.96}/>
@@ -147,7 +197,7 @@ function EntrySteps({house,depthSign,stoneMap}:{house:PhotoHouse;depthSign:numbe
   {Array.from({length:count},(_,i)=>{
    const height=top*(count-i)/(count+1);
    return <mesh key={i} name="entry-concrete-step" position={[x,height/2,outward*(projection+(i+.5)*tread)]} castShadow receiveShadow>
-    <boxGeometry args={[Math.max(3,width-.6),height,tread+.04]}/><meshStandardMaterial color="#c7c5bd" roughness={.91}/>
+    <boxGeometry args={[stairWidth,height,tread+.04]}/><meshStandardMaterial color="#c7c5bd" roughness={.91}/>
    </mesh>;
   })}
  </group>;
@@ -181,7 +231,7 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
  const face=(out:number[],a:Vertex,b:Vertex,c:Vertex,d:Vertex)=>out.push(...a,...b,...c,...a,...c,...d);
  const tiled=(tex:number[],points:Vertex[],axis:'x'|'z')=>{for(const p of points)tex.push((axis==='x'?p[0]:p[2])/4,p[1]/4);};
  const sidingFace=(a:Vertex,b:Vertex,c:Vertex,d:Vertex,axis:'x'|'z')=>{face(walls,a,b,c,d);tiled(wallsUV,[a,b,c,a,c,d],axis);};
- const stoneFace=(a:Vertex,b:Vertex,c:Vertex,d:Vertex,axis:'x'|'z')=>{face(stone,a,b,c,d);for(const p of [a,b,c,a,c,d])stoneUV.push((axis==='x'?p[0]:p[2])/4,p[1]);};
+ const stoneFace=(a:Vertex,b:Vertex,c:Vertex,d:Vertex,axis:'x'|'z')=>{face(stone,a,b,c,d);for(const p of [a,b,c,a,c,d])stoneUV.push((axis==='x'?p[0]:p[2])/Math.max(3,h.width*.16),p[1]/Math.max(.1,plinth));};
  const cladFace=(a:Vertex,b:Vertex,c:Vertex,d:Vertex,axis:'x'|'z')=>{
   if(!plinth){sidingFace(a,b,c,d,axis);return;}
   const lowerA:[number,number,number]=[a[0],plinth,a[2]],lowerB:[number,number,number]=[b[0],plinth,b[2]];
@@ -251,7 +301,7 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
    const eave=h.height-h.rise*o/Math.max(.1,depthFt/2);
    roofFace([x-o,eave,front],[end+o,eave,front],[end-run,top,ridge],[x+run,top,ridge]);
    roofFace([x+run,top,ridge],[end-run,top,ridge],[end+o,eave,back],[x-o,eave,back]);
-   const roofTriangle=(a:Vertex,b:Vertex,c:Vertex)=>{roof.push(...a,...b,...c);for(const p of [a,b,c])roofUV.push(p[0]/4,p[2]/4);};
+   const roofTriangle=(a:Vertex,b:Vertex,c:Vertex)=>{roof.push(...a,...b,...c);for(const p of [a,b,c])roofUV.push(p[2]/4,p[0]/4);};
    roofTriangle([x-o,eave,front],[x+run,top,ridge],[x-o,eave,back]);
    roofTriangle([end+o,eave,back],[end-run,top,ridge],[end+o,eave,front]);
    cladFace([x,0,z],[end,0,z],[end,h.height,z],[x,h.height,z],'x');
@@ -309,7 +359,7 @@ export function PhotoHouse3D({house,photoUrl,depthSign=-1,depth,repairUrl=null}:
   {meshes.stone.getAttribute('position').count>0&&<mesh name="stone-house-plinth" geometry={meshes.stone} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} map={photographedStone??stoneMap} roughness={.97}/></mesh>}
   {meshes.side.getAttribute('position').count>0&&<mesh name="calibrated-side-wall" geometry={meshes.side} castShadow receiveShadow><meshStandardMaterial key={side?'textured':'procedural'} side={THREE.DoubleSide} map={side??sideFallback} roughness={.95}/></mesh>}
   <mesh name="photo-house-upper" geometry={meshes.upper} castShadow receiveShadow><meshStandardMaterial key={upper?'textured':'procedural'} side={THREE.DoubleSide} map={upper??upperFallback} roughness={.94}/></mesh>
-  <mesh name="textured-house-roof" geometry={meshes.roof} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} map={roofMap} roughness={house.roofMaterial==='metal'?.65:.94} metalness={house.roofMaterial==='metal'?.12:0}/></mesh>
+  <mesh name="textured-house-roof" geometry={meshes.roof} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} map={roofMap} roughness={house.roofMaterial==='metal'?.72:.94} metalness={house.roofMaterial==='metal'?.08:0}/></mesh>
   {trims.map(([from,to],i)=><RoofTrim key={i} from={from} to={to}/>)}
   {seams.map(([from,to],i)=><MetalSeam key={i} from={from} to={to} color={house.roofColor??'#535657'}/>)}
   <EntrySteps house={house} depthSign={depthSign} stoneMap={photographedStone??stoneMap}/>

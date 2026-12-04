@@ -28,7 +28,8 @@ const roofFixture=(hip,metal,stone)=>{
  const width=360,height=240,data=new Uint8ClampedArray(width*height*4);
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
   let rgb=[205,215,228];
-  const roofTop=hip?130-45*Math.min(1,Math.max(0,(x-30)/90),Math.max(0,(330-x)/90)):85;
+  const roofTop=hip==='one-end'?130-45*Math.min(1,Math.max(0,(330-x)/90)):
+   hip?130-45*Math.min(1,Math.max(0,(x-30)/90),Math.max(0,(330-x)/90)):85;
   if(x>=30&&x<=330&&y>=roofTop&&y<130)rgb=metal?(x%14<2?[100,111,128]:[70,80,95]):[135,135,135];
   if(x>=30&&x<=330&&y>=130&&y<200)rgb=metal?[215,220,225]:[160,160,160];
   if(stone&&x>=30&&x<=330&&y>=200&&y<222)rgb=[125+x%17,106+x%13,80+x%11];
@@ -39,8 +40,11 @@ const roofFixture=(hip,metal,stone)=>{
   {x:330/width,y:200/height},{x:30/width,y:200/height}];
  return photoHouse.photoHouseFromPixels({width,height,data},0,20,corners);
 };
-const metalHip=roofFixture(true,true,true),shingleGable=roofFixture(false,false,false);
+const metalHip=roofFixture(true,true,true),partialHip=roofFixture('one-end',true,true),
+ metalGable=roofFixture(false,true,true),shingleGable=roofFixture(false,false,false);
 assert.equal(metalHip.roof,'hip');assert.equal(metalHip.roofMaterial,'metal');assert.equal(metalHip.stonePlinthFt,1.5);
+assert.equal(partialHip.roof,'hip','A visible hip end may suffice when a connected roof obscures the other');
+assert.equal(metalGable.roof,'ridge-parallel','Standing-seam material alone does not create a hip');
 assert.equal(shingleGable.roof,'ridge-parallel');assert.equal(shingleGable.roofMaterial,'shingle');assert.equal(shingleGable.stonePlinthFt,0);
 console.log('PASS continuous roof silhouette, standing-seam cue and warm stone band produce conservative editable photo defaults.');
 const part=photoHouse.splitHouseSection(generated,.60);part.sections[1].keep=false;
@@ -120,8 +124,16 @@ for(const sign of [-1,1]){
  assert.equal(stone.count,geo.stone.getAttribute('uv').count);
  assert.ok(roof.count>=18,'A hip roof needs front, rear, and two end planes');
  assert.equal(geo.upper.getAttribute('position').count,0);
+ const roofUv=geo.roof.getAttribute('uv');
+ for(let i=12;i<18;i++)assert.ok(Math.abs(roofUv.getX(i)-roof.getZ(i)/4)<1e-5,
+  'Hip end metal texture runs across the end eave, so panel lines climb its slope');
+ const stoneUv=geo.stone.getAttribute('uv');
+ assert.ok(Array.from({length:stoneUv.count},(_,i)=>stoneUv.getY(i)).some(v=>Math.abs(v-1)<1e-6),
+  'Stone veneer uses one vertical course over its modeled height');
  assert.ok(metalSeamSegments(h,sign).length>10,'Metal roof ribs follow the actual slopes');
  for(const [a,b] of metalSeamSegments(h,sign))assert.ok(a.every(Number.isFinite)&&b.every(Number.isFinite));
+ assert.ok(metalSeamSegments(h,sign).some(([a,b])=>Math.abs(a[0]-b[0])>.2&&Math.abs(a[2]-b[2])<1e-6),
+  'Hip end receives standing seams perpendicular to its eave');
  Object.values(geo).forEach(mesh=>mesh.dispose());
 }
 assert.equal(photoHouse.readPhotoHouse({...model,roofMaterial:'unknown'}),null);
@@ -194,6 +206,24 @@ for(const sign of [-1,1]){
 console.log('PASS calibrated private depth deplanes perspective and displaces measured front and side facades. Digest mismatch stays flat; section ends, opening jambs, masks, roof, back walls, and drawing coordinates stay fixed.');
 
 const {scalePhotoDraft}=load('src/lib/housePhotoScale');
+const {visibleEntrySteps}=load('src/lib/housePhotoScale');
+{
+ const width=240,height=180,door={left:.45,right:.55,top:.2,bottom:.8};
+ const q=[{x:.1,y:.2},{x:.9,y:.2},{x:.9,y:.7},{x:.1,y:.7}];
+ const entry={...generated,quad:q};
+ const scene=(steps)=>{const data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   let color=[74,119,63];
+   if(y<113)color=[214,217,211];
+   if(x>=90&&x<=150&&y>=113&&y<=171&&steps)color=[188,187,181];
+   if(x>=90&&x<=150&&steps&&[134,145,158].some(edge=>y>=edge&&y<edge+3))color=[126,125,120];
+   data.set([...color,255],4*(y*width+x));
+  }
+  return {width,height,data};
+ };
+ assert.equal(visibleEntrySteps(scene(true),entry,door),3,'Visible neutral landing and tread edges propose three steps');
+ assert.equal(visibleEntrySteps(scene(false),entry,door),0,'Grass below a door does not invent entry steps');
+}
 function cueImage(draw){
  const width=360,height=192,data=new Uint8ClampedArray(width*height*4);
  for(let y=0;y<height;y++)for(let x=0;x<width;x++)data.set([...draw(x,y),255],4*(y*width+x));

@@ -136,15 +136,22 @@ function roofAppearance(p:PhotoPixels,q:PhotoPoint[],profile:ReturnType<typeof f
   const scores=Array.from({length:37},(_,i)=>sample(i+2,drop((i+2)/40))).sort((a,b)=>a-b);
   return {mean:scores.reduce((sum,v)=>sum+v,0)/scores.length,median:scores[18],positive:scores.filter(v=>v>8).length};
  };
- let parallel={mean:-Infinity,median:0,positive:0},hip={mean:-Infinity,median:0,positive:0};
+ let parallel={mean:-Infinity,median:0,positive:0},hip={mean:-Infinity,median:0,positive:0},oneEnd={mean:-Infinity,median:0,positive:0};
  if(dy>=18)for(let drop=dy*.7;drop<=dy*1.3;drop+=3){
   const level=quality(()=>drop);if(level.mean>parallel.mean)parallel=level;
+  // A connected roof or trees may obscure one hip end. A coherent slope on
+  // either outer quarter can still distinguish it from a level gable ridge.
+  for(let cut=.18;cut<=.42;cut+=.03){
+   const left=quality(u=>drop*Math.min(1,u/cut));
+   const right=quality(u=>drop*Math.min(1,(1-u)/cut));
+   if(left.mean>oneEnd.mean)oneEnd=left;
+   if(right.mean>oneEnd.mean)oneEnd=right;
+  }
   for(let left=.15;left<=.45;left+=.025)for(let right=.55;right<=.85;right+=.025){
    const fitted=quality(u=>drop*Math.min(1,u/left,(1-u)/(1-right)));
    if(fitted.mean>hip.mean)hip=fitted;
   }
  }
- const roof=hip.mean>parallel.mean+3&&hip.median>10&&hip.positive>=20?'hip' as const:profile.roof;
  // Cool dark metal with regularly spaced transverse intensity edges is a
  // high-confidence standing-seam cue; ambiguous coverings remain editable.
  const start=Math.floor(at(.2)),end=Math.ceil(at(.8)),edge:number[]=[];
@@ -164,6 +171,9 @@ function roofAppearance(p:PhotoPixels,q:PhotoPoint[],profile:ReturnType<typeof f
  }
  const roofMaterial=tone[0]<130&&tone[2]-tone[0]>8&&tone[2]-tone[1]>5&&
   edgeMean>6&&periodic>.16?'metal' as const:'shingle' as const;
+ const roof=hip.mean>parallel.mean+3&&hip.median>10&&hip.positive>=20||
+  roofMaterial==='metal'&&oneEnd.mean>parallel.mean+2&&oneEnd.median>10&&oneEnd.positive>=20?
+  'hip' as const:profile.roof;
  const points=[.08,.16,.24,.32,.6,.68,.76,.84].map(u=>{
   const bottom=(q[3].y+(q[2].y-q[3].y)*u)*p.height,x=at(u);
   return {wall:average(x,bottom-p.height*.10),below:average(x,bottom+p.height*.02)};
