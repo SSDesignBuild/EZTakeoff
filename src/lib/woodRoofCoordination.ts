@@ -2,6 +2,8 @@ import type { WoodRoofPlan, WoodSolid, WoodValues, WoodPoint } from './woodRoofM
 import type { MaterialItem } from './types';
 import type { RenaissanceWallMeasure, ReceiverSurfaces } from './renaissanceCoverWallLayout';
 import {buildDeckModel,buildLowerTierDeckModel} from './deckModel';
+import {measureInsetWoodRoom,woodRoomSetbacks} from './woodPartialRoom';
+import type {CornerFramePiece,WallPoint} from './enclosurePerimeter';
 import type { ScreenDoorWall } from './pcaScreenDoorGeometry';
 import { makeConsultationProject, type ConsultationProject } from './consultationProject';
 import { screenRunPieces, screenWallMaterials, screenEntriesForRun } from './screenWallScope';
@@ -25,7 +27,7 @@ function jsonObject(raw:unknown):Record<string,unknown>{try{const o=JSON.parse(S
 type Side='front'|'rear'|'left'|'right';
 export interface WoodAccessoryPosition {id:string;x:number;z:number;postId?:string;face?:'left'|'right'|'front'|'rear'}
 export interface WoodOutlet {id:string;postId:string;position:WoodPoint;yaw:number;sizeFt:WoodPoint;}
-export interface WoodCoordination {gableOpenings:WoodGableOpening[];editorRuns:RenaissanceWallMeasure[];runs:RenaissanceWallMeasure[];screenRuns:RenaissanceWallMeasure[];eliteRuns:RenaissanceWallMeasure[];project:ConsultationProject;fixtures:LightingFixture[];outlets:WoodOutlet[];parts:WoodSolid[];materials:MaterialItem[];issues:string[];notes:string[];}
+export interface WoodCoordination {corners:CornerFramePiece[];gableOpenings:WoodGableOpening[];editorRuns:RenaissanceWallMeasure[];runs:RenaissanceWallMeasure[];screenRuns:RenaissanceWallMeasure[];eliteRuns:RenaissanceWallMeasure[];project:ConsultationProject;fixtures:LightingFixture[];outlets:WoodOutlet[];parts:WoodSolid[];materials:MaterialItem[];issues:string[];notes:string[];}
 export const GABLE_INFILL=['open','screen','fixed-glazing','siding','lap-siding','fiber-cement','cedar','tongue-groove','coil'] as const;
 type Infill=typeof GABLE_INFILL[number];
 export interface WoodGableOpening {id:string;end:Side;areaSqFt:number;infill:Infill|'follow-wall';canFollowWall:boolean;kind:'gable'|'upper';outline:WoodPoint[];}
@@ -38,7 +40,8 @@ export function readWoodCoordination(values:WoodValues){
  const finish=str(values.woodEnclosureColor,'White');
  const defaultClosure=values.woodCeilingPlane!=='sloped'&&['tongue-groove','vinyl-beadboard'].includes(String(values.woodCeiling))?'siding':'open';
  const openingFinishes=jsonObject(values.woodGableOpeningFinishes);
- return {sides:[...new Set(requestedSides)],finish:finish in COLORS?finish as keyof typeof COLORS:'White' as const,
+ const setbacks=woodRoomSetbacks(values);
+ return {...(setbacks?{setbacks}:{}),sides:[...new Set(requestedSides)],finish:finish in COLORS?finish as keyof typeof COLORS:'White' as const,
   doorBay:str(values.woodEnclosureDoorBay,'none'),doorPercent:num(values.woodEnclosureDoorPercent,50,0,100),maxScreenBayIn:num(values.woodScreenBayIn,48,12,96),
   eliteSystem:values.woodEliteSystem==='2-nonthermal'?'2-nonthermal' as const:'3-thermal' as const,
   kickFt:num(values.woodEnclosureKickFt,2,0,3),mainHeadFt:num(values.woodSunroomMainHeadFt,7,5,14),
@@ -56,10 +59,10 @@ export function readWoodCoordination(values:WoodValues){
 }
 /** Exact post faces (including the modeled wraps) delimit each opening. Never
  * use the roof's outside overhang width as the room opening. */
-export function measuredWoodWallRuns(values:WoodValues,m:Pick<WoodRoofPlan,'config'|'parts'|'faces'>){
- const c=m.config,d=readWoodLayers(values),issues:string[]=[],runs:RenaissanceWallMeasure[]=[];
- if(!m.faces.length)return {runs,issues:['Unsupported attachment: enclosure measurements withheld until actual attachment geometry is supplied.']};
- const posts=m.parts.filter(p=>p.kind==='post').map(p=>({...bounds(p),id:p.id,seatY:p.postSeatY}));if(!posts.length)return {runs,issues};
+export function measuredWoodWallRuns(values:WoodValues,m:Pick<WoodRoofPlan,'config'|'parts'|'faces'>,outerFrame=false){
+ const c=m.config,d=readWoodLayers(values),issues:string[]=[],runs:RenaissanceWallMeasure[]=[],corners:CornerFramePiece[]=[];
+ if(!m.faces.length)return {runs,corners,issues:['Unsupported attachment: enclosure measurements withheld until actual attachment geometry is supplied.']};
+ const posts=m.parts.filter(p=>p.kind==='post').map(p=>({...bounds(p),id:p.id,seatY:p.postSeatY}));if(!posts.length)return {runs,corners,issues};
  const wrap=c.postWrap==='none'?0:ft(c.postWrap==='coil'?Math.min(d.wrapThicknessIn,.032):d.wrapThicknessIn);
  const beamWrap=c.beamWrap==='none'?0:ft(c.beamWrap==='coil'?Math.min(d.wrapThicknessIn,.032):d.wrapThicknessIn);
  const ceiling=woodCeilingSurface(c,m.faces,m.parts,d);
@@ -96,6 +99,27 @@ export function measuredWoodWallRuns(values:WoodValues,m:Pick<WoodRoofPlan,'conf
    runs.push({id:`${side}:bay-${i+1}` as ScreenDoorWall,from:point(s.start),to:point(s.end),widthFt:s.end-s.start,bottomY:c.baseY,topFrom:s.headA,topTo:s.headB,receiverSurfaces});
   });
  }
+ const setbacks=!outerFrame&&c.enclosure!=='none'&&woodRoomSetbacks(values);
+ if(setbacks){
+  const outerRuns=[...runs],settings=readWoodCoordination(values),columns:WallPoint[]=cx.map((x,i)=>[x,cz[i]]);
+  const postHalf=(posts[0].hi[0]-posts[0].lo[0])/2+wrap;
+  const beams=m.parts.filter(p=>['beam','ridge','transfer-beam','ledger','existing-bearing'].includes(p.kind)).map(bounds);
+  const roomHead=(x:number,z:number)=>{
+   let top=Math.min(ceilingAt(x,z),planeAt(x,z));
+   for(const beam of beams)if(x>=beam.lo[0]-EPS&&x<=beam.hi[0]+EPS&&z>=beam.lo[2]-EPS&&z<=beam.hi[2]+EPS)top=Math.min(top,beam.lo[1]-beamWrap);
+   for(const r of outerRuns){
+    const dx=(r.to[0]-r.from[0])/r.widthFt,dz=(r.to[1]-r.from[1])/r.widthFt;
+    const s=(x-r.from[0])*dx+(z-r.from[1])*dz;
+    if(Math.abs((x-r.from[0])*dz-(z-r.from[1])*dx)<.001&&s>=-postHalf-EPS&&s<=r.widthFt+postHalf+EPS)
+     top=Math.min(top,r.topFrom+(r.topTo-r.topFrom)*clamp(s/r.widthFt,0,1));
+   }
+   return top;
+  };
+  const savedSystem=jsonObject(values.woodEliteSettings).roomSystem;
+  const measured=measureInsetWoodRoom(values,m,setbacks,columns,postHalf,settings.sides,
+   savedSystem==='2-nonthermal'||savedSystem==='3-thermal'?savedSystem:settings.eliteSystem,roomHead);
+  runs.splice(0,runs.length,...measured.runs);corners.push(...measured.corners);issues.push(...measured.issues);
+ }
  if(c.enclosure!=='none'&&c.base==='deck'&&values.deckShape){
   const deck=values.woodDeckTier==='lower'?buildLowerTierDeckModel(values):buildDeckModel(values);
   const edgeOffset=Math.max(...posts.map(p=>Math.max(p.hi[0]-p.lo[0],p.hi[2]-p.lo[2])))/2+.02;
@@ -116,7 +140,7 @@ export function measuredWoodWallRuns(values:WoodValues,m:Pick<WoodRoofPlan,'conf
    }
   }
  }
- return {runs,issues};
+ return {runs,corners,issues};
 }
 
 function prism(a:WoodPoint[],b:WoodPoint[]){const n=a.length;return {vertices:[...a,...b],faces:[Array.from({length:n},(_,i)=>n-1-i),Array.from({length:n},(_,i)=>n+i),...a.map((_,i)=>[i,(i+1)%n,(i+1)%n+n,i+n])]};}
@@ -279,7 +303,8 @@ export function planWoodCoordination(values:WoodValues,m:Pick<WoodRoofPlan,'conf
   const flat=trim.ceilingPlane==='flat';
   const levelHead=woodCeilingSurface(c,m.faces,m.parts,{...trim,ceilingPlane:'flat',ceilingDropIn:0})!.bottomAt(c.x,c.z);
   const beamFaces=m.parts.filter(part=>part.kind==='beam').map(bounds);
-  for(const r of wallResult.runs){
+  const exteriorRuns=d.setbacks?measuredWoodWallRuns(values,m,true).runs:wallResult.runs;
+  for(const r of exteriorRuns){
    const side=r.id.split(':')[0] as Side;
    const alongSide=side==='left'||side==='right';
    if(!flat&&!alongSide)continue;
@@ -368,7 +393,10 @@ export function planWoodCoordination(values:WoodValues,m:Pick<WoodRoofPlan,'conf
   project.eliteSunroom=settings;runs=runs.filter(r=>!!settings.walls[r.id]&&!blockedIds.has(r.id));
   if(runs.length){const elite=eliteSunroomTakeoff(project,runs);materials.push(...elite.estimate.materials.map(p=>({...p,category:'Wood roof / Elite / '+p.category})));issues.push(...elite.dimensionWarnings,...(elite.estimate.validationIssues??[]));notes.push(...elite.estimate.orderNotes);}
  }
- if(c.enclosure==='screen'&&runs.length){const result=screenWallMaterials(project,runs,[],c.baseY);materials.push(...result.materials.map(p=>({...p,category:'Wood roof / screen / '+p.category})));issues.push(...result.issues);}
+ if(runs.length&&(c.enclosure==='screen'||wallResult.corners.length)){
+  const result=screenWallMaterials(project,c.enclosure==='screen'?runs:[],wallResult.corners,c.baseY);
+  materials.push(...result.materials.map(p=>({...p,category:'Wood roof / '+(c.enclosure==='screen'?'screen':'Elite')+' / '+p.category})));issues.push(...result.issues);
+ }
  const gableTimbers=gable.parts.filter(p=>p.kind==='gable-detail');
  for(const panel of gable.parts.filter(p=>p.kind==='gable-infill'))row(panel.description,'gable infill',panel.areaSqFt??0,'sq ft','Net face area between timbers',panel.id+'; confirm panel stock, frame deductions and fastening.',panel.color);
  for(const p of gable.parts.filter(p=>p.kind==='beam-wrap'||p.kind==='post-wrap'))row(p.description,'gable finish wraps',p.areaSqFt??0,'sq ft','Net face area',p.id+'; confirm trim stock and seam detail.',p.color);
@@ -379,7 +407,7 @@ export function planWoodCoordination(values:WoodValues,m:Pick<WoodRoofPlan,'conf
  row(d.electrical.outletSku||'Weather-protected receptacle assembly allowance','electrical review',electrical.outlets.length,'ea','Measured post stations',electrical.outlets.map(o=>o.id+' @ '+o.postId).join(', ')+'; specify exact device, cover, box and circuit.');
  for(const sku of [d.electrical.outletBox,d.electrical.outletCover])if(sku)row(sku,'electrical review',electrical.outlets.length,'ea','One selected component per placed receptacle','Confirm weather exposure and product fit.');
  if(d.electrical.mountFastener&&d.electrical.mountFasteners)row(d.electrical.mountFastener,'electrical review',(electrical.fixtures.length+electrical.outlets.length)*d.electrical.mountFasteners,'ea',`${d.electrical.mountFasteners} selected fasteners per placed station`,'Candidate quantity only. Confirm fixture-specific fastening and substrate.');
- return {gableOpenings:gable.openings,editorRuns,runs,screenRuns:c.enclosure==='screen'?runs:[],eliteRuns:c.enclosure==='sunroom'?runs:[],project,fixtures:electrical.fixtures,outlets:electrical.outlets,parts:gable.parts,materials,issues:[...new Set(issues)],notes};
+ return {corners:wallResult.corners,gableOpenings:gable.openings,editorRuns,runs,screenRuns:c.enclosure==='screen'?runs:[],eliteRuns:c.enclosure==='sunroom'?runs:[],project,fixtures:electrical.fixtures,outlets:electrical.outlets,parts:gable.parts,materials,issues:[...new Set(issues)],notes};
 }
 export function woodRunEntry(run:RenaissanceWallMeasure,coord:WoodCoordination){
  if(coord.screenRuns.some(r=>r.id===run.id)){const pct=screenEntriesForRun(coord.project,run,coord.screenRuns);const layout=screenRunPieces(run,run.bottomY,false,0,pct);return layout.opening?{start:layout.opening.startFt,end:layout.opening.endFt,height:80/12}:null;}

@@ -9,7 +9,7 @@ assert.equal(parcelStreet('319 Test Street, Murfreesboro, TN'),'319 TEST ST');
  global.fetch=async url=>{
    urls.push(String(url));
    return {ok:true,json:async()=>String(url).includes('/query?')?{features:[
-    {properties:{GISLINK:'TEST',FormattedLocation:'319 TEST ST',STREETADDRESS:null,ADDRESS:'TEST ST 319',CITY:'MURFREESBORO',MODIFYDATE:1704067200000},geometry:{type:'Polygon',coordinates:[[[-86,36],[-86.001,36],[-86.001,36.001],[-86,36.001],[-86,36]]]}},
+    {properties:{GISLINK:'TEST',FormattedLocation:'319 TEST ST',STREETADDRESS:null,ADDRESS:'TEST ST 319',CITY:String(url).startsWith(RC_PARCELS)?'MURFREESBORO':undefined,MODIFYDATE:1704067200000},geometry:{type:'Polygon',coordinates:[[[-86,36],[-86.001,36],[-86.001,36.001],[-86,36.001],[-86,36]]]}},
     {properties:{GISLINK:'WRONG',FormattedLocation:'1319 TEST ST',ADDRESS:'TEST ST 1319'}}]}:{editingInfo:{lastEditDate:1704067200000}}};
  };
  try{

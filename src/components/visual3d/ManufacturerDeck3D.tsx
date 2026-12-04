@@ -339,7 +339,8 @@ export function ManufacturerDeck3D({model,project,center,deckHeight,covered=true
   const capLightPosts=useMemo(()=>lightingCapPostKeys(visibleRailModel,project.values,center,deckHeight,
     screenIntegrated,lowerTier?'lower':'main',enclosureWalls),[visibleRailModel,project.values,center,deckHeight,screenIntegrated,lowerTier,enclosureWalls]);
   return <group name="manufacturer-visualized-deck">
-    <DeckStructure3D model={model} center={center} height={deckHeight}/>
+    <DeckStructure3D model={model} center={center} height={deckHeight}
+      selectedHanger={project.values.straightHangerSize===model.joistSize?String(project.values.straightHangerModel??''):undefined}/>
     {project.values.deckingSurface==='subfloor'&&<PolygonSubstrate model={model} center={center} deckHeight={deckHeight}/>}
     {model.deckingSurface!=='subfloor'&&<VisibleDeckBoards model={model} center={center} height={deckHeight} boardName={project.values.deckingMaterial}/>}
     <BorderBoards model={model} center={center} deckHeight={deckHeight} maps={borderMaps} colors={borderColors}/>

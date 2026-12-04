@@ -8,7 +8,7 @@ import { buildDeckModel } from '../lib/deckModel';
 import { planSiteConcrete } from '../lib/siteConcrete';
 import { readWoodRoof } from '../lib/woodRoofModel';
 import { studioWoodEnabled, planStudioWoodRoof } from '../lib/studioWoodRoof';
-import { WoodRoofControls, WoodUpperOpeningCards } from './WoodRoofControls';
+import { WoodRoofControls, WoodUpperOpeningCards, WoodRoomSetbackControls } from './WoodRoofControls';
 import { measuredWoodWallRuns, readWoodCoordination } from '../lib/woodRoofCoordination';
 import { RoomActions, RoomHeader, RoomSettingsCarousel, RoomSettingsGroup, type RoomSaveState } from './RoomConfiguration';
 import { woodRoomRetainsDeckRailing } from '../lib/woodRoofCoordination';
@@ -46,6 +46,9 @@ export function StudioWoodRoofControls({ project, onChange, view = 'roof', onEdi
     const projectGroups=<WoodRoofControls values={review?.values??values} model={model}
       onValuesChange={updateValues} studio studioView="room" hideEnclosureChoice/>;
     const settingsCards=<>
+      <RoomSettingsGroup title="Room footprint" icon="enclosure">
+        <WoodRoomSetbackControls values={values} onValuesChange={updateValues}/>
+      </RoomSettingsGroup>
       {config.base==='deck'&&<RoomSettingsGroup title="Deck railing" icon="rail">
         <label>Railing along room walls<select data-wood-field="woodRoomDeckRailing" value={woodRoomRetainsDeckRailing(values)?'keep':'hide'}
           onChange={event=>set('woodRoomDeckRailing',event.target.value)}>

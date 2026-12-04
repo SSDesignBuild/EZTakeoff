@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import {houseRepairKey} from '../lib/houseRepair';
 import {scalePhotoDraft} from '../lib/housePhotoScale';
 import type {HouseDepth} from '../lib/houseDepth';
 import type { DeckModel } from '../lib/deckModel';
@@ -50,19 +51,26 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
   }).catch(()=>{if(active)setMessage('This image could not be analyzed. Try a larger, well-lit property photo.');});
   return ()=>{active=false;worker?.terminate();task.current?.abort();};
  },[url]);
- async function build(){
+ async function build(depthRequested=true){
   if(!house||task.current||!house.sections.some(s=>s.keep))return;
   const controller=new AbortController();task.current=controller;setBuilding(true);setMessage('Building your house…');
-  let detail='';
-  try{
+  const details:string[]=[];
+  if(depthRequested)try{
    const {generateHouseDepth}=await import('../lib/houseDepth');
    const field=await generateHouseDepth(projectId,url,controller.signal,text=>{if(!controller.signal.aborted)setMessage(text);});
    if(!controller.signal.aborted)latest.current.onDepthReady(field);
   }catch{
-   detail='The photo-textured house is ready. Photo depth was unavailable on this device.';
+   details.push('Photo depth was unavailable. The measured house is ready.');
+  }
+  if(!controller.signal.aborted&&houseRepairKey(house))try{
+   const {generateHouseRepair}=await import('../lib/houseRepair');
+   await generateHouseRepair(projectId,url,house,controller.signal,text=>{if(!controller.signal.aborted)setMessage(text);});
+   details.push('Selected objects removed. Concealed surfaces are estimated.');
+  }catch{
+   details.push('The removal model was unavailable. Nearby photo colors approximate the selected area.');
   }
   if(controller.signal.aborted)return;
-  task.current=null;setBuilding(false);latest.current.onSave(house);latest.current.onView(detail);
+  task.current=null;setBuilding(false);latest.current.onSave(house);latest.current.onView(details.join(' '));
  }
  const start=(next:Mode)=>{setMode(next);setMarks([]);setMessage('');};
  const update=(change:Partial<PhotoHouse>)=>{if(house){setHouse({...house,...change});setMessage('');}};
@@ -122,11 +130,11 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
  return <section className="photo-house-builder" aria-label="House from photo">
   <h3>House from photo</h3>
   <div className="photo-house-actions">
-   <button type="button" className="primary-btn" disabled={building||!house?.sections.some(s=>s.keep)||mode!=='select'} onClick={build}>Build my house</button>
+   <button type="button" className="primary-btn" disabled={building||!house?.sections.some(s=>s.keep)||mode!=='select'} onClick={()=>build()}>Build my house</button>
    {building&&<button type="button" className="ghost-btn" onClick={()=>{task.current?.abort();task.current=null;setBuilding(false);setMessage('Build canceled.');}}>Cancel</button>}
   </div>
   {building&&<p role="status">{message}</p>}
-  {!building&&<small>On-device rendering · about 41 MB on first use.</small>}
+  {!building&&<small>On-device rendering · about 41 MB on first use.{house&&houseRepairKey(house)?' Object removal downloads another 62 MB on first use.':''}</small>}
   <details className="photo-house-adjustments" open={editing} onToggle={e=>setEditing(e.currentTarget.open)}>
   <summary>Adjust house or remove an object</summary>
   {editing&&<fieldset disabled={building} className="photo-house-edit-fields">
@@ -144,7 +152,7 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
      {marks.map((p,i)=><circle key={i} cx={p.x*100} cy={p.y*100} r=".75" fill="white"/>)}
     </svg>
    </div>
-   {house&&<Suspense fallback={<p>Loading 3D house…</p>}><Preview house={house} photoUrl={url}/></Suspense>}
+   {house&&<Suspense fallback={<p>Loading 3D house…</p>}><Preview house={house} projectId={projectId} photoUrl={url}/></Suspense>}
   </div>
   <div className="photo-house-actions">
    <button type="button" className="ghost-btn" disabled={!ready} onClick={()=>start('corners')}>Trace wall corners</button>
@@ -188,7 +196,7 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
    {house.roof!=='flat'&&<>{dimension('rise','Ridge rise above eave (ft)',0,40)}{dimension('peak','Ridge position (0.02–0.98)',.02,.98)}</>}
    <label>Place along drawing edge<select value={edge} onChange={e=>update({edge:Number(e.target.value)})}>{model.edgeSegments.map(s=><option key={s.index} value={s.index}>Edge {s.index+1} · {s.length.toFixed(1)} ft</option>)}</select></label>
   </div><small>{{door:'Estimated from an 80-inch door.',brick:'Estimated from 2⅔-inch modular brick courses.',windows:'Estimated from matching windows assumed 4 ft tall.',assumed:'No dependable scale cue. Eave height assumed 9 ft.',entered:'Dimensions entered by the salesperson.',drawing:'Width starts at the selected drawing edge.'}[house.scaleSource??'drawing']} Confirm dimensions on site. Unseen depth starts at 12 ft.</small></details>
-  <button type="button" className="primary-btn" disabled={!house.sections.some(s=>s.keep)||mode!=='select'||!model.edgeSegments.some(e=>e.index===edge)} onClick={()=>{onSave(house);onView();}}>Use house in Studio</button>
+  <button type="button" className="primary-btn" disabled={!house.sections.some(s=>s.keep)||mode!=='select'||!model.edgeSegments.some(e=>e.index===edge)} onClick={()=>build(false)}>Use house in Studio</button>
   </>}
   {!building&&message&&<p role="status">{message}</p>}
   </fieldset>}</details>

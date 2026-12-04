@@ -5,6 +5,7 @@ import {readWoodAttachment,readWoodTransfer,recordWoodMemberSchedule,woodAttachm
 import {readWoodRoof,woodScheduleKey,type WoodValues,type WoodRoofPlan} from '../lib/woodRoofModel';
 import {WOOD_FRAMING_SECTIONS,readWoodStock} from '../lib/woodRoofStock';
 import {readWoodLayers} from '../lib/woodRoofLayers';
+import {woodRoomSetbacks} from '../lib/woodPartialRoom';
 import {GABLE_INFILL,readWoodCoordination} from '../lib/woodRoofCoordination';
 import {UNION_SIGNATURE_200,UNION_PROFILES} from '../lib/woodRoofCatalog';
 import {DraftNumberInput} from './DraftNumberInput';
@@ -29,6 +30,15 @@ export function WoodUpperOpeningCards({model,onValuesChange}:{model?:WoodRoofPla
    <small>{opening.areaSqFt.toFixed(2)} sq ft measured opening</small>
   </RoomSettingsGroup>;
  }));
+}
+
+export function WoodRoomSetbackControls({values,onValuesChange}:{values:WoodValues;onValuesChange:(f:(v:WoodValues)=>WoodValues)=>void}){
+ const roof=readWoodRoof(values),setbacks=woodRoomSetbacks(values);
+ return <div className="form-grid organized-config-grid">{(['left','right','front'] as const).map(side=>{
+  const field='woodRoom'+side[0].toUpperCase()+side.slice(1)+'InsetFt';
+  return <label key={side}>From {side} post line (ft)<DraftNumberInput data-wood-field={field} value={setbacks?.[side]??0}
+   min={0} max={side==='front'?roof.depth:roof.width} step={.25} onValueChange={n=>onValuesChange(v=>({...v,[field]:n}))}/></label>;
+ })}</div>;
 }
 
 export function WoodRoofControls({values,onValuesChange,studio=false,studioView='roof',model,hideEnclosureChoice=false,placementFields}:{studioView?:'roof'|'room'|'lighting'|'engineering';values:WoodValues;onValuesChange:(f:(v:WoodValues)=>WoodValues)=>void;studio?:boolean;model?:WoodRoofPlan|null;hideEnclosureChoice?:boolean;placementFields?:ReactNode}){
@@ -118,6 +128,7 @@ export function WoodRoofControls({values,onValuesChange,studio=false,studioView=
  </div>)}
  {group(3,"Screen room / Elite sunroom",<><div className="form-grid organized-config-grid">{!hideEnclosureChoice&&sel('woodEnclosure','Enclosure',c.enclosure,['none','screen','sunroom'])}
  {c.enclosure!=='none'&&<>{!studio&&sel('woodEnclosureColor','Enclosure finish',q.finish,c.enclosure==='sunroom'?['White','Bronze','Sandstone']:['White','Bronze','Sandstone','Black'])}
+ {!studio&&<details><summary>Room setbacks</summary><WoodRoomSetbackControls values={values} onValuesChange={onValuesChange}/></details>}
  {!studio&&['front','left','right','rear'].map(side=><label key={side}><input type="checkbox" checked={q.sides.includes(side as typeof q.sides[number])} disabled={side==='rear'&&c.mount!=='freestanding'} onChange={e=>set('woodEnclosureSides',e.target.checked?[...q.sides,side].join(','):q.sides.filter(s=>s!==side).join(','))}/>{side} wall</label>)}
  {!studio&&<><label>Entry opening<select value={q.doorBay} onChange={e=>set('woodEnclosureDoorBay',e.target.value)}><option value="none">No entry selected</option>{model?.coordination.runs.map(r=><option key={r.id} value={r.id}>{r.id.replace(':bay-',' bay ')} · {r.widthFt.toFixed(2)} ft</option>)}{q.doorBay!=='none'&&!model?.coordination.runs.some(r=>r.id===q.doorBay)&&<option value={q.doorBay}>Saved entry — review missing bay</option>}</select></label>{q.doorBay!=='none'&&num('woodEnclosureDoorPercent','Entry center along bay (%)',q.doorPercent,0,100,1)}</>}
  {c.enclosure==='screen'?num('woodScreenBayIn','Maximum requested screen bay (in)',q.maxScreenBayIn,12,96,1):<>{!studio&&sel('woodEliteSystem','Elite wall system',q.eliteSystem,['2-nonthermal','3-thermal'])}{num('woodEnclosureKickFt','Default kick panel height (ft)',q.kickFt,0,3)}{num('woodSunroomMainHeadFt','Default level window head (ft)',q.mainHeadFt,5,14)}</>}

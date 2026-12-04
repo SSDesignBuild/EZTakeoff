@@ -8,7 +8,7 @@ import { getCoverVisualProduct } from '../data/visualCatalog';
 import { maxReferenceOverhangFt } from './renaissanceGuidance';
 import { postInsideDeck,seatCanopyPost } from './coverDeckPlacement';
 import { getRenaissanceExtrusion,makeRenaissanceFramePlan,
- inchToFoot,RENAISSANCE_INSULATED_ROOF } from './renaissanceManufacturer';
+ inchToFoot,roofTrussStations,RENAISSANCE_INSULATED_ROOF } from './renaissanceManufacturer';
 import { renaissanceRoofPanelUndersideAtPost } from './renaissancePostClearance';
 import { ELITE_CATALOG_PROFILES } from './eliteAddARoomExtrusions';
 import { woodEnclosureDeckRailModel } from './studioWoodRoof';
@@ -64,7 +64,10 @@ export function spanConfigurationKey(project:ConsultationProject,projection:numb
  const v=project.values;
  const receiver=project.coverMount!=='freestanding'&&v?.coverReceiverMode&&v.coverReceiverMode!=='design'?
   [v.coverReceiverMode,v.coverReceiverEdge,v.coverReceiverStartFt,v.coverReceiverElevationFt,v.coverReceiverOffsetFt,v.deckHeight]:[];
- return JSON.stringify([project.coverFamily,project.coverFraming??'standard',project.coverMount??'wall-attached',project.coverRoofStyle??'studio',projection,project.coverHeightFt??9,project.coverFrontOverhangFt??1,project.coverSideOverhangFt??1,...[project.coverLeftOverhangFt,project.coverRightOverhangFt,project.coverExtendLeftFt,project.coverExtendRightFt,project.coverExtendFrontFt].some(v=>v!==undefined)?[project.coverLeftOverhangFt??project.coverSideOverhangFt??1,project.coverRightOverhangFt??project.coverSideOverhangFt??1,project.coverExtendLeftFt??0,project.coverExtendRightFt??0,project.coverExtendFrontFt??0]:[],...receiver]);
+ const edgeSettings=[project.coverLeftOverhangFt,project.coverRightOverhangFt,project.coverExtendLeftFt,project.coverExtendRightFt,project.coverExtendFrontFt];
+ const extents=edgeSettings.some(v=>v!==undefined)||project.coverFlushFront?
+  [project.coverLeftOverhangFt??project.coverSideOverhangFt??1,project.coverRightOverhangFt??project.coverSideOverhangFt??1,...edgeSettings.slice(2).map(x=>x??0),project.coverFlushFront===true]:[];
+ return JSON.stringify([project.coverFamily,project.coverFraming??'standard',project.coverMount??'wall-attached',project.coverRoofStyle??'studio',projection,project.coverHeightFt??9,project.coverFrontOverhangFt??1,project.coverSideOverhangFt??1,...extents,...receiver]);
 }
 export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationProject,
  center:PlanarPoint,deckHeight:number){
@@ -92,10 +95,10 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  });
  const frameWidth=plan.frameWidthFt,frameDepth=plan.frameProjectionFt;
  const frameMid=(receiver.placement?.x??(model.minX+model.maxX)/2)-center[0]+(extendRight-extendLeft)/2;
- const xMid=frameMid+((plan.rightOverhangFt??0)-(plan.leftOverhangFt??0))/2;
+ let xMid=frameMid+((plan.rightOverhangFt??0)-(plan.leftOverhangFt??0))/2;
  const zMid=(receiver.placement?receiver.placement.z+frameDepth/2:(model.minY+model.maxY+extendFront)/2)-center[1];
  const theoreticalBack=zMid-frameDepth/2;
- const theoreticalFront=theoreticalBack+frameDepth;
+ let theoreticalFront=theoreticalBack+frameDepth;
  const footprint=inchToFoot(profile.postOutsideIn+1.8);
  const groundPosts:PlanarPoint[]=[];
  const seat=(x:number,z:number):PlanarPoint|null=>{
@@ -117,6 +120,17 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  const frameRight=frontPosts.length?Math.max(...frontPosts.map(p=>p[0])):xMid+frameWidth/2;
  const back=rearPosts.length?rearPosts.reduce((sum,p)=>sum+p[1],0)/rearPosts.length:theoreticalBack;
  const frameFront=frontPosts.length?frontPosts.reduce((sum,p)=>sum+p[1],0)/frontPosts.length:theoreticalFront;
+ // Set an explicitly flush edge against the outside support face after seating the columns.
+ // Historic projects without edge-specific setout retain their saved roof envelope.
+ if(project.coverLeftOverhangFt===0||project.coverRightOverhangFt===0||project.coverFlushFront){
+  const halfFace=inchToFoot(Math.max(profile.postOutsideIn,profile.postCapOutsideIn))/2;
+  const left=project.coverLeftOverhangFt===0?frameLeft-halfFace:xMid-plan.roofWidthFt/2;
+  const right=project.coverRightOverhangFt===0?frameRight+halfFace:xMid+plan.roofWidthFt/2;
+  xMid=(left+right)/2;plan.roofWidthFt=right-left;
+  if(project.coverFlushFront&&plan.frontOverhangFt===0)theoreticalFront=frameFront+Math.max(halfFace,inchToFoot(profile.headerDepthIn)/2);
+  plan.roofProjectionFt=theoreticalFront+plan.frontOverhangFt-theoreticalBack+plan.rearOverhangFt;
+  Object.assign(plan,roofTrussStations(plan.roofWidthFt,plan.roofProjectionFt,plan.gable));
+ }
  const roofFrontY=plan.frontTopFt-plan.frontOverhangFt*plan.pitchInPerFt/12;
  const roofRearY=plan.gable?plan.frontTopFt:
   plan.backTopFt+plan.rearOverhangFt*plan.pitchInPerFt/12;

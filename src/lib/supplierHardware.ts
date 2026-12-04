@@ -12,8 +12,8 @@ const lus = {
 } as const;
 
 export function straightHanger(size: string) {
+  if (!Object.prototype.hasOwnProperty.call(lus, size)) return null;
   const entry = lus[size as keyof typeof lus];
-  if (!entry) return null;
   return { ...entry, widthIn: 1.5625, seatIn: 1.75, gauge: 18, joistNails: 4 };
 }
 
@@ -28,6 +28,24 @@ export function straightHangerNote(size: string) {
   return hanger ? `Simpson standard nail schedule for ${hanger.sku}: ${hanger.headerNails} header + ${hanger.joistNails} angled double-shear joist nails, each 0.148 × 3 in. Confirm sufficient header thickness, penetration, loads and corrosion finish. A single 2x ledger or screw substitution needs its published alternate schedule. ${LUS_INSTALL}` : 'Verify connector and fastener schedule.';
 }
 
+// Only verify the unadjusted nail schedule here. Reduced-load single-header
+// tables and screw substitutions are separate manufacturer details.
+export function reviewedLusIssue(model: string, size: string, header: string, headerCount: number, joist: string, joistCount: number) {
+  const code = model.trim().toUpperCase();
+  if (!/^(?:SIMPSON(?: STRONG-TIE)? )?LUS(?:26|28|210)Z?$/.test(code)) return '';
+  const selection = straightHanger(size);
+  if (!selection || !code.endsWith(selection.sku) && !code.endsWith(selection.sku.slice(0,-1)))
+    return 'The selected LUS model and joist combination needs its own published application detail.';
+  const full = (label: string) => {
+    const text=label.toLowerCase().replace(/[″"]/g,'').trim();
+    return /^(?:10d common(?: nails?)?)$/.test(text)
+      || /(?:^|[^0-9.])0?\.148\s*[x×]\s*3(?:\s*(?:inches|in\.?|inch))?(?:\s+(?:connector |common )?nails?)?$/.test(text);
+  };
+  if (headerCount!==selection.headerNails || joistCount!==selection.joistNails || !full(header) || !full(joist))
+    return `${selection.sku} standard double-shear schedule requires ${selection.headerNails} header and ${selection.joistNails} joist nails, 0.148 × 3 in. Verify any alternate against its published installation and load table before purchasing.`;
+  return '';
+}
+
 // Minimum ridge depth for matching nominal rafter and model at integer pitches 2:12–14:12.
 // Other published combinations require a separate detail. No extrapolation or interpolation.
 const ridgeSeats = {
@@ -39,9 +57,13 @@ const ridgeSeats = {
 
 export function roofHangerIssue(sku: string, rafter: string, pitch: number, connection: 'top-bearing'|'flush-ridge-face', beamDepthIn: number, beamWidthIn: number) {
   const key = sku.trim().toUpperCase();
-  if (!Object.hasOwn(ridgeSeats, key)) return '';
+  if (!Object.prototype.hasOwnProperty.call(ridgeSeats, key)) return '';
   const row = ridgeSeats[key as keyof typeof ridgeSeats];
-  if (connection !== 'flush-ridge-face') return `${key} requires a sloped-down face mount at a flush-top structural ridge. The modeled rafter sits on its support. Select a reviewed top-bearing connection or revise the framing detail. ${LRU_INSTALL}`;
+  if (connection !== 'flush-ridge-face') {
+    const minimum = rafter === row.size && Number.isInteger(pitch) ? row.depths[pitch-2] : undefined;
+    const reference = minimum ? ` For a new flush-top ridge-face detail at ${pitch}:12 with ${rafter}, the tabulated minimum ridge depth is ${minimum} in.` : '';
+    return `${key} requires a sloped-down face mount at a flush-top structural ridge. The modeled rafter sits on its support. Select a reviewed top-bearing connection or revise the framing detail.${reference} ${LRU_INSTALL}`;
+  }
   if (rafter !== row.size || !Number.isInteger(pitch) || pitch < 2 || pitch > 14) return `${key}: confirm the manufacturer table for ${rafter} at ${pitch}:12; no verified matching size/pitch row in this plan.`;
   const minimum = row.depths[pitch - 2];
   if (!Number.isFinite(beamDepthIn) || !Number.isFinite(beamWidthIn) || beamDepthIn < minimum || beamWidthIn < 3)

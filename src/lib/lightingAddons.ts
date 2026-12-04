@@ -1,3 +1,4 @@
+import {lightingOrder,TIMBERTECH_ORDER_GUIDE} from './timberTechOrder';
 import {fixtureCustomPosition,PATIO_FAN_DIAMETERS_IN,readPatioFanDiameterIn,studioRoofPanelLayout,type PatioFanDiameterIn} from './studioOverheadLayout';
 import {buildDeckModel,buildLowerTierDeckModel,type DeckModel} from './deckModel';
 import type {ConsultationProject} from './consultationProject';
@@ -640,14 +641,16 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
   fixtures.forEach(f=>placedCounts[f.category]++);
   const groups=new Map<string,{fixture:LightingFixture;count:number}>();
   fixtures.forEach(f=>{const key=f.productId+'|'+f.finish;const group=groups.get(key);if(group)group.count++;else groups.set(key,{fixture:f,count:1});});
-  const materials:MaterialItem[]=[...groups.values()].map(({fixture,count})=>({
+  const materials:MaterialItem[]=[...groups.values()].map(({fixture,count})=>{
+    const order=lightingOrder(fixture.productId,fixture.finish,railStyle(values).postWidthIn);
+    return {
     name:fixture.label,category:fixture.category==='fan'?'Patio fans':'Outdoor lighting',quantity:count,unit:'ea',color:fixture.finish,
-    stockRecommendation:fixture.sourceUrl?'Confirm current manufacturer order code and installation accessories':'Generic fixture allowance — final manufacturer/model to be selected',
+    stockRecommendation:order ? order.sku+(order.perPack>1 ? ' · '+Math.ceil(count/order.perPack)+' packs of '+order.perPack+' for '+count+' installed' : ' · '+count+' each') : fixture.sourceUrl?'Confirm current manufacturer order code and installation accessories':'Generic fixture allowance — final manufacturer/model to be selected',
     notes:(fixture.sourceUrl?'Manufacturer reference: '+fixture.sourceUrl+'. ':'')+
       (fixture.category==='fan'?'Generic '+fixture.mountStyle+' mount shown with '+Math.round(fixture.sizeFt[1]*12)+'-inch visualization drop; '+(fixture.hasLight?'integrated light included in each fan allowance; ':'fan without integrated light; ')+'final model dimensions must be confirmed. ':'')+
       (fixture.geometryFidelity==='mounting-symbol'?'3D shows the verified mounting location; the published source does not dimension the housing. ':'')+
-      'Quantity equals the saved, placed fixtures in the 3D plan. Electrical supply, wiring, approved mounting and controls are separate scope.',
-  }));
+      'Quantity equals the saved, placed fixtures in the 3D plan. Electrical supply, wiring, approved mounting and controls are separate scope.'+(order?' Product table: '+TIMBERTECH_ORDER_GUIDE:''),
+  };});
   materials.push(...fanBeamMaterials);
   if(fixtures.some(f=>f.sourceUrl))notes.push('TimberTech fixtures use published compatibility and dimensions where available. Confirm exact current finish/order codes, wiring routes, accessible connections, transformer/circuit design and local installation requirements from the linked manufacturer guides; no wiring length, transformer capacity or electrical price is inferred.');
   if(settings.patioFanCount||settings.patioCanLightCount)notes.push('Patio fans and recessed can lights are generic selection allowances. Count and placement are saved; final outdoor rating, model, electrical load, fan-rated support, blade clearance and approved roof penetration/mounting details remain to be selected. General fan placement reference: '+GENERIC_FAN_PLACEMENT_REFERENCE);

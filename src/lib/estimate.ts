@@ -1,3 +1,4 @@
+import {straightHanger,straightHangerNote,straightHangerStock} from './supplierHardware';
 import { deckFastenerSchedule } from './deckFastenerSchedule';
 import { VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
 import {planConstructionFasciaPurchase} from './constructionFasciaPurchase';
@@ -560,7 +561,17 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
   const hangerScheduleIssues:string[]=[];
   for(const tier of fastenerTiers){
     const model=tier.model,scheduled=fastenerSchedule.nailsFor(model.joistSize);
-    connectorAllowance+=10*(model.angledJoistHangers+model.postBases+model.lateralLoadBrackets+model.rafterTies+(scheduled.length?0:model.joistHangers));
+    // Count published LUS nails only where the geometry supplies a double carrying rim.
+    // A partially entered or mismatched project schedule keeps its existing review hold.
+    const candidate=straightHanger(model.joistSize);
+    const catalogCount=model.hardware.joistEnds.filter(end=>fastenerSchedule.catalogFor(model.joistSize,end)).length;
+    if(candidate && catalogCount){
+      for(const [face,quantity] of [['header',candidate.headerNails],['double-shear joist',candidate.joistNails]] as const){
+        scheduledNails.push(toMaterial('0.148 × 3 in connector nails — '+face,'Hardware',catalogCount*quantity,'nails',candidate.sku+' standard nail table',undefined,quantity+' per straight hanger for '+catalogCount+' double-rim contacts. Preliminary ordering quantity; verify load, finish and installation detail. '+straightHangerNote(model.joistSize)));
+      }
+      matchedHangers+=catalogCount;
+    }
+    connectorAllowance+=10*(model.angledJoistHangers+model.postBases+model.lateralLoadBrackets+model.rafterTies+(scheduled.length?0:model.joistHangers-catalogCount));
     if(hasReviewedHangerSchedule&&model.joistHangers&&!scheduled.length){
       const label=tier.id==='L'?'Lower deck':'Main deck';
       hangerScheduleIssues.push(`${label} straight hangers carry ${model.joistSize} joists. Structure & site → Reviewed fastener schedule specifies ${fastenerSchedule.size}. Confirm the applicable connector schedule before purchasing. The project stores one reviewed straight-hanger size.`);
@@ -703,7 +714,7 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
       toMaterial(`${lowerDeck.footingDiameterIn} in x ${lowerDeck.footingTubeStockIn} in Sonotubes`, 'Structure', lowerDeck.footingTubeCount, 'tubes', `${Math.max(1, Math.floor(lowerDeck.footingTubeStockIn / lowerDeck.footingDepthIn))} footing cuts per tube`, undefined, `Lower tier: ${lowerDeck.postCount} round footing(s), ${lowerDeck.footingDepthIn} in concrete depth; confirm tube use and embedment`),
       toMaterial('Post brackets', 'Hardware', lowerDeck.postBases, 'ea', `Compatible with ${lowerDeck.postSize} posts`, undefined, 'Lower tier approved post base at each footing'),
       toMaterial('Concrete submersible J Anchors', 'Hardware', lowerDeck.concreteAnchors, 'ea', '1 per post bracket', undefined, 'Lower tier concrete anchor for post base bracket'),
-      toMaterial('Joist hangers', 'Hardware', lowerDeck.joistHangers, 'ea', 'Match joist size', undefined, 'Lower tier: one hanger at each end of every joist'),
+      toMaterial('Joist hangers', 'Hardware', lowerDeck.joistHangers, 'ea', straightHangerStock(lowerDeck.joistSize,fastenerSchedule.model,fastenerSchedule.size), undefined, 'Lower tier: one hanger at each end of every joist. '+(fastenerSchedule.model && fastenerSchedule.size===lowerDeck.joistSize ? 'Use the project-reviewed model and matching fastener detail.' : straightHangerNote(lowerDeck.joistSize))),
       ...(lowerDeck.angledJoistHangers > 0 ? [toMaterial('Angled joist hangers', 'Hardware', lowerDeck.angledJoistHangers, 'ea', 'Match joist size', undefined, 'Lower tier joists landing against angled deck edges')] : []),
       toMaterial('Hurricane ties', 'Hardware', lowerDeck.rafterTies, 'ea', '1 per joist to beam condition', undefined, 'Lower tier hurricane ties'),
       toMaterial('Hex head LedgerLOK screws 5 in', 'Hardware', lowerDeck.sdsCorners, 'ea', '4 per corner', undefined, 'Lower tier band-board corners')
@@ -734,7 +745,7 @@ function estimateDeck(inputs: EstimateInputs,derivedCoverColumns?:DeckModel['cov
     toMaterial(`${deck.footingDiameterIn} in x ${deck.footingTubeStockIn} in Sonotubes`, 'Structure', deck.footingTubeCount, 'tubes', `${Math.max(1, Math.floor(deck.footingTubeStockIn / deck.footingDepthIn))} footing cuts per tube`, undefined, `${deck.postCount} round footing(s) at ${deck.footingDepthIn} in concrete depth; verify tube use and embedment`),
     toMaterial('Post brackets', 'Hardware', deck.postBases, 'ea', `Compatible with ${deck.postSize} posts`, undefined, 'Approved post base bracket at each footing'),
     toMaterial('Concrete submersible J Anchors', 'Hardware', deck.concreteAnchors, 'ea', '1 per post bracket', undefined, 'Concrete anchor for post base bracket'),
-    toMaterial('Joist hangers', 'Hardware', deck.joistHangers, 'ea', 'Match joist size', undefined, 'One hanger at each end of every joist'),
+    toMaterial('Joist hangers', 'Hardware', deck.joistHangers, 'ea', straightHangerStock(deck.joistSize,fastenerSchedule.model,fastenerSchedule.size), undefined, 'One hanger at each end of every joist. '+(fastenerSchedule.model && fastenerSchedule.size===deck.joistSize ? 'Use the project-reviewed model and matching fastener detail.' : straightHangerNote(deck.joistSize))),
     ...(deck.angledJoistHangers > 0 ? [toMaterial('Angled joist hangers', 'Hardware', deck.angledJoistHangers, 'ea', 'Match joist size', undefined, 'Joists landing against angled deck edges') ] : []),
     toMaterial('Hurricane ties', 'Hardware', deck.rafterTies, 'ea', '1 per joist to beam condition', undefined, 'One hurricane tie where each joist bears on each beam'),
     toMaterial(VERSALOK_ORDER_NAME, 'Hardware', versaLokScrews, 'ea', '6 in; approved connection required', undefined,

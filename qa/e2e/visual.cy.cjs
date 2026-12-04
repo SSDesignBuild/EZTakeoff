@@ -121,6 +121,7 @@ function frameCadSheet(){
  });
 }
 describe('EZTakeoff browser release gate',()=>{
+
  it(cases[0],()=>{open('layout',390,844);cy.get(svg).scrollIntoView().should($el=>frameMetrics($el,true));cy.screenshot('portrait',{capture:'viewport',overwrite:true});});
  it(cases[1],()=>{open('layout',844,390);cy.get(svg).scrollIntoView().should($el=>frameMetrics($el,false));cy.screenshot('landscape',{capture:'viewport',overwrite:true});});
  it(cases[2],()=>{
@@ -223,6 +224,10 @@ describe('EZTakeoff browser release gate',()=>{
    expect(Object.values(JSON.parse(p.values.woodScreenWallOptions)).some(wall=>wall.treatment==='integrated-kick')).eq(true);
    expect(JSON.parse(p.values.woodGableOpeningFinishes)).deep.eq({'front:left:1':'screen','front:left:2':'fixed-glazing'});
   });
+  cy.get('#studio-detail-options [data-wood-field="woodRoomLeftInsetFt"]').scrollIntoView().clear().type('2').blur();
+  cy.get('#studio-detail-options [data-wood-field="woodRoomFrontInsetFt"]').scrollIntoView().clear().type('3').blur();
+  saveRoom();
+  readSaved(p=>{expect(p.values.woodRoomLeftInsetFt).eq(2);expect(p.values.woodRoomFrontInsetFt).eq(3);});
   render('wood-screen','woodScreen','woodFrame');
   enclosure().scrollIntoView().select('sunroom');saveRoom();readSaved(p=>expect(p.values.woodEnclosure).eq('sunroom'));
   cy.contains('.finish-dock-tabs [role="tab"]','Sunroom').should('have.attr','aria-selected','true');
@@ -441,8 +446,10 @@ describe('EZTakeoff browser release gate',()=>{
   exactButton('Split a house section');tap(.65,.5);cy.contains('label','Wall section 2').find('input').uncheck();
   exactButton('Outline an item to leave out');cy.contains('label','Item to leave out').find('select').select('Existing deck');tap(.16,.7);tap(.45,.71);tap(.39,.84);tap(.19,.86);
   exactButton('Close outline and leave out');cy.contains('button','Restore existing deck 1').should('exist');
+  cy.intercept('GET','https://huggingface.co/g-ronimo/lama/**',{statusCode:503,body:''}).as('offlineRemoval');
   exactButton('Use house in Studio');
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.rise).greaterThan(0);expect(h.sections.map(s=>s.keep)).deep.eq([true,false]);expect(h.exclusions[0].outline.length).eq(4);});
+  cy.wait('@offlineRemoval');cy.contains('The removal model was unavailable.').should('exist');
   render('photo-house-edited');
   studioStage(1);cy.get('g[aria-label^="Existing house wall"]').should('exist');
   studioStage(0);adjust();cy.contains('label','Wall section 2').find('input').should('not.be.checked').check();

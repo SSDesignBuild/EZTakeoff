@@ -131,9 +131,6 @@ export function makeRenaissanceFramePlan(input:RenaissancePlanInput):Renaissance
   const postCountPerRow=clamp(approved?Math.max(requested,automatic):requested>=2?requested:automatic,2,18);
   const postXs=Array.from({length:postCountPerRow},(_,i)=>
     frameWidthFt*(i/(postCountPerRow-1))-frameWidthFt/2);
-  const trussEdgeInsetFt=inchToFoot(RENAISSANCE_TRUSS.outsideWidthIn/2);
-  const trussRunFt=Math.max(0,roofWidthFt-2*trussEdgeInsetFt);
-  const trussCount=Math.max(2,Math.ceil(trussRunFt/RENAISSANCE_TRUSS.spacingFt)+1);
   return {
     family:input.family,variant:profile.id,frameWidthFt,frameProjectionFt,
     roofWidthFt,roofProjectionFt,roofStartOffsetFt:-rearOverhangFt,
@@ -143,10 +140,15 @@ export function makeRenaissanceFramePlan(input:RenaissancePlanInput):Renaissance
     frontPostXsFt:postXs,rearPostXsFt:attached?[]:postXs,
     // Stations are offsets from the ROOF CENTER, never the frame's left edge.
     // SD example with 10ft roof centers at -5 to +5ft, minus half truss width.
-    gableTrussStationsFt:gable?gableTrussStations(roofProjectionFt):[],
-    projectionTrussStationsFt:Array.from({length:trussCount},(_,i)=>
-      -trussRunFt/2+trussRunFt*i/(trussCount-1)),
+    ...roofTrussStations(roofWidthFt,roofProjectionFt,gable),
   };
+}
+export function roofTrussStations(roofWidthFt:number,roofProjectionFt:number,gable:boolean){
+  const trussEdgeInsetFt=inchToFoot(RENAISSANCE_TRUSS.outsideWidthIn/2);
+  const trussRunFt=Math.max(0,roofWidthFt-2*trussEdgeInsetFt);
+  const trussCount=Math.max(2,Math.ceil(trussRunFt/RENAISSANCE_TRUSS.spacingFt)+1);
+  return {gableTrussStationsFt:gable?gableTrussStations(roofProjectionFt):[],
+    projectionTrussStationsFt:Array.from({length:trussCount},(_,i)=>-trussRunFt/2+trussRunFt*i/(trussCount-1))};
 }
 export const RENAISSANCE_ANONYMIZED_REFERENCE_CASES=[
   {id:'aria-hd',family:'Aria',variant:'hd',mount:'wall-attached',roofStyle:'studio',

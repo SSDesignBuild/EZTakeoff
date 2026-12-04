@@ -6,10 +6,10 @@ import { photoHomography,rectifyFacade } from '../../lib/housePhotoFacade';
 import { localPhotoDigest } from '../../lib/consultationPhoto';
 import { openingMask, retainedOpenings, retainedSections, roofHeight, visibleSide, type PhotoHouse } from '../../lib/photoHouseModel';
 
-function useFacadeTexture(h:PhotoHouse,url:string|null,face:'front'|'upper'|'side'='front'){
+function useFacadeTexture(h:PhotoHouse,url:string|null,repairUrl:string|null,face:'front'|'upper'|'side'='front'){
  const [photo,setPhoto]=useState<{key:string;texture:THREE.CanvasTexture}|null>(null);
  const upper=face==='upper',side=face==='side'?visibleSide(h):null;
- const key=JSON.stringify([url,h.photoDigest,h.quad,h.width,h.height,h.siding,h.exclusions,h.openings.filter(o=>!o.keep),upper&&[h.roof,h.rise],side]);
+ const key=JSON.stringify([url,repairUrl,h.photoDigest,h.quad,h.width,h.height,h.siding,h.exclusions,h.openings.filter(o=>!o.keep),upper&&[h.roof,h.rise],side]);
  useEffect(()=>{
   if(!url||(face==='side'&&!side)||(upper&&(!h.rise||h.roof==='flat')))return;
   let active=true,texture:THREE.CanvasTexture|undefined;
@@ -23,11 +23,11 @@ function useFacadeTexture(h:PhotoHouse,url:string|null,face:'front'|'upper'|'sid
     const project=photoHomography(h.quad);
     const quad=side?.quad??(upper?[project(0,-h.rise/h.height),project(1,-h.rise/h.height),h.quad[1],h.quad[0]]:h.quad);
     const canvas=rectifyFacade(img,{version:1,edgeIndex:h.edge,quad,wallLengthFt:side?.depth??h.width,wallHeightFt:upper?h.rise:h.height,
-     exclusions:[...h.exclusions,...h.openings.filter(o=>!o.keep).map(o=>openingMask(h,o.box))]}, {canvas:tile,widthFt:1,heightFt:.6},true);
+     exclusions:repairUrl?[]:[...h.exclusions,...h.openings.filter(o=>!o.keep).map(o=>openingMask(h,o.box))]}, {canvas:tile,widthFt:1,heightFt:.6},true);
     texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;setPhoto({key,texture});
    }catch{setPhoto(null);}
   };
-  if(h.photoDigest)localPhotoDigest(url).then(hash=>{if(active&&hash===h.photoDigest)img.src=url;}).catch(()=>{});
+  if(h.photoDigest)localPhotoDigest(url).then(hash=>{if(active&&hash===h.photoDigest)img.src=repairUrl??url;}).catch(()=>{});
   return ()=>{active=false;texture?.dispose();};
  },[key]);
  return photo?.key===key?photo.texture:null;
@@ -130,10 +130,10 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
  }
  return {front:geometry(front,uv),upper:geometry(upper,upperUV),side:geometry(sideWall,sideUV),walls:geometry(walls),roof:geometry(roof)};
 }
-export function PhotoHouse3D({house,photoUrl,depthSign=-1,depth}:{house:PhotoHouse;photoUrl:string|null;depthSign?:number;depth?:HouseDepth|null}){
- const texture=useFacadeTexture(house,photoUrl);
- const upper=useFacadeTexture(house,photoUrl,'upper');
- const side=useFacadeTexture(house,photoUrl,'side');
+export function PhotoHouse3D({house,photoUrl,depthSign=-1,depth,repairUrl=null}:{repairUrl?:string|null;house:PhotoHouse;photoUrl:string|null;depthSign?:number;depth?:HouseDepth|null}){
+ const texture=useFacadeTexture(house,photoUrl,repairUrl);
+ const upper=useFacadeTexture(house,photoUrl,repairUrl,'upper');
+ const side=useFacadeTexture(house,photoUrl,repairUrl,'side');
  const field=photoUrl?.startsWith('blob:')&&depth?.digest===house.photoDigest?depth:null;
  const meshes=useMemo(()=>houseMeshes(house,depthSign,field),[house,depthSign,field]);
  useEffect(()=>()=>{for(const g of Object.values(meshes))g.dispose();},[meshes]);

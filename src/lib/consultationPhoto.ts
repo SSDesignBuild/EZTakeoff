@@ -38,7 +38,7 @@ export const readHousePhoto=(projectId:string):Promise<Blob|null>=>transact('rea
   req.onerror=()=>{throw req.error;};
 });
 export const deleteHousePhoto=(projectId:string):Promise<void>=>transact('readwrite',(store,done)=>{
-  store.delete(projectId);store.delete([projectId,'depth']);store.delete([projectId,'photoVersion']);done(undefined);
+  store.delete(projectId);store.delete([projectId,'depth']);store.delete([projectId,'repairs']);store.delete([projectId,'photoVersion']);done(undefined);
 });
 export function readPhotoDepthState(projectId:string){
  return transact<{photo?:Blob;version?:string;depth:unknown}>('readonly',(store,done)=>{
@@ -55,6 +55,19 @@ export function cachePhotoDepth(projectId:string,version:string|undefined,depth:
   };
  });
 }
+type RepairRecord={key:string;blob:Blob};
+export const readPhotoRepair=(projectId:string,key:string)=>transact<Blob|null>('readonly',(store,done)=>{
+ const request=store.get([projectId,'repairs']);
+ request.onsuccess=()=>done((request.result as RepairRecord[]|undefined)?.find(r=>r.key===key&&r.blob instanceof Blob)?.blob??null);
+});
+export const cachePhotoRepair=(projectId:string,version:string|undefined,key:string,blob:Blob)=>transact<boolean>('readwrite',(store,done)=>{
+ const source=store.getKey(projectId),generation=store.get([projectId,'photoVersion']),existing=store.get([projectId,'repairs']);
+ existing.onsuccess=()=>{
+  if(source.result===undefined||generation.result!==version){done(false);return;}
+  const prior=Array.isArray(existing.result)?(existing.result as RepairRecord[]).filter(r=>r.key!==key).slice(-2):[];
+  store.put([...prior,{key,blob}],[projectId,'repairs']);done(true);
+ };
+});
 export const saveHousePhoto=async (projectId:string,file:File):Promise<{bytes:number;type:string}>=>{
   if(!SUPPORTED.has(file.type))throw new Error('Use a JPG, PNG or WebP photograph.');
   if(file.size>MAX_INPUT_BYTES)throw new Error('Photo exceeds 18 MB. Choose a smaller file.');
@@ -79,7 +92,7 @@ export const saveHousePhoto=async (projectId:string,file:File):Promise<{bytes:nu
     }finally{bitmap.close();}
   }
   await transact<void>('readwrite',(store,done)=>{
-   store.put(blob,projectId);store.put(crypto.randomUUID(),[projectId,'photoVersion']);store.delete([projectId,'depth']);done(undefined);
+   store.put(blob,projectId);store.put(crypto.randomUUID(),[projectId,'photoVersion']);store.delete([projectId,'depth']);store.delete([projectId,'repairs']);done(undefined);
   });
   return {bytes:blob.size,type:blob.type};
 };

@@ -72,15 +72,16 @@ export function perimeterWallRuns(model:DeckModel,center:WallPoint,inset:number,
  * Orient the pair with the first adjoining wall; actual clear wall ends are
  * trimmed to the member envelope. A sunroom-only corner uses Elite review
  * envelope and must not be represented as an approved factory extrusion. */
-export function planEnclosureCornerFrames(runs:readonly PerimeterWall[],project:ConsultationProject,columns:readonly WallPoint[],postHalf:number,bottomY:number){
+export function planEnclosureCornerFrames(runs:readonly PerimeterWall[],project:ConsultationProject,columns:readonly WallPoint[],postHalf:number,bottomY:number,
+ resolveSystem=(id:ScreenDoorWall):EnclosureSystem=>wallIsActive(project,id)?wallSystem(project,id):'open'){
  const points=new Map<string,{point:WallPoint;ends:{run:PerimeterWall;other:WallPoint;top:number}[]}>();
- for(const run of runs.filter(r=>wallIsActive(project,r.id))){for(const [p,other,top] of [[run.from,run.to,run.topFrom],[run.to,run.from,run.topTo]] as [WallPoint,WallPoint,number][]){const key=p.map(v=>v.toFixed(5)).join(',');const entry=points.get(key)??{point:p,ends:[]};entry.ends.push({run,other,top});points.set(key,entry);}}
+ for(const run of runs.filter(r=>resolveSystem(r.id)!=='open')){for(const [p,other,top] of [[run.from,run.to,run.topFrom],[run.to,run.from,run.topTo]] as [WallPoint,WallPoint,number][]){const key=p.map(v=>v.toFixed(5)).join(',');const entry=points.get(key)??{point:p,ends:[]};entry.ends.push({run,other,top});points.set(key,entry);}}
  const corners:CornerFramePiece[]=[],trim=new Map<string,number>();
  for(const [key,{point,ends}] of points){if(ends.length<2)continue;
   const existing=columns.some(p=>Math.abs(p[0]-point[0])<=postHalf+1e-5&&Math.abs(p[1]-point[1])<=postHalf+1e-5);
   if(existing)continue;
   const [a,b]=ends,u=unit(point,a.other),v=unit(point,b.other);if(Math.abs(cross(u,v))<1e-5)continue;
-  const screen=ends.some(e=>wallSystem(project,e.run.id)==='screen'),kind=screen?'screen':'sunroom';
+  const screen=ends.some(e=>resolveSystem(e.run.id)==='screen'),kind=screen?'screen':'sunroom';
   const rightAngle=Math.abs(dot(u,v))<.001;
   const thermal=project.eliteSunroom?.roomSystem!=='2-nonthermal';
   const factory=kind==='sunroom'&&rightAngle;

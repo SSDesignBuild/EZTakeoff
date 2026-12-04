@@ -75,5 +75,47 @@ const q=planWoodRoof({...base,woodEnclosure:'sunroom',woodGableEnd:'queen-king-p
 const bad=planWoodRoof({...base,woodAccessoryPositions:JSON.stringify([{id:'wood-fan-1',x:-4,z:0}])});assert.ok(!bad.coordination.fixtures.some(f=>f.id==='wood-fan-1'));assert.ok(bad.issues.some(i=>i.includes('wood-fan-1')));assert.notEqual(woodScheduleKey(base),woodScheduleKey({...base,woodEnclosure:'screen'}));assert.notEqual(woodScheduleKey(base),woodScheduleKey({...base,woodAccessoryPositions:JSON.stringify([{id:'wood-fan-1',x:4,z:5}])}));
 const exposed=planWoodRoof({...base,woodCeiling:'none',woodFans:2,woodLights:1});assert.ok(exposed.coordination.fixtures.some(f=>f.category==='fan'),exposed.issues.join(';'));assert.ok(!exposed.coordination.fixtures.some(f=>f.category==='can-light'));for(const f of exposed.coordination.fixtures){const [x,y,z]=f.position;assert.ok(exposed.parts.filter(p=>['beam','ridge','rafter'].includes(p.kind)).some(p=>{const lo=i=>Math.min(...p.vertices.map(v=>v[i])),hi=i=>Math.max(...p.vertices.map(v=>v[i]));return x>=lo(0)&&x<=hi(0)&&z>=lo(2)&&z<=hi(2)&&y>=lo(1)-1e-6&&y<=hi(1)+1e-6;}),f.id+' must land on a measured member');}
 const v={...base,woodEnclosure:'sunroom',woodGableEnd:'queen-king-post',woodEnclosureDoorBay:'front:bay-1'},m=planWoodRoof(v);const drawings=buildWoodRoofReviewDrawings(v,m);assert.ok(drawings.sheets.some(s=>s.id==='W-L1'));for(const f of m.coordination.fixtures)assert.ok(drawings.assemblyPartIds.includes(f.id));for(const o of m.coordination.outlets)assert.ok(drawings.assemblyPartIds.includes(o.id));for(const p of m.coordination.parts)assert.ok(drawings.assemblyPartIds.includes(p.id));assert.ok(m.issues.some(i=>i.includes('circuit plan')));assert.ok(!m.materials.some(p=>p.category==='Wood roof / approved fasteners'));
+const setbacks={woodRoomLeftInsetFt:2,woodRoomRightInsetFt:4,woodRoomFrontInsetFt:3};
+for(const enclosure of ['screen','sunroom']){
+ const full={...base,woodEnclosure:enclosure},fullPlan=planWoodRoof(full);
+ const values={...full,...setbacks},model=planWoodRoof(values),room=model.coordination;
+ assert.deepEqual(model.parts.filter(p=>['rafter','post','ridge','beam'].includes(p.kind)),fullPlan.parts.filter(p=>['rafter','post','ridge','beam'].includes(p.kind)));
+ assert.deepEqual(planWoodRoof({...full,woodRoomFrontInsetFt:0}).coordination.runs,fullPlan.coordination.runs);
+ assert.equal(woodScheduleKey(full),woodScheduleKey({...full,woodRoomLeftInsetFt:0}));
+ assert.notEqual(woodScheduleKey(full),woodScheduleKey(values));
+ assert.equal(room.runs.length,5);
+ const expected=enclosure==='screen'?8:4;assert.equal(room.corners.length,expected);
+ const rows=room.materials.filter(r=>r.name.includes('corner framing')||r.name.includes('corner post 60601'));
+ assert.equal(rows.reduce((n,r)=>n+r.quantity,0),expected);
+ const right=room.runs.find(r=>r.id==='right:bay-1'),front=room.runs.find(r=>r.id==='front:bay-1');
+ near(right.from[0],16-5.5/24-4);near(front.from[1],12-5.5/24-3);
+ assert.equal(right.receiverSurfaces.leftAttach,'metal');assert.equal(front.receiverSurfaces.rightAttach,'metal');
+ const rear=room.runs.filter(r=>r.id.startsWith('rear'));
+ near(rear[1].from[0]-rear[0].to[0],(5.5+2*.75)/12);
+ assert.equal(rear[0].receiverSurfaces.rightAttach,'wood');assert.equal(rear[1].receiverSurfaces.leftAttach,'wood');
+ const plan=buildWoodRoofReviewDrawings(values,model);
+ const sheet=plan.sheets.find(s=>s.id==='W-RM');assert.ok(sheet);
+ for(const c of room.corners)assert.ok(sheet.entities.some(e=>e.sourcePartId===c.id)&&plan.assemblyPartIds.includes(c.id));
+ for(const r of room.runs)assert.ok(sheet.entities.some(e=>e.sourcePartId==='WE-'+r.id.toUpperCase()));
+ const oneSide=planWoodRoof({...values,woodEnclosureSides:'front'}).coordination;
+ assert.equal(oneSide.corners.length,0);assert.ok(oneSide.runs.every(r=>r.id.startsWith('front')));
+ const tooWide=planWoodRoof({...values,woodRoomRightInsetFt:15}).coordination;assert.equal(tooWide.runs.length,0);
+ assert.equal(tooWide.corners.length,0);assert.ok(tooWide.issues.some(i=>i.includes('setbacks')));
+ const attached=planWoodRoof({...values,woodRoofShape:'lean-to',woodRoofMount:'wall',attachment:'brick'}).coordination;
+ assert.equal(attached.corners.length,enclosure==='screen'?4:2);assert.ok(attached.runs.every(r=>!r.id.startsWith('rear')));
+ assert.equal(attached.runs.find(r=>r.id.startsWith('left')).receiverSurfaces.leftAttach,'concrete');
+ if(enclosure==='sunroom'){
+  assert.ok(room.corners.every(c=>c.sku==='60601-7/9'&&c.widthFt===4.25/12));
+  const saved=planWoodRoof({...values,woodEliteSettings:JSON.stringify({roomSystem:'2-nonthermal'})}).coordination;
+  assert.ok(saved.corners.every(c=>c.sku==='60601-19/20/21'&&c.depthFt===3/12));
+ }
+}
+const courtyard=planWoodRoof({...base,...setbacks,woodEnclosure:'screen',woodBase:'deck',
+ deckShape:JSON.stringify([{x:0,y:0},{x:16,y:0},{x:16,y:12},{x:9,y:12},{x:9,y:6},{x:7,y:6},{x:7,y:12},{x:0,y:12}])}).coordination;
+assert.ok(courtyard.issues.some(i=>i.includes('front room wall crosses')));assert.ok(!courtyard.runs.some(r=>r.id.startsWith('front')));
+const vaulted=planWoodRoof({...base,...setbacks,woodEnclosure:'screen',woodCeiling:'none'}).coordination;
+const frontGable=vaulted.runs.filter(r=>r.id.startsWith('front'));assert.equal(frontGable.length,2);
+near(frontGable[0].to[0],8);near(frontGable[0].topTo,frontGable[1].topFrom);
+assert.ok(frontGable[0].topTo>frontGable[0].topFrom);
 if(process.env.R6_CAD_EVIDENCE){const out=process.env.R6_CAD_EVIDENCE;fs.mkdirSync(out,{recursive:true});for(const [name,c] of [['gable-elite-electrical',v],['wall-screen',{...base,woodRoofShape:'lean-to',woodRoofMount:'wall',woodEnclosure:'screen',woodEnclosureDoorBay:'front:bay-1'}]]){const ds=buildWoodRoofReviewDrawings(c);fs.writeFileSync(out+'/'+name+'.pdf',constructionVectorPdf(ds));fs.writeFileSync(out+'/'+name+'.dxf',constructionDxf(ds));fs.writeFileSync(out+'/'+name+'.json',JSON.stringify(ds.sheets.map(s=>({id:s.id,title:s.title})),null,2));}}
-console.log(`PASS wood coordination: ${frames} configurations; ${solids} closed decorative solids; measured screen/Elite clear bays and entries, supported accessory stations, conflicts, attachment withholding, CAD IDs and stale schedule protection.`);
+console.log(`PASS wood coordination: ${frames} configurations; ${solids} closed decorative solids; measured screen/Elite clear bays and entries, inset floors and vaulted returns, post and factory profile clearance, supported accessory stations, conflicts, attachment withholding, CAD IDs and stale schedule protection.`);

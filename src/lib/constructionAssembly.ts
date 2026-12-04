@@ -1,3 +1,4 @@
+import {LUS_INSTALL, straightHangerStock} from './supplierHardware';
 import { deckFastenerSchedule } from './deckFastenerSchedule';
 import {guardGateHardwareReference,TRUCLOSE_GATE_HINGE} from './deckGates';
 import { oneSidedPostFootprints, bearingGroup, bearingIntersectionArea, VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
@@ -130,9 +131,13 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
   const fastenerSchedule=deckFastenerSchedule(tier.values);
   for(const end of deck.hardware.joistEnds){
     const parts=[end.joistId,...end.rimIds].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});
+    const catalog=fastenerSchedule.catalogFor(deck.joistSize,end);
+    const nails = catalog ? [
+      {name:'0.148 × 3 in connector nails — header',quantity:catalog.headerNails,unit:'ea',spec:catalog.sku+' standard nail table; '+LUS_INSTALL},
+      {name:'0.148 × 3 in connector nails — double-shear joist',quantity:catalog.joistNails,unit:'ea',spec:catalog.sku+'; drive at the hanger joist angle into the header'},
+    ] : (end.angled?[]:fastenerSchedule.nailsFor(deck.joistSize)).map(n=>({name:n.name,quantity:n.quantity,unit:'ea',spec:fastenerSchedule.model+' / '+n.face+' / '+fastenerSchedule.reference}));
     addConnection(a,tier,end.id,'joist-end',parts,point3(end.point,(joistBottom+top)/2),
-      [{name:`${deck.joistSize} ${end.angled?'angled ':''}joist hanger`,quantity:1,unit:'ea'},
-       ...(end.angled?[]:fastenerSchedule.nailsFor(deck.joistSize)).map(n=>({name:n.name,quantity:n.quantity,unit:'ea',spec:fastenerSchedule.model+' / '+n.face+' / '+fastenerSchedule.reference}))],'deckHardwareGeometry.ts');
+      [{name:`${deck.joistSize} ${end.angled?'angled ':''}joist hanger`,quantity:1,unit:'ea',spec:end.angled?'Confirm skew, hand, hanger and fastener schedule.':straightHangerStock(deck.joistSize,fastenerSchedule.model,fastenerSchedule.size)},...nails],'deckHardwareGeometry.ts');
   }
   for(const contact of deck.hardware.beamContacts){
     const parts=[contact.joistId,...contact.beamPlyIds].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});

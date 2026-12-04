@@ -302,6 +302,10 @@ begin
    cover:=cover||jsonb_build_object(name,val);
   end if;
  end loop;
+ if p?'coverFlushFront' then
+   if jsonb_typeof(p->'coverFlushFront')<>'boolean' then raise exception 'Unsupported review design scope';end if;
+   cover:=cover||jsonb_build_object('coverFlushFront',p->'coverFlushFront');
+ end if;
  if p?'coverDownspoutPosts' then cover:=cover||jsonb_build_object('coverDownspoutPosts',sns_client_review_private.deck_array('indices',p->>'coverDownspoutPosts')); end if;
  for name,options in select * from jsonb_each(settings) loop
   if v?name then

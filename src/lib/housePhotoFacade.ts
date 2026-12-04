@@ -65,11 +65,7 @@ export function rectifyFacade(image:HTMLImageElement,c:FacadeCalibration,fallbac
 }
 
 
-/** Refill only outlined source pixels. Prefer siding from the same image row, with the
- * nearest clean column kept vertically aligned so horizontal courses stay in register. */
-export function repairPhotoPixels(source:Uint8ClampedArray,w:number,h:number,masks:readonly PhotoExclusion[]){
- const out=new Uint8ClampedArray(source);
- if(!masks.length)return out;
+export function photoRemovalMask(w:number,h:number,masks:readonly PhotoExclusion[]){
  const selected=new Uint8Array(w*h);
  const protectedAreas=masks.filter(e=>e.kind==='Protected area');
  for(const m of masks){
@@ -82,6 +78,14 @@ export function repairPhotoPixels(source:Uint8ClampedArray,w:number,h:number,mas
     }
   }
  }
+ return selected;
+}
+/** Refill only outlined source pixels. Prefer siding from the same image row, with the
+ * nearest clean column kept vertically aligned so horizontal courses stay in register. */
+export function repairPhotoPixels(source:Uint8ClampedArray,w:number,h:number,masks:readonly PhotoExclusion[]){
+ const out=new Uint8ClampedArray(source);
+ if(!masks.length)return out;
+ const selected=photoRemovalMask(w,h,masks);
  for(let y=0;y<h;y++)for(let x=0;x<w;){
   if(!selected[y*w+x]){x++;continue;}
   const first=x;

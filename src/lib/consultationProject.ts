@@ -92,6 +92,7 @@ export interface ConsultationProject {
   coverProjectionFt?: number;
   coverHeightFt?: number;
   coverSideOverhangFt?: number;
+  coverFlushFront?:boolean;
   coverLeftOverhangFt?:number;
   coverRightOverhangFt?:number;
   coverExtendLeftFt?:number;

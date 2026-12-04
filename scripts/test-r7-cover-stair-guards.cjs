@@ -61,7 +61,10 @@ for(const max of [6,8]){
  for(const panel of plan.panels)near(cad.parts.find(part=>part.id===`M-${panel.label}-TOP`).cutLengthFt,panel.lengthFt);
  const kits=order.materials.filter(row=>row.name.includes('Universal')&&row.name.includes('panel'));
  assert.equal(kits.reduce((sum,row)=>sum+row.quantity,0),plan.panels.length);
- assert.equal(kits.some(row=>row.stockRecommendation.startsWith('8 ft')),max===8);
+ for(const length of [6,8]){
+  const bought=kits.filter(row=>new RegExp('AZTIX(?:36|42)UN[LS]P'+length+'(?:BR|B|W)\\b').test(row.stockRecommendation));
+  assert.equal(bought.reduce((sum,row)=>sum+row.quantity,0),plan.panels.filter(panel=>panel.stockFt===length&&!panel.angleIssue).length);
+ }
 }
 for(const count of [2,3])for(const height of [1,3,5]){const a=skirtGateHingeStations(.2,.2+height,count);assert.equal(a.length,count);near(a[0]-.2,Math.min(.5,height/4));near(.2+height-a[count-1],Math.min(.5,height/4));if(count===3)near(a[1],.2+height/2);}
 const vals={...p.values,deckHeight:7,stairCount:1,stairRailSideCount:2,stairRailingLeft:true,stairRailingRight:true,stairEdgeIndex:2,stairWidth:6,stairOffset:4},deck=buildDeckModel(vals),placement=deck.stairPlacements[0],physical=planConstructionStair(deck,placement,7,vals);
@@ -98,3 +101,26 @@ for(const tier of [false,true])for(const material of ['kdat','composite']){
  const disabled=planIntermediateStairProposal(deck,placement,physical,7,{...v,[pref('skirtingStairsEnabled')]:false},tier);assert.deepEqual(disabled.parts,none.parts);
 }
 console.log(`PASS R7 ${gables} gable plans, ${guards} cover-column reuse configurations, guard face trims, CAD/BOM parity, hardware placement and main/lower stair skirt clearance`);
+
+// The roof, enclosure, ground posts and cut list use the same measured setout.
+{
+ const source={...project(16,12),coverRoofStyle:'studio',coverMount:'wall-attached',coverScreenStyle:'dolce-standard'};
+ const model=buildDeckModel(source.values);
+ const room={...source,roomRightInsetFt:5,coverExtendRightFt:3,coverExtendFrontFt:2,
+  coverLeftOverhangFt:0,coverRightOverhangFt:1,coverFrontOverhangFt:0,coverFlushFront:true};
+ const layout=planRenaissanceCoverWalls(model,room,[0,0],5);
+ const front=layout.rawRuns.find(w=>w.id==='front'),right=layout.rawRuns.find(w=>w.id==='right');
+ const cap= Math.max(layout.profile.postCapOutsideIn,layout.profile.postOutsideIn)/24;
+ near(layout.xMid-layout.plan.roofWidthFt/2,layout.frameLeft-cap);
+ near(layout.theoreticalFront,layout.frameFront+Math.max(cap,layout.profile.headerDepthIn/24));
+ assert.ok(layout.xMid+layout.plan.roofWidthFt/2>model.maxX+3);
+ assert.ok(right.from[0]<model.maxX-4.9&&front.to[0]===right.to[0]);
+ assert.ok(layout.groundPosts.length&&layout.corners.some(c=>c.kind==='screen'));
+ const takeoff=createEstimateHandoff(room);
+ assert.equal(takeoff.materials.find(m=>m.name==='Independent cover post footings').quantity,layout.groundPosts.length);
+ const sun={...room,coverScreenStyle:'elite-add-a-room'};
+ const elite=planRenaissanceCoverWalls(model,sun,[0,0],5);
+ assert.ok(elite.corners.some(c=>c.sku==='60601-7/9'));
+ assert.equal(createEstimateHandoff(sun).materials.filter(m=>m.name.includes('60601-7/9')).reduce((n,m)=>n+m.quantity,0),elite.corners.filter(c=>c.sku).length);
+ console.log('PASS asymmetric roof, zero face overhang, off-deck supports, partial screens and factory Elite corner takeoff.');
+}

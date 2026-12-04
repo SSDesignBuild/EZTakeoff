@@ -25,7 +25,7 @@ export function PropertySitePlan({project,onChange}:{project:ConsultationProject
  const choices=useMemo(()=>dataset?parcelChoices(dataset,query):[],[dataset,query]);
  const [corner,setCorner]=useState<number|null>(null);
  const [adjusting,setAdjusting]=useState(false);
- const geometry=useMemo(()=>designSiteFeatures(project),[project.values,project.coverFamily,project.coverWidthFt,project.coverProjectionFt,project.coverHeightFt,project.coverFraming,project.coverMount,project.coverRoofStyle,project.coverFrontOverhangFt,project.coverSideOverhangFt,project.coverLeftOverhangFt,project.coverRightOverhangFt,project.coverExtendLeftFt,project.coverExtendRightFt,project.coverExtendFrontFt,project.roomLeftInsetFt,project.roomRightInsetFt,project.roomFrontInsetFt]);
+ const geometry=useMemo(()=>designSiteFeatures(project),[project.values,project.coverFamily,project.coverWidthFt,project.coverProjectionFt,project.coverHeightFt,project.coverFraming,project.coverMount,project.coverRoofStyle,project.coverFrontOverhangFt,project.coverSideOverhangFt,project.coverFlushFront,project.coverLeftOverhangFt,project.coverRightOverhangFt,project.coverExtendLeftFt,project.coverExtendRightFt,project.coverExtendFrontFt,project.roomLeftInsetFt,project.roomRightInsetFt,project.roomFrontInsetFt]);
  const review=useMemo(()=>site?analyzeSitePlan(site,geometry.features):null,[site?JSON.stringify(site):'',geometry]);
  const svg=useRef<SVGSVGElement>(null);const [baseMode,setBaseMode]=useState<'gis'|'manual'>('gis');
  const save=(next:SitePlan)=>{onChange({values:{...project.values,propertySitePlan:JSON.stringify(next)}});setError('');};

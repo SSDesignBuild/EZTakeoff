@@ -451,7 +451,7 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
           })}
           <label>Front roof overhang (ft)
             <input type="number" min={0} max={maxOverhang} step={.25} value={project.coverFrontOverhangFt??1}
-              onChange={e=>onChange({coverFrontOverhangFt:Math.max(0,Math.min(maxOverhang,Number(e.target.value)||0))})}/></label>
+              onChange={e=>onChange({coverFrontOverhangFt:Math.max(0,Math.min(maxOverhang,Number(e.target.value)||0)),coverFlushFront:Number(e.target.value)===0})}/></label>
           {referenceCharted&&<p className="consultation-engineering-note" role="status">
             Florida Engineering estimating charts limit these roof overhangs to 1 ft and show a maximum post height of 15 ft.
             Site-specific wind, exposure, projection, soil/footing and frame approval remain required.
