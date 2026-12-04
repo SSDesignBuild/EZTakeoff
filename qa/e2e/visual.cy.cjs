@@ -34,6 +34,19 @@ function changedPixels(a,b){
   if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]))>14)changed++;
  }return changed;
 }
+function waitForVisibleScene(){
+ cy.get(canvas,{timeout:20000}).should($canvas=>{
+  const surface=$canvas[0],gl=contexts.get(surface);
+  expect(gl,'application-owned WebGL2 context').to.exist;
+  expect(gl.isContextLost(),'WebGL context remains available').to.equal(false);
+  const size=32,pixels=new Uint8Array(size*size*4);
+  gl.readPixels(Math.floor((surface.width-size)/2),Math.floor((surface.height-size)/2),size,size,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+  let visible=0;
+  for(let i=3;i<pixels.length;i+=4)if(pixels[i]>32)visible++;
+  expect(visible,'opaque rendered pixels near the center of the Studio scene').to.be.greaterThan(128);
+ });
+ cy.window().then(win=>new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve))));
+}
 function seed(mode){const data=clone(fixture);if(mode==='stairs'||mode==='lighting'||mode==='house'||mode==='wood'){
  Object.assign(data[0],{kind:'deck',coverFamily:'none',coverScreenStyle:'none',coverWallSections:{}});
  Object.assign(data[0].values,{stairCount:1,stairEdgeIndex:4,stairOffset:2,stairWidth:4,stairFasciaStyle:'straight',stairRailingLeft:true,stairRailingRight:true});
@@ -723,6 +736,7 @@ describe('EZTakeoff browser release gate',()=>{
   });
   saveRoom();
   readSaved(p=>{const [id,door]=Object.entries(p.coverWallDoors).find(([key,value])=>key.startsWith('right')&&value.enabled);expect(id).to.be.a('string');expect(door.positionInches).eq(60);expect(door.model).eq('A-500');expect(door.finish).eq('Bronze');});
+  waitForVisibleScene();
   cy.screenshot('per-wall-privacy-door-editor',{capture:'viewport',overwrite:true});
  });
 });
