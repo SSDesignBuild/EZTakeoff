@@ -235,4 +235,4 @@
 .studio-estimate-card{border:1px solid var(--border,#52605e);padding:1rem;border-radius:12px;margin:1rem 0}.studio-estimate-card table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.studio-estimate-card :is(th,td){text-align:right;padding:.55rem .2rem}.studio-estimate-card :is(th,td):first-child{text-align:left}.studio-estimate-card tbody tr{border-top:1px solid var(--border,#53605b)}.studio-estimate-total{display:flex;justify-content:space-between;gap:1rem;padding:.5rem .2rem}
 
 .photo-house-edit-fields { display:grid; gap:.85rem; border:0; margin:.8rem 0 0; padding:0; min-width:0; }
-.photo-house-adjustments>summary,.photo-source-depth>summary { cursor:pointer; font-weight:600; }
+.photo-house-adjustments>button,.photo-source-depth>summary { cursor:pointer; font-weight:600; }

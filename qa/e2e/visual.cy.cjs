@@ -439,10 +439,11 @@ describe('EZTakeoff browser release gate',()=>{
   }).then(contents=>cy.get('input[type=file][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'house.png',mimeType:'image/png'},{force:true}));
   const img='.photo-house-source img';
   const tap=(x,y)=>cy.get(img).scrollIntoView().then(el=>cy.wrap(el).click(el.width()*x,el.height()*y));
-  const adjust=()=>cy.contains('.photo-house-adjustments > summary','Adjust house or remove an object').click();
+  const disclosure=()=>cy.contains('button','Adjust house or remove an object');
+  const adjust=()=>{disclosure().should('have.attr','aria-expanded','false');disclosure().click();
+   disclosure().should('have.attr','aria-expanded','true');cy.get('.photo-house-edit-fields').should('be.visible');};
   cy.contains('button','Build my house').should('be.enabled');cy.get('.photo-house-edit-fields').should('not.exist');
   adjust();
-  cy.get('.photo-house-adjustments').should('have.prop','open',true);
   cy.get('.photo-house-source .house-boundary').first().should(el=>{
    const corners=el[0].points;
    expect(corners.numberOfItems,'detected facade corners').eq(4);

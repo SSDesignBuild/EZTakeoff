@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import {houseRepairKey} from '../lib/houseRepair';
 import {scalePhotoDraft} from '../lib/housePhotoScale';
 import type {HouseDepth} from '../lib/houseDepth';
@@ -16,6 +16,7 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
  const [house,setHouse]=useState<PhotoHouse|null>(null);
  const pixels=useRef<PhotoPixels|null>(null);
  const [building,setBuilding]=useState(false),[editing,setEditing]=useState(false);
+ const adjustmentsId=useId();
  const task=useRef<AbortController|null>(null);
  const latest=useRef({onSave,onView,onDepthReady});
  latest.current={onSave,onView,onDepthReady};
@@ -135,8 +136,10 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
   </div>
   {building&&<p role="status">{message}</p>}
   {!building&&<small>On-device rendering · about 41 MB on first use.{house&&houseRepairKey(house)&&<> Object removal adds 62 MB on first use. <a href="/licenses/lama.txt" target="_blank" rel="noreferrer">Model license</a></>}</small>}
-  <details className="photo-house-adjustments" open={editing} onToggle={e=>setEditing(e.currentTarget.open)}>
-  <summary>Adjust house or remove an object</summary>
+  <div className="photo-house-adjustments">
+  <button type="button" className="ghost-btn" aria-expanded={editing} aria-controls={adjustmentsId}
+    onClick={()=>setEditing(open=>!open)}>Adjust house or remove an object</button>
+  <div id={adjustmentsId} hidden={!editing}>
   {editing&&<fieldset disabled={building} className="photo-house-edit-fields">
   <div className="photo-house-views">
    <div className={'photo-house-source mode-'+mode}>
@@ -199,7 +202,7 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
   <button type="button" className="primary-btn" disabled={!house.sections.some(s=>s.keep)||mode!=='select'||!model.edgeSegments.some(e=>e.index===edge)} onClick={()=>build(false)}>Use house in Studio</button>
   </>}
   {!building&&message&&<p role="status">{message}</p>}
-  </fieldset>}</details>
+  </fieldset>}</div></div>
   {!house&&!editing&&message&&<p role="status">{message}</p>}
  </section>;
 }

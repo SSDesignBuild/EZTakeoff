@@ -150,7 +150,7 @@ export function PhotoHouse3D({house,photoUrl,depthSign=-1,depth,repairUrl=null}:
      <planeGeometry args={[w,h]}>
       <bufferAttribute attach="attributes-uv" args={[new Float32Array([b.left,1-b.top,b.right,1-b.top,b.left,1-b.bottom,b.right,1-b.bottom]),2]}/>
      </planeGeometry>
-     <meshStandardMaterial side={THREE.DoubleSide} map={texture} color={texture?'white':o.kind==='door'?'#59564e':'#597184'} roughness={o.kind==='door'?.72:.24} metalness={o.kind==='window'?.15:0}/>
+     <meshStandardMaterial key={texture?'textured':'plain'} side={THREE.DoubleSide} map={texture} color={texture?'white':o.kind==='door'?'#59564e':'#597184'} roughness={o.kind==='door'?.72:.24} metalness={o.kind==='window'?.15:0}/>
     </mesh>
     {[-1,1].map(d=><group key={d}><mesh castShadow position={[d*w/2,0,0]}><boxGeometry args={[.10,h,.27]}/><meshStandardMaterial color="#ddded6"/></mesh>
      <mesh castShadow position={[0,d*h/2,0]}><boxGeometry args={[w+.10,.10,d<0?.38:.27]}/><meshStandardMaterial color="#ddded6"/></mesh></group>)}

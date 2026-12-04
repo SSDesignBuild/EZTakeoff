@@ -222,10 +222,32 @@ function comparableSnapshot(value:unknown):string{
  return JSON.stringify(value,(_,item)=>item&&typeof item==='object'&&!Array.isArray(item)
   ?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
 }
+const pendingSoldImageRepairs=new Set<string>();
+
+async function repairSoldDesignImageOnOpen(record:CloudDesignRecord){
+ const account=currentCloudUser()?.id;
+ const {id,quote_id:quote,current_revision:revision}=record;
+ if(!account||!quote)return;
+ const key=[account,id,revision].join('/');
+ if(pendingSoldImageRepairs.has(key))return;
+ pendingSoldImageRepairs.add(key);
+ try{
+  const allowed=await rest('rpc/sns_sold_job_image_repair_v1','POST',{p_design:id,p_revision:revision});
+  if(allowed!==true||currentCloudUser()?.id!==account)return;
+  const [saved]=await listEstimatorDesigns(id);
+  if(!saved||saved.quote_id!==quote||saved.current_revision!==revision||
+     saved.design_json.schemaVersion!==1||currentCloudUser()?.id!==account)return;
+  await prepareEstimatorDesignImage(saved,account);
+ }catch{
+  // The staff action Prepare job image remains available after interruption.
+ }finally{pendingSoldImageRepairs.delete(key);}
+}
+
 export async function openPricedEstimatorDesign(record:CloudDesignRecord){
  const {estimateHandoff:_savedScope,...design}=record.design_json;
  const project={...design,pendingEstimatorQuoteId:record.quote_id??undefined,photoPresent:false,estimatingResponse:null};
  if(!record.quote_id)return {project,priceUnavailable:false};
+ void repairSoldDesignImageOnOpen(record);
  try{
   const result=await rest('rpc/sns_read_design_price_v1','POST',{p_design:record.id,p_revision:record.current_revision});
   if(!result)return {project,priceUnavailable:false};
