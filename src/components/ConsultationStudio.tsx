@@ -301,6 +301,14 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <option value="deck">Deck / multi-tier deck</option>
             <option value="covered-deck">Deck with a patio cover</option>
           </select></label>
+          <fieldset className="consultation-fee-inputs">
+            <legend>Project fees and tear-out</legend>
+            <p className="studio-field-help">Enter measured or quoted items that cannot be inferred from the drawing.</p>
+            <label>Tear-out / demo (sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.tearOutSqFt??0)||0} onChange={e=>setValue('tearOutSqFt',Math.max(0,Number(e.target.value)||0))}/></label>
+            <label>Survey fee ($)<input type="number" min="0" step="0.01" value={Number(project.values.surveyFee??0)||0} onChange={e=>setValue('surveyFee',Math.max(0,Number(e.target.value)||0))}/></label>
+            <label>Deck engineering fee ($)<input type="number" min="0" step="0.01" value={Number(project.values.deckEngineeringFee??0)||0} onChange={e=>setValue('deckEngineeringFee',Math.max(0,Number(e.target.value)||0))}/></label>
+            <label>Patio-cover engineering fee ($)<input type="number" min="0" step="0.01" value={Number(project.values.patioCoverEngineeringFee??0)||0} onChange={e=>setValue('patioCoverEngineeringFee',Math.max(0,Number(e.target.value)||0))}/></label>
+          </fieldset>
           <p className="studio-field-help">Add screens, a sunroom, concrete areas and lighting as you develop the design. Photos are saved on this device; private cloud sync is available under Save & sync.</p>
         </div>
       </div>

@@ -62,6 +62,7 @@ export interface EstimateHandoffV1 {
   selections:Record<string,string|number|boolean>;
   addOns:Pick<LightingAddonPlan,'settings'|'fixtures'|'requestedCounts'|'placedCounts'>;
   installedScope?:{tiers:InstalledDeckTier[];review:string[]};
+  projectFees:{tearOutSqFt:number;surveyFee:number;deckEngineeringFee:number;patioCoverEngineeringFee:number};
   materials:MaterialItem[];
   blockers:string[];
   assumptions:string[];
@@ -76,6 +77,8 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   // Scope records contain only user-entered measured information, not source pixels or mask coordinates.
   const existingItems=readExistingSiteItems(project.values.existingSiteItems);
   const demolition=existingDemolitionScope(existingItems);
+  const feeNumber=(key:string)=>Math.max(0,Number(project.values[key]??0)||0);
+  const projectFees={tearOutSqFt:feeNumber('tearOutSqFt'),surveyFee:feeNumber('surveyFee'),deckEngineeringFee:feeNumber('deckEngineeringFee'),patioCoverEngineeringFee:feeNumber('patioCoverEngineeringFee')};
 
   const deckY=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
   const visibleRailModel=visibleEnclosureRailModel(deck,project,deckY);
@@ -239,7 +242,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverFraming:project.coverFraming??'standard',coverMount:project.coverMount??'wall-attached',
       coverTrussMount:project.coverTrussMount??'flush',
       coverScreenStyle:screenStyle,photoAttachedToThisPayload:false},
-    installedScope:{tiers,review},
+    installedScope:{tiers,review},projectFees,
     geometry:{footprint:deck.points,areaSqFt:deck.area,deckHeightFt:Number(project.values.deckHeight??0),stairCount,
       siteConcreteAreas:siteConcrete.areas,siteConcreteQuantitiesValid:siteConcrete.canQuantify},
     selections:{...exportValues,existingSiteItems:JSON.stringify(existingItems),demolitionScope:JSON.stringify(demolition),coverRoofStyle:project.coverRoofStyle??'studio',
