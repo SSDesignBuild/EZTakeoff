@@ -716,7 +716,7 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('[data-wall-id^="right"]').first().within(()=>{
    cy.contains('label','Include a screen door').find('input').scrollIntoView().check();
    const station=()=>cy.contains('label','Door center from wall start (in)').find('input').scrollIntoView();
-   station().click().clear().type('60').blur();
+   station().click().clear().type('60{enter}');
    station().should('have.value','60');
    cy.contains('label','PCA single-leaf door model').find('select').scrollIntoView().select('A-500');
    cy.contains('label','Door finish').find('select').scrollIntoView().select('Bronze');
@@ -909,6 +909,20 @@ describe('Exact drawing and compact Studio controls',()=>{
   cy.get('[role="group"][aria-label="Concrete finish selection"] button').should('have.length',4);
   cy.get('[role="group"][aria-label="Concrete finish selection"]').contains('button',/^Border$/).click().should('have.attr','aria-pressed','true');
   cy.get('.finish-dock-tabs [data-tab-id="concrete"]').should('have.attr','aria-selected','true');
+  const visibleBorderImages=images=>[...images].filter(img=>{
+   const rect=img.getBoundingClientRect(),view=img.ownerDocument.defaultView;
+   return !!view&&rect.width>0&&rect.height>0&&rect.right>0&&rect.left<view.innerWidth&&
+    rect.bottom>0&&rect.top<view.innerHeight;
+  });
+  cy.get('.consultation-finish-dock .finish-dock-choice img').should($images=>{
+   const visible=visibleBorderImages($images);
+   expect(visible.length,'Sika thumbnails in the visible carousel').to.be.at.least(4);
+   visible.forEach(img=>{
+    expect(img.complete,img.currentSrc+' loaded').eq(true);
+    expect(img.naturalWidth,img.currentSrc+' decoded width').to.be.greaterThan(0);
+   });
+  }).then($images=>Promise.all(visibleBorderImages($images).map(img=>img.decode())));
+  cy.window().then(win=>new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve))));
   cy.screenshot('compact-time-concrete',{capture:'viewport',overwrite:true});
  });
 });
