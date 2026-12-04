@@ -34,7 +34,7 @@ export function WoodUpperOpeningCards({model,onValuesChange}:{model?:WoodRoofPla
 
 export function WoodRoomSetbackControls({values,onValuesChange}:{values:WoodValues;onValuesChange:(f:(v:WoodValues)=>WoodValues)=>void}){
  const roof=readWoodRoof(values),setbacks=woodRoomSetbacks(values);
- return <div className="form-grid organized-config-grid">{(['left','right','front'] as const).map(side=>{
+ return <div className="wood-room-setbacks">{(['left','right','front'] as const).map(side=>{
   const field='woodRoom'+side[0].toUpperCase()+side.slice(1)+'InsetFt';
   return <label key={side}>From {side} post line (ft)<DraftNumberInput data-wood-field={field} value={setbacks?.[side]??0}
    min={0} max={side==='front'?roof.depth:roof.width} step={.25} onValueChange={n=>onValuesChange(v=>({...v,[field]:n}))}/></label>;

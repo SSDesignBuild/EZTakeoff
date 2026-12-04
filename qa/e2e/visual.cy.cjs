@@ -224,8 +224,15 @@ describe('EZTakeoff browser release gate',()=>{
    expect(Object.values(JSON.parse(p.values.woodScreenWallOptions)).some(wall=>wall.treatment==='integrated-kick')).eq(true);
    expect(JSON.parse(p.values.woodGableOpeningFinishes)).deep.eq({'front:left:1':'screen','front:left:2':'fixed-glazing'});
   });
-  cy.get('#studio-detail-options [data-wood-field="woodRoomLeftInsetFt"]').scrollIntoView().clear().type('2').blur();
-  cy.get('#studio-detail-options [data-wood-field="woodRoomFrontInsetFt"]').scrollIntoView().clear().type('3').blur();
+  cy.get('[aria-label="Show Room footprint"]').scrollIntoView().click().should('have.attr','aria-current','true');
+  const insetField=id=>cy.get(`[data-card-title="Room footprint"] [data-wood-field="${id}"]`).then(el=>{
+   el[0].scrollIntoView({block:'center',inline:'nearest'});return el;
+  }).should(el=>{
+   const r=el[0].getBoundingClientRect();
+   expect(el[0].ownerDocument.elementFromPoint(r.left+r.width/2,r.top+r.height/2),'center of '+id+' is reachable').eq(el[0]);
+  });
+  insetField('woodRoomLeftInsetFt').clear({scrollBehavior:'center'}).type('2',{scrollBehavior:'center'}).blur();
+  insetField('woodRoomFrontInsetFt').clear({scrollBehavior:'center'}).type('3',{scrollBehavior:'center'}).blur();
   saveRoom();
   readSaved(p=>{expect(p.values.woodRoomLeftInsetFt).eq(2);expect(p.values.woodRoomFrontInsetFt).eq(3);});
   render('wood-screen','woodScreen','woodFrame');
@@ -434,7 +441,15 @@ describe('EZTakeoff browser release gate',()=>{
   const tap=(x,y)=>cy.get(img).scrollIntoView().then(el=>cy.wrap(el).click(el.width()*x,el.height()*y));
   const adjust=()=>cy.contains('.photo-house-adjustments > summary','Adjust house or remove an object').click();
   cy.contains('button','Build my house').should('be.enabled');cy.get('.photo-house-edit-fields').should('not.exist');
-  adjust();cy.contains('Draft ready.').should('be.visible');
+  adjust();
+  cy.get('.photo-house-adjustments').should('have.prop','open',true);
+  cy.get('.photo-house-source .house-boundary').first().should(el=>{
+   const corners=el[0].points;
+   expect(corners.numberOfItems,'detected facade corners').eq(4);
+   for(let i=0;i<4;i++){expect(corners.getItem(i).x).within(0,100);expect(corners.getItem(i).y).within(0,100);}
+  });
+  cy.contains('label','Wall section 1').find('input').should('be.checked');
+  cy.contains('.photo-house-builder button',/^Build my house$/).should('be.enabled');
   cy.get('.photo-house-preview canvas').should('be.visible').should(el=>{
    const gl=contexts.get(el[0]);expect(gl,'house preview WebGL').to.exist;
    const rgba=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);

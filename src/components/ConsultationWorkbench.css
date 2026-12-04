@@ -196,6 +196,9 @@
 .studio-setting-tabs button,.elite-studio-side-tabs button { flex:none; padding:.45rem .7rem; border:1px solid var(--border); border-radius:.4rem; }
 .finish-dock-details :is(.studio-setting-tabs,.elite-studio-side-tabs) button:not([aria-pressed="true"]) {color:var(--ink);background:var(--panel);}
 .studio-setting-tabs button[aria-pressed="true"],.elite-studio-side-tabs button[aria-pressed="true"] {color:var(--field-ink);background:var(--field-surface);}
+.wood-room-setbacks {display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem;min-width:0;}
+.wood-room-setbacks > label {display:grid;grid-template-columns:minmax(0,1fr) minmax(3.75rem,35%);align-items:center;gap:.45rem;min-width:0;}
+.wood-room-setbacks input {box-sizing:border-box;width:100%;min-width:0;}
 .wood-setting-groups .organized-config-grid { display:grid; grid-template-rows:repeat(2,auto); grid-auto-flow:column; grid-auto-columns:minmax(10rem,13rem); grid-template-columns:none; overflow-x:auto; gap:.6rem; }
 .wood-setting-groups:not(:has(.studio-setting-tabs)) .organized-config-grid { grid-auto-flow:row; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); grid-template-rows:auto; }
 .room-carousel .wood-setting-groups .organized-config-grid,.wood-setting-groups .room-carousel .organized-config-grid {grid-template-columns:minmax(0,1fr);overflow:visible;}
