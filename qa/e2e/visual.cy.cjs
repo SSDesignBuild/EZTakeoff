@@ -348,7 +348,7 @@ describe('EZTakeoff browser release gate',()=>{
    if(u.pathname.endsWith('/sns_design_image_state_v1')){
     imageStateReads++;expect(req.body).deep.eq({p_design:id,p_revision:1});return req.reply({body:JSON.stringify(imageUploads?'ready':'pending'),headers:{'content-type':'application/json'}});
    }
-   if(u.pathname.endsWith('/sns_read_design_price_v1'))return req.reply({schemaVersion:1,projectId:id,requestRevision:savedDesign.design_json.revision,externalEstimateId:quote,quotedAt:savedDesign.design_json.updatedAt,services:[{name:'Synthetic deck installation',unit:'sq ft',quantity:32,unitPrice:24,total:768}],tiers:[
+   if(u.pathname.endsWith('/sns_read_design_price_v1'))return req.reply({schemaVersion:1,projectId:id,requestRevision:savedDesign.design_json.revision,externalEstimateId:quote,quotedAt:savedDesign.design_json.updatedAt,financingEnabled:true,services:[{name:'Synthetic deck installation',unit:'sq ft',quantity:32,unitPrice:24,total:768}],tiers:[
     {id:'tier5',name:'5%',currency:'USD',scope:'Saved Estimator cash quote',price:1234.56,financingPrice:1391.82},
     {id:'tier7_5',name:'7.5%',currency:'USD',scope:'Offered Estimator cash quote',price:1294.19,financingPrice:1473.68}
    ]});
@@ -363,9 +363,9 @@ describe('EZTakeoff browser release gate',()=>{
   });
   cy.visit('/consultation/'+id+'?stage=photo',{onBeforeLoad(w){w.sessionStorage.clear();w.localStorage.setItem(KEY,JSON.stringify([{...fixture[0],id}]));}});
   cy.contains('h1','Sign in to EZTakeoff').should('be.visible');cy.contains(contact.name).should('not.exist');
-  cy.get('form[aria-label="Estimator sign-in"]').within(()=>{
+  cy.get('form[aria-label="EZTakeoff sign-in"]').within(()=>{
    cy.get('input[type=email]').type('qa@example.invalid');cy.get('input[type=password]').type('fixture-only',{log:false});
-   cy.contains('button','Sign in to Estimator cloud').click();
+   cy.contains('button','Sign in').click();
   });
   exactButton('Choose a GoHighLevel lead');
   exactButton('Retry lead lookup');
@@ -386,9 +386,9 @@ describe('EZTakeoff browser release gate',()=>{
   cy.visit('/consultation/from-estimator/'+id,{onBeforeLoad(w){w.localStorage.removeItem(KEY);w.sessionStorage.clear();}});
   cy.contains('h1','Sign in to EZTakeoff').should('be.visible');cy.contains(contact.name).should('not.exist');
   cy.then(()=>expect(targetedReads).eq(0));
-  cy.contains('form','Estimator account email').within(()=>{
+  cy.get('form[aria-label="EZTakeoff sign-in"]').within(()=>{
    cy.get('input[type=email]').type('qa@example.invalid');cy.get('input[type=password]').type('fixture-only',{log:false});
-   cy.contains('button','Sign in to Estimator cloud').click();
+   cy.contains('button','Sign in').click();
   });
   cy.contains('.consultation-project-row',contact.name).click();
   cy.wait('@soldImageRepairCheck').its('response.statusCode').should('eq',404);
@@ -396,14 +396,12 @@ describe('EZTakeoff browser release gate',()=>{
   cy.window().should(w=>{const project=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id);expect(project.ghlContactId).eq(contact.id);expect(project.estimatingResponse.externalEstimateId).eq(quote);expect(project.estimatingResponse.tiers[0].price).eq(1234.56);});
   cy.window().then(w=>expect(JSON.parse(w.sessionStorage.getItem('sns-cloud-loaded-versions:'+fixtureRep))[id]).eq(1));
   studioStage(3);cy.contains('section[aria-label="Current estimate"]','Synthetic deck installation').should('contain.text','$768.00');cy.get('.studio-estimator-exchange > summary').click();
-  cy.get('.consultation-pricing-tiers input:checked').should('not.exist');
-  cy.contains('label.consultation-tier','Saved Estimator cash quote').should('contain.text','Cash total$1,234.56').and('contain.text','Financing total$1,391.82');
-  cy.contains('label.consultation-tier','Offered Estimator cash quote').should('contain.text','Cash total$1,294.19').and('contain.text','Financing total$1,473.68').find('input').check();
-  cy.contains('.consultation-accepted-scope','Selected scope · 7.5%').should('be.visible');
-  cy.get('.consultation-pricing-tiers').scrollIntoView();cy.screenshot('estimator-offered-tiers',{capture:'viewport',overwrite:true});
+  cy.get('.consultation-pricing-tiers,.consultation-tier,.consultation-accepted-scope').should('not.exist');
+  cy.get('section[aria-label="Current estimate"]').should('contain.text','Financing total$1,391.82').and('not.contain.text','Cash total');
+  cy.get('section[aria-label="Current estimate"]').scrollIntoView();cy.screenshot('estimator-offered-tiers',{capture:'viewport',overwrite:true});
   cy.window().should(w=>{
    const pricing=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id).estimatingResponse;
-   expect(pricing.selectedTierId).eq('tier7_5');expect(pricing.tiers[1].financingPrice).eq(1473.68);
+   expect(pricing.selectedTierId).eq('tier5');expect(pricing.financingEnabled).eq(true);expect(pricing.tiers[1].financingPrice).eq(1473.68);
   });
   cy.visit('/consultation/from-estimator/'+quote);
   cy.contains('This design is unavailable to this Estimator account.').should('be.visible');
@@ -442,6 +440,19 @@ describe('EZTakeoff browser release gate',()=>{
     for(let i=0;i<pos.count;i++){min=Math.min(min,pos.getZ(i));max=Math.max(max,pos.getZ(i));}
     if(expectedRelief){expect(pos.count).greaterThan(1000);expect(max-min).greaterThan(.02);}
     else expect(max-min).eq(0);
+   });
+  }
+  function checkMountedArchitecture(selector){
+   cy.get(selector).should(el=>{
+    const scene=scenes.find(s=>s.getObjectByName('textured-house-roof')?.__r3f.root.getState().gl.domElement===el[0]);
+    expect(scene,'mounted house scene').to.exist;
+    const roof=scene.getObjectByName('textured-house-roof'),walls=scene.getObjectByName('material-sided-house-walls');
+    expect(roof?.material.map,'roof material texture').to.exist;
+    expect(walls?.material.map,'unseen wall material texture').to.exist;
+    expect(roof.geometry.getAttribute('uv').count,'textured roof coordinates').eq(roof.geometry.getAttribute('position').count);
+    expect(walls.geometry.getAttribute('uv').count,'textured wall coordinates').eq(walls.geometry.getAttribute('position').count);
+    expect(scene.getObjectByName('house-roof-fascia'),'physical eave and rake trim').to.exist;
+    expect(scene.getObjectByName('opening-side-reveal'),'recessed opening return').to.exist;
    });
   }
   cy.window().then(async w=>{
@@ -501,6 +512,8 @@ describe('EZTakeoff browser release gate',()=>{
    expect(marked,'photographed color patch visible on the rendered house').greaterThan(20);
   });
   cy.get('.photo-house-views').scrollIntoView();cy.screenshot('photo-house-draft',{capture:'viewport',overwrite:true});
+  exactButton('Mark a window');tap(.39,.46);tap(.49,.54);
+  checkMountedArchitecture('.photo-house-preview canvas');
   exactButton('Split a house section');tap(.65,.5);cy.contains('label','Wall section 2').find('input').uncheck();
   exactButton('Outline an item to leave out');cy.contains('label','Item to leave out').find('select').select('Existing deck');tap(.16,.7);tap(.45,.71);tap(.39,.84);tap(.19,.86);
   exactButton('Close outline and leave out');cy.contains('button','Restore existing deck 1').should('exist');
@@ -552,7 +565,7 @@ describe('EZTakeoff browser release gate',()=>{
   const surface='[aria-label="Interactive photo depth surface"] canvas';
   render('photo-depth-front','photoDepthFront',null,surface);
   exactButton('View from right');render('photo-depth-orbit',null,'photoDepthFront',surface);
-  exactButton('Build my house');checkMountedFacade(canvas,true);
+  exactButton('Build my house');checkMountedFacade(canvas,true);checkMountedArchitecture(canvas);
   render('photo-depth-studio');
   studioStage(3);exactButton('Present design');
   checkMountedFacade('dialog '+canvas,true);exactButton('Photo view');

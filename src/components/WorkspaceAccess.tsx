@@ -44,12 +44,10 @@ export function WorkspaceAccess({children}:{children:ReactNode}){
   return ()=>{active=false;window.clearTimeout(timer);window.clearTimeout(expiry);if(embedded)clearEstimatorHost();window.removeEventListener('message',message);window.removeEventListener('estimator-session-changed',changed);};
  },[embedded]);
  if(account)return <div key={account} className="staff-workspace">{children}</div>;
- const sharedLogin=new URL(previewHost&&trustedParents.has(previewHost)?previewHost:estimatorOrigin);
- sharedLogin.searchParams.set('studio',window.location.pathname+window.location.search+window.location.hash);
  return <main className="workspace-login"><section><EZTakeoffLogo decorative wordmark/><h1>{waiting?'Opening your workspace':'Sign in to EZTakeoff'}</h1>
   {error&&<p role="alert">{error}</p>}
   {!waiting&&(embedded?<button className="primary-btn" onClick={()=>window.location.reload()}>Reconnect to Estimator</button>:
-   window.location.origin==='https://eztakeoff.netlify.app'||Boolean(previewHost)?<><a className="primary-btn" href={sharedLogin.href}>Continue with S&amp;S Estimator</a>{previewHost&&<details><summary>Sign in to preview</summary><EstimatorSignInForm/></details>}</>:<EstimatorSignInForm/>)}
+   <EstimatorSignInForm workspace/>)}
  </section></main>;
 }
 export function WorkspaceSignOut(){

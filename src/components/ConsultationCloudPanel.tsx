@@ -4,7 +4,6 @@ import type { ConsultationProject } from '../lib/consultationProject';
 import {readHousePhoto,saveHousePhoto} from '../lib/consultationPhoto';
 import {ClientReviewPanel} from './ClientReviewPanel';
 import {clientReviewEnabled} from '../lib/clientReviewFeature';
-import { EstimatorSignInForm } from './EstimatorSignInForm';
 import {
  cloudConfigured,currentCloudUser,currentEstimatorHost,signOutEstimator,
  listEstimatorDesigns,saveEstimatorDesign,isValidQuoteId,listContactQuotes,
@@ -182,7 +181,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
     <p className="muted">{estimatorDesignId?'Use your Estimator account to open the saved Studio revision.':'Cross-device saved designs use the Estimator account and quote permissions. Estimator remains the source of selling prices.'}</p></div>
    {user&&!currentEstimatorHost()&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={logout}>Sign out</button>}
   </div>
-  {!user?<EstimatorSignInForm/>:<>
+  {!user?<p role="status">Your EZTakeoff session has ended. <a href="/">Return to the sign-in screen</a> to reconnect.</p>:<>
    <p className="muted">Signed in: {user.email??'Estimator team member'}</p>
    {project&&<div className="consultation-form" style={{maxWidth:720}}>
     {project.ghlContactId?<><label>Estimator quote for this lead

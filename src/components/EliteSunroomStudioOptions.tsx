@@ -53,6 +53,11 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
   onChange({eliteSunroom:{...settings,walls:{...settings.walls,
     [side]:String(next.sunroomSections??'[]')}}});
  };
+ const matchMeasuredWidth=()=>{
+  if(!wall||configured.length!==1)return;
+  const section={...configured[0],width:Math.round(wall.widthFt*1000)/1000,widthSource:'measured' as const};
+  onChange({eliteSunroom:{...settings,walls:{...settings.walls,[side]:JSON.stringify([section])}}});
+ };
  const copyRoomStyle=(targetOnly?:CoverWallSide)=>{
   if(configured.length!==1)return;
   const source=configured[0],copy={...settings.walls};
@@ -86,7 +91,7 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
      {[2,4,6].includes(Number(project.coverPrivacyWallGaps?.[side]??0))&&
        <p className="consultation-visual-note" role="alert">A privacy wall replaces the glass on this side.</p>}
      <SunroomSectionEditor key={side} transformSectionPatch={(section,patch)=>{
-       const next={...section,...patch};
+       const next={...section,...patch,...(patch.width!==undefined?{widthSource:'custom' as const}:{})};
        if(patch.leftTransomHeight!==undefined)return fitEliteTransom(wall,next,'left',patch.leftTransomHeight);
        if(patch.rightTransomHeight!==undefined)return fitEliteTransom(wall,next,'right',patch.rightTransomHeight);
        return next;
@@ -95,6 +100,7 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
        projectGroups={<SunroomProjectSettings values={{roomSystem:settings.roomSystem,framingColor:settings.framingColor,panelColor:settings.panelColor,windowColor:settings.windowColor}} onChange={changeSettings}/>}
        settingsCards={settingsCards}
        supplementalGroups={<>{projectGroups}
+         {configured.length===1&&first.widthSource==='custom'&&<button type="button" className="ghost-btn" onClick={matchMeasuredWidth}>Match width between current posts</button>}
          <details className="elite-studio-wall-status">
            <summary>Takeoff and review notes</summary>
            <p>{estimate.sections.length} measured sections across {walls.length} walls · {estimate.estimate.materials.length} material rows.</p>

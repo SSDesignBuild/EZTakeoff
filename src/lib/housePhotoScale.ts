@@ -143,6 +143,7 @@ export function scalePhotoDraft(p:PhotoPixels,draft:PhotoHouse):PhotoHouse{
  const width=source==='drawing'?draft.width:rounded(height*aspect);
  const openings=proposed.length?proposed.map(o=>({box:o.box,kind:doors.includes(o)?'door' as const:'window' as const,keep:true})):draft.openings;
  const entrance=openings.find(o=>o.kind==='door')?.box;
- return {...draft,width,height,rise:rounded(draft.rise*width/draft.width),scaleSource:source,openings,
+ const depth=draft.depth===12&&(draft.roof==='ridge-parallel'||draft.roof==='hip')?rounded(Math.max(12,Math.min(50,width*.55))):draft.depth;
+ return {...draft,width,height,depth,rise:rounded(draft.rise*width/draft.width),scaleSource:source,openings,
   ...(entrance?{attachmentStation:(entrance.left+entrance.right)/2}:{})};
 }

@@ -4,6 +4,7 @@ import {facadeRelief} from '../../lib/houseFacadeRelief';
 import type {HouseDepth} from '../../lib/houseDepth';
 import { photoHomography,rectifyFacade } from '../../lib/housePhotoFacade';
 import { localPhotoDigest } from '../../lib/consultationPhoto';
+import {houseSurfaceTexture} from '../../lib/houseSurfaceTexture';
 import { openingMask, retainedOpenings, retainedSections, roofHeight, visibleSide, type PhotoHouse } from '../../lib/photoHouseModel';
 
 function useFacadeTexture(h:PhotoHouse,url:string|null,repairUrl:string|null,face:'front'|'upper'|'side'='front'){
@@ -11,14 +12,14 @@ function useFacadeTexture(h:PhotoHouse,url:string|null,repairUrl:string|null,fac
  const upper=face==='upper',side=face==='side'?visibleSide(h):null;
  const key=JSON.stringify([url,repairUrl,h.photoDigest,h.quad,h.width,h.height,h.siding,h.exclusions,h.openings.filter(o=>!o.keep),upper&&[h.roof,h.rise],side]);
  useEffect(()=>{
-  if(!url||(face==='side'&&!side)||(upper&&(!h.rise||h.roof==='flat')))return;
+  if(!url||(face==='side'&&!side)||(upper&&(!h.rise||h.roof!=='gable-end')))return;
   let active=true,texture:THREE.CanvasTexture|undefined;
   const img=new Image();
   img.onload=()=>{
    if(!active)return;
    const tile=document.createElement('canvas');tile.width=tile.height=32;
    const ctx=tile.getContext('2d');if(!ctx)return;
-   ctx.fillStyle=upper&&h.roof==='ridge-parallel'?'#535657':h.siding;ctx.fillRect(0,0,32,32);ctx.fillStyle='rgba(0,0,0,.09)';ctx.fillRect(0,31,32,1);
+   ctx.fillStyle=h.siding;ctx.fillRect(0,0,32,32);ctx.fillStyle='rgba(0,0,0,.09)';ctx.fillRect(0,31,32,1);
    try{
     const project=photoHomography(h.quad);
     const quad=side?.quad??(upper?[project(0,-h.rise/h.height),project(1,-h.rise/h.height),h.quad[1],h.quad[0]]:h.quad);
@@ -32,7 +33,125 @@ function useFacadeTexture(h:PhotoHouse,url:string|null,repairUrl:string|null,fac
  },[key]);
  return photo?.key===key?photo.texture:null;
 }
+function useStoneTexture(h:PhotoHouse,url:string|null){
+ const [photo,setPhoto]=useState<{key:string;texture:THREE.CanvasTexture}|null>(null);
+ const key=JSON.stringify([url,h.photoDigest,h.quad,h.stonePlinthFt]);
+ useEffect(()=>{
+  if(!url||!h.photoDigest||!h.stonePlinthFt)return;
+  let active=true,texture:THREE.CanvasTexture|undefined;
+  const img=new Image();
+  img.onload=()=>{
+   if(!active)return;
+   const left=h.quad[3],right=h.quad[2],u=.16;
+   const sx=(left.x+(right.x-left.x)*u)*img.naturalWidth;
+   const sy=(left.y+(right.y-left.y)*u+.003)*img.naturalHeight;
+   const sw=(right.x-left.x)*.16*img.naturalWidth,sh=Math.min(img.naturalHeight-sy,.055*img.naturalHeight);
+   if(sw<20||sh<12)return;
+   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
+   const ctx=canvas.getContext('2d');if(!ctx)return;
+   ctx.drawImage(img,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
+   texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+   texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.anisotropy=4;
+   setPhoto({key,texture});
+  };
+  localPhotoDigest(url).then(hash=>{if(active&&hash===h.photoDigest)img.src=url;}).catch(()=>{});
+  return ()=>{active=false;texture?.dispose();};
+ },[key]);
+ return photo?.key===key?photo.texture:null;
+}
 type Vertex=[number,number,number];
+const roofOverhang=(depthFt:number)=>Math.min(.55,depthFt*.15);
+/** Physical eave and rake lines of the measured roof; adjoining equal-depth sections share one edge. */
+export function roofTrimSegments(h:PhotoHouse,depthSign:number):[Vertex,Vertex][]{
+ const spans:{from:number;to:number;depthFt:number}[]=[];
+ for(const s of retainedSections(h)){
+  const depthFt=s.depthFt??h.depth,last=spans[spans.length-1];
+  if(last&&Math.abs(last.to-s.from)<1e-8&&Math.abs(last.depthFt-depthFt)<1e-8)last.to=s.to;
+  else spans.push({from:s.from,to:s.to,depthFt});
+ }
+ const lines:[Vertex,Vertex][]=[];
+ for(const s of spans){
+  const x=s.from*h.width,end=s.to*h.width,z=depthSign*s.depthFt,o=roofOverhang(s.depthFt);
+  const front=-depthSign*o,back=z+depthSign*o;
+  if(h.roof==='hip'){
+   const front=-depthSign*o,back=z+depthSign*o;
+   const eave=h.height-h.rise*o/Math.max(.1,s.depthFt/2);
+   lines.push([[x-o,eave,front],[end+o,eave,front]],[[x-o,eave,back],[end+o,eave,back]],
+    [[x-o,eave,front],[x-o,eave,back]],[[end+o,eave,front],[end+o,eave,back]]);
+  }else if(h.roof==='ridge-parallel'){
+   const ridge=z*h.peak,top=h.height+h.rise;
+   const fy=Math.max(0,h.height-h.rise*o/Math.max(.1,s.depthFt*h.peak));
+   const by=Math.max(0,h.height-h.rise*o/Math.max(.1,s.depthFt*(1-h.peak)));
+   lines.push([[x,fy,front],[end,fy,front]],[[x,by,back],[end,by,back]]);
+   for(const w of [x,end])lines.push([[w,fy,front],[w,top,ridge]],[[w,top,ridge],[w,by,back]]);
+  }else{
+   const cuts=s.from<h.peak&&h.peak<s.to?[s.from,h.peak,s.to]:[s.from,s.to];
+   for(let i=1;i<cuts.length;i++){
+    const a=cuts[i-1]*h.width,b=cuts[i]*h.width,ay=roofHeight(h,cuts[i-1]),by=roofHeight(h,cuts[i]);
+    lines.push([[a,ay,front],[b,by,front]],[[a,ay,back],[b,by,back]]);
+   }
+   lines.push([[x,roofHeight(h,s.from),front],[x,roofHeight(h,s.from),back]],
+    [[end,roofHeight(h,s.to),front],[end,roofHeight(h,s.to),back]]);
+  }
+ }
+ return lines;
+}
+function RoofTrim({from,to}:{from:Vertex;to:Vertex}){
+ const a=new THREE.Vector3(...from),b=new THREE.Vector3(...to),vector=b.clone().sub(a),length=vector.length();
+ if(length<.01)return null;
+ const center=a.add(b).multiplyScalar(.5),rotation=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1,0,0),vector.normalize());
+ return <mesh name="house-roof-fascia" position={center.toArray()} quaternion={rotation} castShadow receiveShadow>
+  <boxGeometry args={[length,.16,.18]}/><meshStandardMaterial color="#e8e6df" roughness={.78}/>
+ </mesh>;
+}
+export function metalSeamSegments(h:PhotoHouse,depthSign:number):[Vertex,Vertex][]{
+ if(h.roof!=='ridge-parallel'&&h.roof!=='hip')return [];
+ const seams:[Vertex,Vertex][]=[];
+ for(const {from,to,depthFt=h.depth} of retainedSections(h)){
+  const left=from*h.width,right=to*h.width,z=depthFt*depthSign,o=roofOverhang(depthFt);
+  const front=-depthSign*o,back=z+depthSign*o,ridge=z*(h.roof==='hip'?.5:h.peak);
+  const run=h.roof==='hip'?Math.min((right-left)/2-.05,depthFt/2):0;
+  const frontY=h.height-h.rise*o/Math.max(.1,depthFt*(h.roof==='hip'?.5:h.peak));
+  const backY=h.height-h.rise*o/Math.max(.1,depthFt*(h.roof==='hip'?.5:1-h.peak));
+  for(let x=Math.ceil((left+.2)/1.5)*1.5;x<right-.2;x+=1.5){
+   const fraction=run?Math.max(0,Math.min(1,(x-left+o)/(run+o),(right+o-x)/(run+o))):1;
+   const atop=h.height+h.rise;
+   const a:[number,number,number]=[x,frontY+.045,front],b:[number,number,number]=[x,frontY+(atop-frontY)*fraction+.045,front+(ridge-front)*fraction];
+   const c:[number,number,number]=[x,backY+.045,back],d:[number,number,number]=[x,backY+(atop-backY)*fraction+.045,back+(ridge-back)*fraction];
+   if(Math.hypot(b[1]-a[1],b[2]-a[2])>.2)seams.push([a,b]);
+   if(Math.hypot(d[1]-c[1],d[2]-c[2])>.2)seams.push([c,d]);
+  }
+ }
+ return seams;
+}
+function MetalSeam({from,to,color}:{from:Vertex;to:Vertex;color:string}){
+ const a=new THREE.Vector3(...from),b=new THREE.Vector3(...to),vector=b.clone().sub(a),length=vector.length();
+ const center=a.add(b).multiplyScalar(.5),rotation=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1,0,0),vector.normalize());
+ return <mesh name="standing-seam-metal-rib" position={center.toArray()} quaternion={rotation} castShadow>
+  <boxGeometry args={[length,.045,.06]}/><meshStandardMaterial color={color} metalness={.12} roughness={.62}/>
+ </mesh>;
+}
+function EntrySteps({house,depthSign,stoneMap}:{house:PhotoHouse;depthSign:number;stoneMap:THREE.Texture}){
+ const door=retainedOpenings(house).find(o=>o.kind==='door'),count=house.entrySteps??0;
+ if(!door||count<1)return null;
+ const opening=facadeOpening(house,door.box),x=(opening.left+opening.right)/2;
+ const top=Math.max(.5,opening.bottom),width=Math.min(12,Math.max(5,opening.right-opening.left+3));
+ const projection=Math.min(5,Math.max(2.5,top*1.5)),tread=.95,outward=-depthSign;
+ return <group name="measured-photo-entry-steps">
+  <mesh name="entry-landing-stone-base" position={[x,top/2,outward*projection/2]} castShadow receiveShadow>
+   <boxGeometry args={[width,top,projection]}/><meshStandardMaterial map={stoneMap} roughness={.96}/>
+  </mesh>
+  <mesh name="entry-concrete-landing" position={[x,top-.08,outward*projection/2]} castShadow receiveShadow>
+   <boxGeometry args={[width+.08,.16,projection+.08]}/><meshStandardMaterial color="#c6c2b8" roughness={.9}/>
+  </mesh>
+  {Array.from({length:count},(_,i)=>{
+   const height=top*(count-i)/(count+1);
+   return <mesh key={i} name="entry-concrete-step" position={[x,height/2,outward*(projection+(i+.5)*tread)]} castShadow receiveShadow>
+    <boxGeometry args={[Math.max(3,width-.6),height,tread+.04]}/><meshStandardMaterial color="#c7c5bd" roughness={.91}/>
+   </mesh>;
+  })}
+ </group>;
+}
 function facadeOpening(h:PhotoHouse,b:PhotoHouse['openings'][number]['box']){
  return {left:b.left*h.width,right:b.right*h.width,bottom:(1-b.bottom)*h.height,top:(1-b.top)*h.height};
 }
@@ -56,9 +175,20 @@ function reliefPatch(positions:number[],uv:number[],u0:number,u1:number,v0:numbe
 }
 export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null){
  const frontRelief=field&&facadeRelief(h,field,'front'),sideRelief=field&&facadeRelief(h,field,'side');
- const front:number[]=[],uv:number[]=[],upper:number[]=[],upperUV:number[]=[],walls:number[]=[],roof:number[]=[];
+ const front:number[]=[],uv:number[]=[],upper:number[]=[],upperUV:number[]=[],walls:number[]=[],wallsUV:number[]=[],roof:number[]=[],roofUV:number[]=[];
+ const stone:number[]=[],stoneUV:number[]=[],plinth=Math.min(h.height-.1,h.stonePlinthFt??0);
  const sideWall:number[]=[],sideUV:number[]=[],side=visibleSide(h);
  const face=(out:number[],a:Vertex,b:Vertex,c:Vertex,d:Vertex)=>out.push(...a,...b,...c,...a,...c,...d);
+ const tiled=(tex:number[],points:Vertex[],axis:'x'|'z')=>{for(const p of points)tex.push((axis==='x'?p[0]:p[2])/4,p[1]/4);};
+ const sidingFace=(a:Vertex,b:Vertex,c:Vertex,d:Vertex,axis:'x'|'z')=>{face(walls,a,b,c,d);tiled(wallsUV,[a,b,c,a,c,d],axis);};
+ const stoneFace=(a:Vertex,b:Vertex,c:Vertex,d:Vertex,axis:'x'|'z')=>{face(stone,a,b,c,d);for(const p of [a,b,c,a,c,d])stoneUV.push((axis==='x'?p[0]:p[2])/4,p[1]);};
+ const cladFace=(a:Vertex,b:Vertex,c:Vertex,d:Vertex,axis:'x'|'z')=>{
+  if(!plinth){sidingFace(a,b,c,d,axis);return;}
+  const lowerA:[number,number,number]=[a[0],plinth,a[2]],lowerB:[number,number,number]=[b[0],plinth,b[2]];
+  stoneFace(a,b,lowerB,lowerA,axis);sidingFace(lowerA,lowerB,c,d,axis);
+ };
+ const roofFace=(a:Vertex,b:Vertex,c:Vertex,d:Vertex)=>{face(roof,a,b,c,d);for(const p of [a,b,c,a,c,d])roofUV.push(p[0]/4,p[2]/4);};
+ const wallTriangle=(a:Vertex,b:Vertex,c:Vertex)=>{walls.push(...a,...b,...c);tiled(wallsUV,[a,b,c],'z');};
  function endWall(w:number,z:number,y:number){
   if(side&&w===(side.end==='left'?0:h.width)){
    const near=side.end==='left'?1:0,far=1-near;
@@ -68,9 +198,7 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
    }
    face(sideWall,[w,0,0],[w,0,z],[w,y,z],[w,y,0]);
    sideUV.push(near,0,far,0,far,1,near,0,far,1,near,1);
-  }else{
-   face(walls,[w,0,0],[w,0,z],[w,y,z],[w,y,0]);
-  }
+  }else cladFace([w,0,0],[w,0,z],[w,y,z],[w,y,0],'z');
  }
  const openings=retainedOpenings(h);
  for(const {from,to,depthFt=h.depth} of retainedSections(h)){
@@ -85,6 +213,11 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
    const apertures=cutouts.filter(b=>left<b.right&&right>b.left).sort((a,b)=>a.bottom-b.bottom);
    const strip=(bottom:number,top:number)=>{
     if(top<=bottom)return;
+    if(plinth&&bottom<plinth){
+     const upperY=Math.min(top,plinth);
+     stoneFace([left,bottom,0],[right,bottom,0],[right,upperY,0],[left,upperY,0],'x');
+     bottom=upperY;if(top<=bottom)return;
+    }
     if(frontRelief){
      reliefPatch(front,uv,left/h.width,right/h.width,1-bottom/h.height,1-top/h.height,(u,v)=>[u*h.width,(1-v)*h.height,-depthSign*frontRelief(u,v)]);
      return;
@@ -98,21 +231,39 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
   }
   if(h.roof==='ridge-parallel'){
    const ridge=z*h.peak,top=h.height+h.rise;
-   face(upper,[x,h.height,0],[end,h.height,0],[end,top,ridge],[x,top,ridge]);
-   upperUV.push(from,0,to,0,to,1,from,0,to,1,from,1);
-   face(roof,[x,top,ridge],[end,top,ridge],[end,h.height,z],[x,h.height,z]);
-   face(walls,[x,0,z],[end,0,z],[end,h.height,z],[x,h.height,z]);
+   const overhang=roofOverhang(depthFt),front=-depthSign*overhang,back=z+depthSign*overhang;
+   const frontHeight=Math.max(0,h.height-h.rise*overhang/Math.max(.1,depthFt*h.peak));
+   const backHeight=Math.max(0,h.height-h.rise*overhang/Math.max(.1,depthFt*(1-h.peak)));
+   // The roof is an actual sloped plane. Projecting the photo above the
+   // calibrated eave onto an "upper wall" reproduced sky and trees as a slab.
+   roofFace([x,frontHeight,front],[end,frontHeight,front],[end,top,ridge],[x,top,ridge]);
+   roofFace([x,top,ridge],[end,top,ridge],[end,backHeight,back],[x,backHeight,back]);
+   cladFace([x,0,z],[end,0,z],[end,h.height,z],[x,h.height,z],'x');
    for(const w of [x,end]){
     endWall(w,z,h.height);
-    walls.push(w,h.height,0,w,top,ridge,w,h.height,z);
+    wallTriangle([w,h.height,0],[w,top,ridge],[w,h.height,z]);
    }
+   continue;
+  }
+  if(h.roof==='hip'){
+   const o=roofOverhang(depthFt),front=-depthSign*o,back=z+depthSign*o,ridge=z*.5;
+   const run=Math.min((end-x)/2-.05,depthFt/2),top=h.height+h.rise;
+   const eave=h.height-h.rise*o/Math.max(.1,depthFt/2);
+   roofFace([x-o,eave,front],[end+o,eave,front],[end-run,top,ridge],[x+run,top,ridge]);
+   roofFace([x+run,top,ridge],[end-run,top,ridge],[end+o,eave,back],[x-o,eave,back]);
+   const roofTriangle=(a:Vertex,b:Vertex,c:Vertex)=>{roof.push(...a,...b,...c);for(const p of [a,b,c])roofUV.push(p[0]/4,p[2]/4);};
+   roofTriangle([x-o,eave,front],[x+run,top,ridge],[x-o,eave,back]);
+   roofTriangle([end+o,eave,back],[end-run,top,ridge],[end+o,eave,front]);
+   cladFace([x,0,z],[end,0,z],[end,h.height,z],[x,h.height,z],'x');
+   endWall(x,z,h.height);endWall(end,z,h.height);
    continue;
   }
   const cuts=from<h.peak&&h.peak<to?[from,h.peak,to]:[from,to];
   for(let i=1;i<cuts.length;i++){
    const a=cuts[i-1],b=cuts[i],w=a*h.width,v=b*h.width,ya=roofHeight(h,a),yb=roofHeight(h,b);
-   face(roof,[w,ya,0],[v,yb,0],[v,yb,z],[w,ya,z]);
-   face(walls,[w,0,z],[v,0,z],[v,yb,z],[w,ya,z]);
+   const overhang=roofOverhang(depthFt);
+   roofFace([w,ya,-depthSign*overhang],[v,yb,-depthSign*overhang],[v,yb,z+depthSign*overhang],[w,ya,z+depthSign*overhang]);
+   cladFace([w,0,z],[v,0,z],[v,yb,z],[w,ya,z],'x');
    if(h.roof==='gable-end'&&h.rise>0){
     face(upper,[w,h.height,0],[v,h.height,0],[v,yb,0],[w,ya,0]);
     upperUV.push(a,0,b,0,b,(yb-h.height)/h.rise,a,0,b,(yb-h.height)/h.rise,a,(ya-h.height)/h.rise);
@@ -128,32 +279,60 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
   if(tex)g.setAttribute('uv',new THREE.Float32BufferAttribute(tex,2));
   g.computeVertexNormals();return g;
  }
- return {front:geometry(front,uv),upper:geometry(upper,upperUV),side:geometry(sideWall,sideUV),walls:geometry(walls),roof:geometry(roof)};
+ return {front:geometry(front,uv),upper:geometry(upper,upperUV),side:geometry(sideWall,sideUV),walls:geometry(walls,wallsUV),stone:geometry(stone,stoneUV),roof:geometry(roof,roofUV)};
 }
 export function PhotoHouse3D({house,photoUrl,depthSign=-1,depth,repairUrl=null}:{repairUrl?:string|null;house:PhotoHouse;photoUrl:string|null;depthSign?:number;depth?:HouseDepth|null}){
  const texture=useFacadeTexture(house,photoUrl,repairUrl);
  const upper=useFacadeTexture(house,photoUrl,repairUrl,'upper');
  const side=useFacadeTexture(house,photoUrl,repairUrl,'side');
+ const photographedStone=useStoneTexture(house,photoUrl);
+ const wallMap=useMemo(()=>houseSurfaceTexture(house.sidingStyle??'lap-fiber-cement',house.siding),[house.sidingStyle,house.siding]);
+ const roofMap=useMemo(()=>houseSurfaceTexture(house.roofMaterial==='metal'?'metal':'shingle',house.roofColor??'#535657'),[house.roofMaterial,house.roofColor]);
+ const stoneMap=useMemo(()=>houseSurfaceTexture('stone','#a8a090'),[]);
+ const frontFallback=useMemo(()=>{const map=wallMap.clone();map.repeat.set(Math.max(1,house.width/4),Math.max(1,house.height/4));map.needsUpdate=true;return map;},[wallMap,house.width,house.height]);
+ const sideFallback=useMemo(()=>{const map=wallMap.clone();map.repeat.set(Math.max(1,(visibleSide(house)?.depth??house.depth)/4),Math.max(1,house.height/4));map.needsUpdate=true;return map;},[wallMap,house]);
+ const upperFallback=useMemo(()=>{const map=wallMap.clone();map.repeat.set(Math.max(1,house.width/4),Math.max(1,house.rise/4));map.needsUpdate=true;return map;},[wallMap,house]);
+ useEffect(()=>()=>wallMap.dispose(),[wallMap]);
+ useEffect(()=>()=>roofMap.dispose(),[roofMap]);
+ useEffect(()=>()=>stoneMap.dispose(),[stoneMap]);
+ useEffect(()=>()=>frontFallback.dispose(),[frontFallback]);
+ useEffect(()=>()=>sideFallback.dispose(),[sideFallback]);
+ useEffect(()=>()=>upperFallback.dispose(),[upperFallback]);
  const field=photoUrl?.startsWith('blob:')&&depth?.digest===house.photoDigest?depth:null;
  const meshes=useMemo(()=>houseMeshes(house,depthSign,field),[house,depthSign,field]);
+ const trims=useMemo(()=>roofTrimSegments(house,depthSign),[house,depthSign]);
+ const seams=useMemo(()=>house.roofMaterial==='metal'?metalSeamSegments(house,depthSign):[],[house,depthSign]);
  useEffect(()=>()=>{for(const g of Object.values(meshes))g.dispose();},[meshes]);
  return <group name="photo-derived-house">
-  <mesh name="calibrated-front-wall" geometry={meshes.front} castShadow receiveShadow><meshStandardMaterial key={texture?'textured':'plain'} side={THREE.DoubleSide} color={texture?'white':house.siding} map={texture} roughness={.93}/></mesh>
-  <mesh geometry={meshes.walls} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} color={house.siding} roughness={.95}/></mesh>
-  {meshes.side.getAttribute('position').count>0&&<mesh name="calibrated-side-wall" geometry={meshes.side} castShadow receiveShadow><meshStandardMaterial key={side?'textured':'plain'} side={THREE.DoubleSide} color={side?'white':house.siding} map={side} roughness={.95}/></mesh>}
-  <mesh geometry={meshes.upper} castShadow receiveShadow><meshStandardMaterial key={upper?'textured':'plain'} side={THREE.DoubleSide} color={upper?'white':house.roof==='ridge-parallel'?'#535657':house.siding} map={upper} roughness={.94}/></mesh>
-  <mesh geometry={meshes.roof} castShadow><meshStandardMaterial side={THREE.DoubleSide} color="#535657" roughness={.94}/></mesh>
+  <mesh name="calibrated-front-wall" geometry={meshes.front} castShadow receiveShadow><meshStandardMaterial key={texture?'textured':'procedural'} side={THREE.DoubleSide} map={texture??frontFallback} roughness={.93}/></mesh>
+  <mesh name="material-sided-house-walls" geometry={meshes.walls} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} map={wallMap} roughness={.95}/></mesh>
+  {meshes.stone.getAttribute('position').count>0&&<mesh name="stone-house-plinth" geometry={meshes.stone} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} map={photographedStone??stoneMap} roughness={.97}/></mesh>}
+  {meshes.side.getAttribute('position').count>0&&<mesh name="calibrated-side-wall" geometry={meshes.side} castShadow receiveShadow><meshStandardMaterial key={side?'textured':'procedural'} side={THREE.DoubleSide} map={side??sideFallback} roughness={.95}/></mesh>}
+  <mesh name="photo-house-upper" geometry={meshes.upper} castShadow receiveShadow><meshStandardMaterial key={upper?'textured':'procedural'} side={THREE.DoubleSide} map={upper??upperFallback} roughness={.94}/></mesh>
+  <mesh name="textured-house-roof" geometry={meshes.roof} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} map={roofMap} roughness={house.roofMaterial==='metal'?.65:.94} metalness={house.roofMaterial==='metal'?.12:0}/></mesh>
+  {trims.map(([from,to],i)=><RoofTrim key={i} from={from} to={to}/>)}
+  {seams.map(([from,to],i)=><MetalSeam key={i} from={from} to={to} color={house.roofColor??'#535657'}/>)}
+  <EntrySteps house={house} depthSign={depthSign} stoneMap={photographedStone??stoneMap}/>
   {retainedOpenings(house).map((o,i)=>{
    const b=o.box,w=(b.right-b.left)*house.width,h=(b.bottom-b.top)*house.height;
    return <group name={'photo-'+o.kind+'-'+i} key={i} position={[(b.left+b.right)*house.width/2,(1-(b.top+b.bottom)/2)*house.height,0]}>
-    <mesh position={[0,0,depthSign*.105]} castShadow receiveShadow>
+    <mesh name="recessed-opening-photo" position={[0,0,depthSign*.24]} castShadow receiveShadow>
      <planeGeometry args={[w,h]}>
       <bufferAttribute attach="attributes-uv" args={[new Float32Array([b.left,1-b.top,b.right,1-b.top,b.left,1-b.bottom,b.right,1-b.bottom]),2]}/>
      </planeGeometry>
      <meshStandardMaterial key={texture?'textured':'plain'} side={THREE.DoubleSide} map={texture} color={texture?'white':o.kind==='door'?'#59564e':'#597184'} roughness={o.kind==='door'?.72:.24} metalness={o.kind==='window'?.15:0}/>
     </mesh>
+    {[-1,1].map(d=><group key={'reveal'+d}>
+     <mesh name="opening-side-reveal" position={[d*w/2,0,depthSign*.12]} castShadow receiveShadow><boxGeometry args={[.075,h,.24]}/><meshStandardMaterial color="#d4d1c7" roughness={.88}/></mesh>
+     <mesh name="opening-head-sill-reveal" position={[0,d*h/2,depthSign*.12]} castShadow receiveShadow><boxGeometry args={[w,.075,.24]}/><meshStandardMaterial color="#d4d1c7" roughness={.88}/></mesh>
+    </group>)}
     {[-1,1].map(d=><group key={d}><mesh castShadow position={[d*w/2,0,0]}><boxGeometry args={[.10,h,.27]}/><meshStandardMaterial color="#ddded6"/></mesh>
      <mesh castShadow position={[0,d*h/2,0]}><boxGeometry args={[w+.10,.10,d<0?.38:.27]}/><meshStandardMaterial color="#ddded6"/></mesh></group>)}
+    {o.kind==='window'&&<group position={[0,0,depthSign*.22]}>
+     <mesh name="window-vertical-mullion" castShadow><boxGeometry args={[.055,h,.055]}/><meshStandardMaterial color="#d7d6d0" roughness={.7}/></mesh>
+     <mesh name="window-horizontal-mullion" castShadow><boxGeometry args={[w,.055,.055]}/><meshStandardMaterial color="#d7d6d0" roughness={.7}/></mesh>
+    </group>}
+    {o.kind==='door'&&<mesh name="door-handle" position={[w*.34,-h*.03,depthSign*.175]} castShadow><sphereGeometry args={[.07,10,8]}/><meshStandardMaterial color="#bcaa75" metalness={.72} roughness={.3}/></mesh>}
    </group>;
   })}
  </group>;

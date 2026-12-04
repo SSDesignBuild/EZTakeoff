@@ -24,6 +24,25 @@ for(let y=0;y<180;y++)for(let x=0;x<240;x++){
 const generated=photoHouse.photoHouseFromPixels(image,0,20);
 assert.ok(generated);assert.equal(generated.roof,'gable-end');assert.ok(generated.rise>3);assert.ok(generated.openings.length);
 assert.deepEqual(photoHouse.readPhotoHouse(JSON.stringify(generated)),generated);
+const roofFixture=(hip,metal,stone)=>{
+ const width=360,height=240,data=new Uint8ClampedArray(width*height*4);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  let rgb=[205,215,228];
+  const roofTop=hip?130-45*Math.min(1,Math.max(0,(x-30)/90),Math.max(0,(330-x)/90)):85;
+  if(x>=30&&x<=330&&y>=roofTop&&y<130)rgb=metal?(x%14<2?[100,111,128]:[70,80,95]):[135,135,135];
+  if(x>=30&&x<=330&&y>=130&&y<200)rgb=metal?[215,220,225]:[160,160,160];
+  if(stone&&x>=30&&x<=330&&y>=200&&y<222)rgb=[125+x%17,106+x%13,80+x%11];
+  if(metal&&x>=170&&x<195&&y>=145&&y<193)rgb=[65,70,74];
+  data.set([...rgb,255],(y*width+x)*4);
+ }
+ const corners=[{x:30/width,y:130/height},{x:330/width,y:130/height},
+  {x:330/width,y:200/height},{x:30/width,y:200/height}];
+ return photoHouse.photoHouseFromPixels({width,height,data},0,20,corners);
+};
+const metalHip=roofFixture(true,true,true),shingleGable=roofFixture(false,false,false);
+assert.equal(metalHip.roof,'hip');assert.equal(metalHip.roofMaterial,'metal');assert.equal(metalHip.stonePlinthFt,1.5);
+assert.equal(shingleGable.roof,'ridge-parallel');assert.equal(shingleGable.roofMaterial,'shingle');assert.equal(shingleGable.stonePlinthFt,0);
+console.log('PASS continuous roof silhouette, standing-seam cue and warm stone band produce conservative editable photo defaults.');
 const part=photoHouse.splitHouseSection(generated,.60);part.sections[1].keep=false;
 assert.deepEqual(photoHouse.retainedSections(part),[{from:0,to:.6}]);
 const triangle=outlineExclusion([{x:.2,y:.2},{x:.7,y:.2},{x:.2,y:.7}],'Vegetation');
@@ -38,7 +57,7 @@ const priced=createEstimateHandoff({...p,values:photoValues});assert.deepEqual(p
 assert.equal(photoHouse.readPhotoHouse({...part,sections:[{end:.4,keep:true}]}),null);
 console.log('PASS photo-derived gable, facade openings, exterior footprint, selective geometry removal, polygon masks, private handoff and unchanged material quantities.');
 
-const {houseMeshes}=load('src/components/visual3d/PhotoHouse3D');
+const {houseMeshes,roofTrimSegments}=load('src/components/visual3d/PhotoHouse3D');
 const front=[{x:.25,y:.2},{x:.75,y:.2},{x:.75,y:.8},{x:.25,y:.8}];
 const model={...generated,quad:front,sections:[{end:.5,keep:true},{end:1,keep:true}]};
 for(const end of ['left','right']){
@@ -50,7 +69,7 @@ for(const end of ['left','right']){
  const nearU=end==='left'?1:0,nearPoint=project(nearU,0),farPoint=project(1-nearU,1);
  assert.ok(Math.abs(nearPoint.x-front[nearU?0:1].x)<1e-9);
  assert.ok(Math.abs(farPoint.x-side.farBase.x)<1e-9&&Math.abs(farPoint.y-side.farBase.y)<1e-9);
- for(const sign of [-1,1])for(const roof of ['flat','gable-end','ridge-parallel']){
+ for(const sign of [-1,1])for(const roof of ['flat','gable-end','ridge-parallel','hip']){
   const geometry=houseMeshes({...calibrated,roof},sign);
   const verts=geometry.side.getAttribute('position'),uv=geometry.side.getAttribute('uv');
   assert.equal(verts.count,6);
@@ -71,7 +90,44 @@ for(const end of ['left','right']){
  assert.equal(estimate.selections.housePhotoModel,undefined);
  assert.deepEqual(estimate.materials,createEstimateHandoff(p).materials);
 }
-console.log('PASS oblique side-wall calibration, measured exterior mesh, UV orientation on both ends, three roof profiles, both drawing windings, save/reopen, hidden sections and estimate privacy.');
+console.log('PASS oblique side-wall calibration, measured exterior mesh, UV orientation on both ends, four roof profiles, both drawing windings, save/reopen, hidden sections and estimate privacy.');
+
+for(const sign of [-1,1])for(const roof of ['flat','gable-end','ridge-parallel','hip']){
+ const h={...model,roof,sidingStyle:'brick',roofColor:'#47484a',rise:3,depth:12};
+ assert.deepEqual(photoHouse.readPhotoHouse(JSON.stringify(h)),h);
+ const geo=houseMeshes(h,sign),roofPosition=geo.roof.getAttribute('position'),roofUV=geo.roof.getAttribute('uv');
+ const wallPosition=geo.walls.getAttribute('position'),wallUV=geo.walls.getAttribute('uv');
+ assert.equal(roofPosition.count,roofUV.count,'every roof vertex has a material coordinate');
+ assert.equal(wallPosition.count,wallUV.count,'every unseen wall vertex has a material coordinate');
+ assert.ok(roofPosition.count>=6&&wallPosition.count>=6);
+ const z=Array.from({length:roofPosition.count},(_,i)=>roofPosition.getZ(i)*sign);
+ assert.ok(Math.min(...z)<-.1&&Math.max(...z)>h.depth+.1,'roof overhang extends in front and back of the measured walls');
+ assert.ok(Array.from({length:roofUV.count},(_,i)=>roofUV.getX(i)).some(u=>Math.abs(u)>.2),'roof texture spans the real roof width');
+ if(roof==='ridge-parallel'||roof==='hip')assert.equal(geo.upper.getAttribute('position').count,0,
+  'A roof slope must not project sky and trees from above the calibrated facade');
+ const fascia=roofTrimSegments(h,sign);assert.ok(fascia.length>=4);
+ assert.ok(fascia.every(([a,b])=>a.every(Number.isFinite)&&b.every(Number.isFinite)));
+ Object.values(geo).forEach(mesh=>mesh.dispose());
+}
+assert.equal(photoHouse.readPhotoHouse({...model,roofColor:'bad'}),null);
+assert.equal(photoHouse.readPhotoHouse({...model,sidingStyle:'unknown'}),null);
+const {metalSeamSegments}=load('src/components/visual3d/PhotoHouse3D');
+for(const sign of [-1,1]){
+ const h={...model,roof:'hip',roofMaterial:'metal',stonePlinthFt:1.5,entrySteps:3,depth:28,rise:5};
+ assert.deepEqual(photoHouse.readPhotoHouse(JSON.stringify(h)),h);
+ const geo=houseMeshes(h,sign),stone=geo.stone.getAttribute('position'),roof=geo.roof.getAttribute('position');
+ assert.ok(stone.count>0,'A measured stone base needs its own mesh');
+ assert.equal(stone.count,geo.stone.getAttribute('uv').count);
+ assert.ok(roof.count>=18,'A hip roof needs front, rear, and two end planes');
+ assert.equal(geo.upper.getAttribute('position').count,0);
+ assert.ok(metalSeamSegments(h,sign).length>10,'Metal roof ribs follow the actual slopes');
+ for(const [a,b] of metalSeamSegments(h,sign))assert.ok(a.every(Number.isFinite)&&b.every(Number.isFinite));
+ Object.values(geo).forEach(mesh=>mesh.dispose());
+}
+assert.equal(photoHouse.readPhotoHouse({...model,roofMaterial:'unknown'}),null);
+assert.equal(photoHouse.readPhotoHouse({...model,stonePlinthFt:5}),null);
+assert.equal(photoHouse.readPhotoHouse({...model,entrySteps:7}),null);
+console.log('PASS textured roof and unseen walls have finite UVs, hip and metal slope geometry, stone base, no sky-photo roof slab, both windings, and saved material validation.');
 
 const {houseDepthSurface,PHOTO_CAMERA_DISTANCE}=load('src/lib/houseDepthSurface');
 const depthField={width:5,height:3,aspect:1.8,digest:'a'.repeat(64),depth:new Uint8Array([0,10,15,210,214,5,12,25,209,220,9,18,28,202,219])};

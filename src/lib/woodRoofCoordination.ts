@@ -33,6 +33,9 @@ type Infill=typeof GABLE_INFILL[number];
 export interface WoodGableOpening {id:string;end:Side;areaSqFt:number;infill:Infill|'follow-wall';canFollowWall:boolean;kind:'gable'|'upper';outline:WoodPoint[];}
 const gableInfill=(v:unknown,fallback:Infill='open'):Infill=>GABLE_INFILL.includes(v as Infill)?v as Infill:fallback;
 export const woodRoomRetainsDeckRailing=(values:WoodValues)=>values.woodRoomDeckRailing!=='hide';
+export function woodScreenFabric(values:WoodValues):NonNullable<ConsultationProject['coverScreenFabric']>{
+ return values.woodScreenFabric==='suntex-80'||values.woodScreenFabric==='suntex-90'?values.woodScreenFabric:'tuff';
+}
 export function readWoodCoordination(values:WoodValues){
  const raw=String(values.woodAccessoryPositions??'[]');let positions:WoodAccessoryPosition[]=[];
  try{const a=JSON.parse(raw);if(Array.isArray(a))positions=a.filter(p=>p&&typeof p.id==='string'&&p.id.length<=40&&Number.isFinite(p.x)&&Number.isFinite(p.z)).slice(0,72).map(p=>({id:p.id,x:p.x,z:p.z,postId:typeof p.postId==='string'?p.postId:undefined,face:['left','right','front','rear'].includes(p.face)?p.face:undefined}));}catch{/* no guessed malformed coordinates */}
@@ -323,7 +326,7 @@ export function planWoodCoordination(values:WoodValues,m:Pick<WoodRoofPlan,'conf
    }
   }
  }
- let runs=c.enclosure==='none'?[]:wallResult.runs.filter(r=>d.sides.includes(r.id.split(':')[0] as Side));const project=makeConsultationProject('wood-roof-review');project.values=values;project.coverScreenStyle=c.enclosure==='screen'?'dolce-standard':'elite-add-a-room';project.coverScreenColor=d.finish;project.coverScreenRailTreatment='screens-only';project.coverDoorEnabled=d.doorBay!=='none';project.coverDoorSide=d.doorBay as ScreenDoorWall;project.coverDoorPositionPercent=d.doorPercent;project.coverWallSections={};
+ let runs=c.enclosure==='none'?[]:wallResult.runs.filter(r=>d.sides.includes(r.id.split(':')[0] as Side));const project=makeConsultationProject('wood-roof-review');project.values=values;project.coverScreenStyle=c.enclosure==='screen'?'dolce-standard':'elite-add-a-room';project.coverScreenFabric=woodScreenFabric(values);project.coverScreenColor=d.finish;project.coverScreenRailTreatment='screens-only';project.coverDoorEnabled=d.doorBay!=='none';project.coverDoorSide=d.doorBay as ScreenDoorWall;project.coverDoorPositionPercent=d.doorPercent;project.coverWallSections={};
  if(typeof values.woodScreenEntries==='string'){
   try{const saved=JSON.parse(values.woodScreenEntries);if(saved&&typeof saved==='object'&&!Array.isArray(saved))project.coverWallDoors=saved;}
   catch{issues.push('The saved wood screen entries could not be read. Reconfigure the measured entries.');}

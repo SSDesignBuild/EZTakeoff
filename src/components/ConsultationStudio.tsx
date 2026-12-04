@@ -2,6 +2,7 @@ import {legacyTakeoffKeys} from '../lib/workspaceAccount';
 import {photoCanvasForExport} from '../lib/housePhotoCamera';
 import {StudioEstimate} from './StudioEstimate';
 import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
+import {readConstructionPreferences} from '../lib/constructionPreferences';
 import {EstimatorQuoteStart} from './EstimatorQuoteStart';
 import {currentCloudUser,type EstimatorQuoteStart as LinkedQuote} from '../lib/consultationCloud';
 import {WoodRoofControls} from './WoodRoofControls';
@@ -16,15 +17,15 @@ import {PhotoHouseBuilder} from './PhotoHouseBuilder';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
 import { EstimatorLeadPicker } from './EstimatorLeadPicker';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { DeckDesigner } from './DeckDesigner';
 import { ConsultationTechnicalSettings } from './ConsultationTechnicalSettings';
 import { buildDeckModel, buildLowerTierDeckModel } from '../lib/deckModel';
 import { loadConsultations, saveConsultations, makeConsultationProject, updateConsultation,
-  isPricedRevision, type ConsultationProject,
+  type ConsultationProject,
   type PhotoCalibration } from '../lib/consultationProject';
 import { saveHousePhoto, readHousePhoto, deleteHousePhoto } from '../lib/consultationPhoto';
-import { createEstimateHandoff, parseEstimateResponse, makeAcceptedScope, downloadJson, selectedPricedTier } from '../lib/estimatingBridge';
+import { createEstimateHandoff, parseEstimateResponse, downloadJson } from '../lib/estimatingBridge';
 import { StaffLibrary } from './StaffLibrary';
 import { ConsultationCloudPanel } from './ConsultationCloudPanel';
 import { ConsultationFinishDock } from './ConsultationFinishDock';
@@ -34,7 +35,6 @@ import { finishDockDetailSection,selectStudioWoodRoof } from '../lib/consultatio
 import { WorkspaceIcon } from './WorkspaceIcon';
 import './ConsultationWorkbench.css';
 const HouseDepthPreview=lazy(()=>import('./HouseDepthPreview'));
-const tierAmount=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 
 const Live3D=lazy(()=>import('./Consultation3D').then((module)=>({default:module.Consultation3D})));
 type Step='photo'|'layout'|'options'|'render';
@@ -149,7 +149,6 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const totalDeckArea=model.area+(lowerModel?.area??0);
   const totalStairs=model.stairCount+(lowerModel?.stairCount??0);
   const handoff=useMemo(()=>createEstimateHandoff(project),[project]);
-  const currentTier=selectedPricedTier(project);
   useEffect(()=>{
     const resize=()=>setViewportHeight(Math.round((window.innerWidth < 640 ? 198 :
       window.innerWidth < 1100 ? 186 : 290)*viewFraction));
@@ -190,7 +189,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       if(file.size>512*1024)throw new Error('Pricing response must be smaller than 512 KB.');
       const response=parseEstimateResponse(await file.text(),project);
       onChange({estimatingResponse:response});
-      setNotice('Pricing tiers imported from external estimator. Select one to prepare the final scope.');
+      setNotice('Estimator pricing imported for this design revision. The saved quote tier is shown first.');
     }catch(error){setBridgeError(error instanceof Error?error.message:String(error));}
     event.target.value='';
   };
@@ -304,10 +303,13 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           <fieldset className="consultation-fee-inputs">
             <legend>Project fees and tear-out</legend>
             <p className="studio-field-help">Enter measured or quoted items that cannot be inferred from the drawing.</p>
-            <label>Tear-out / demo (sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.tearOutSqFt??0)||0} onChange={e=>setValue('tearOutSqFt',Math.max(0,Number(e.target.value)||0))}/></label>
-            <label>Survey fee ($)<input type="number" min="0" step="0.01" value={Number(project.values.surveyFee??0)||0} onChange={e=>setValue('surveyFee',Math.max(0,Number(e.target.value)||0))}/></label>
+            <label>Concrete tear-out (sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.tearOutSqFt??0)||0} onChange={e=>setValue('tearOutSqFt',Math.max(0,Number(e.target.value)||0))}/></label>
+            <label>Lattice skirting (measured sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.latticeSkirtingSqFt??0)||0} onChange={e=>setValue('latticeSkirtingSqFt',Math.max(0,Number(e.target.value)||0))}/></label>
+            <label>T&amp;C aluminum slat privacy wall (measured sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.tcPrivacySqFt??0)||0} onChange={e=>setValue('tcPrivacySqFt',Math.max(0,Number(e.target.value)||0))}/></label>
+            <p className="studio-field-help">The Estimator adds its survey fee automatically only for verified Montgomery County, Tennessee properties.</p>
             <label>Deck engineering fee ($)<input type="number" min="0" step="0.01" value={Number(project.values.deckEngineeringFee??0)||0} onChange={e=>setValue('deckEngineeringFee',Math.max(0,Number(e.target.value)||0))}/></label>
             <label>Patio-cover engineering fee ($)<input type="number" min="0" step="0.01" value={Number(project.values.patioCoverEngineeringFee??0)||0} onChange={e=>setValue('patioCoverEngineeringFee',Math.max(0,Number(e.target.value)||0))}/></label>
+            <label className="consultation-checkbox"><input type="checkbox" checked={project.values.concretePumping===true||project.values.concretePumping==='true'} onChange={e=>setValue('concretePumping',e.target.checked)}/> Concrete pumping needed</label>
           </fieldset>
           <p className="studio-field-help">Add screens, a sunroom, concrete areas and lighting as you develop the design. Photos are saved on this device; private cloud sync is available under Save & sync.</p>
         </div>
@@ -427,25 +429,6 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       <details className="studio-estimator-exchange">
         <summary>Quote options and files</summary>
         <div className="consultation-handoff"><div>
-          {!!project.estimatingResponse&&isPricedRevision(project)&&<div className="consultation-pricing-tiers">
-            {project.estimatingResponse.tiers.map((tier)=><label key={tier.id} className="consultation-tier">
-              <input type="radio" name={'tier-'+project.id} checked={project.estimatingResponse?.selectedTierId===tier.id}
-                onChange={()=>onChange({estimatingResponse:{...project.estimatingResponse!,selectedTierId:tier.id}})}/>
-              <span><strong>{tier.name}</strong><small>{tier.scope.slice(0,180)}</small></span>
-              <span className="consultation-tier-totals">
-                {tier.financingPrice!=null&&tier.financingPrice!==tier.price
-                  ? <span><small>Financing total</small><strong>{tierAmount.format(tier.financingPrice)}</strong></span>
-                  : <span><small>Cash total</small><strong>{tierAmount.format(tier.price)}</strong></span>}
-              </span>
-            </label>)}
-            {currentTier&&<div className="consultation-accepted-scope">
-              <h5>Selected scope · {currentTier.name}</h5>
-              <pre>{currentTier.scope}</pre>
-              <button type="button" className="secondary-btn" onClick={()=>downloadJson('EZTakeoff-'+project.id+'-scope-'+currentTier.id+'.json',makeAcceptedScope(project))}>
-                Export draft final scope
-              </button>
-            </div>}
-          </div>}
           <details><summary>Estimate files</summary>
             <button className="secondary-btn" onClick={()=>downloadJson('EZTakeoff-'+project.id+'-revision-'+project.revision+'-estimate-request.json',handoff)}>Export dimensions &amp; options (JSON)</button>
             <label className="consultation-upload">Import pricing file<input type="file" accept=".json,application/json" onChange={onImport}/></label>
@@ -530,8 +513,9 @@ export function ConsultationStudio(){
     const account=currentCloudUser()?.id;
     let defaults;
     try { defaults=await companyConstructionDefaults(); }
-    catch {setCreateError('Could not load your company standards. Check the staff connection and try again.');setCreating(false);return;}
-    const id=crypto.randomUUID(),draft=makeConsultationProject(id,defaults?.preferences);
+    catch { /* Legacy shared settings are optional; device defaults remain available. */ }
+    const id=crypto.randomUUID(),draft=makeConsultationProject(id,
+      defaults?{...defaults.preferences,...readConstructionPreferences()}:undefined);
     if(linkedQuote){
       if(!account||account!==currentCloudUser()?.id){setCreating(false);return;}
       draft.client=linkedQuote.client;
@@ -556,7 +540,7 @@ export function ConsultationStudio(){
       // A photo that was already saved in this browser is kept unchanged.
       setProjects(current=>{
         const prior=current.find(p=>p.id===remote.id);
-        return [{...remote,values:{fasciaHouseSide:true,...remote.values},photoPresent:prior?.photoPresent??false},
+        return [{...remote,values:{fasciaHouseSide:true,...remote.values},photoPresent:prior?.photoPresent??remote.photoPresent??false},
           ...current.filter(p=>p.id!==remote.id)];
       });
       navigate('/consultation/'+remote.id);
@@ -583,7 +567,8 @@ export function ConsultationStudio(){
     {createError&&<p role="alert">{createError}</p>}
     <details className="studio-save-sync" id="studio-sync" ref={syncPanel}>
       <summary>Save & sync <span>Private cloud projects and property photos</span></summary>
-      {location.pathname==='/staff/library'&&<StaffLibrary project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>}
+      {location.pathname!=='/staff/library'&&<Link className="ghost-btn" to="/staff/library#studio-sync">Earlier project recovery</Link>}
+      {location.pathname==='/staff/library'&&<StaffLibrary onOpen={openRemote} onPhotoRestored={photoRestored}/>}
       {!project&&(loadConsultations(true).length>0||legacyTakeoffKeys().length>0)&&<div><button type="button" className="ghost-btn" disabled={recovering} onClick={()=>void recoverDevice()}>{recovering?'Recovering…':'Recover earlier designs on this device'}</button>{recovery&&<span role="status">{recovery}</span>}</div>}
       <ConsultationCloudPanel project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
     </details>

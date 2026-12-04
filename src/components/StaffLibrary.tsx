@@ -1,94 +1,71 @@
-import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
-import { ClientReviewPanel } from './ClientReviewPanel';
-import { useEffect, useState } from 'react';
-import { readHousePhoto, saveHousePhoto } from '../lib/consultationPhoto';
-import type { ConsultationProject } from '../lib/consultationProject';
-import { listStaffDesigns, saveStaffDesign, staffClient, staffPhotos, staffRevisions, type StaffDesign } from '../lib/staffLibrary';
+import {useEffect,useState} from 'react';
+import {currentCloudUser} from '../lib/consultationCloud';
+import {saveHousePhoto} from '../lib/consultationPhoto';
+import {listStaffDesigns,staffClient,staffPhotos,staffRevisions,type StaffDesign} from '../lib/staffLibrary';
+import type {ConsultationProject} from '../lib/consultationProject';
 
-export function StaffLibrary({project,onOpen,onPhotoRestored}:{
-  project:ConsultationProject|null;
-  onOpen:(design:ConsultationProject)=>boolean;
-  onPhotoRestored:(id:string)=>void;
-}) {
-  const [user,setUser]=useState<string|null>(null);
-  const [rows,setRows]=useState<StaffDesign[]>([]);
-  const [versions,setVersions]=useState<Record<string,number>>({});
-  const [history,setHistory]=useState<Awaited<ReturnType<typeof staffRevisions>>>([]);
-  const [status,setStatus]=useState('');
-  const [busy,setBusy]=useState(false);
-  const current=rows.find(row=>row.id===project?.id);
-  useEffect(()=>{
-    const auth=staffClient?.auth.onAuthStateChange((_event,session)=>setUser(session?.user.id??null));
-    return ()=>auth?.data.subscription.unsubscribe();
-  },[]);
-  useEffect(()=>{
-    let active=true;
-    setRows([]); setVersions({}); setStatus('');
-    if(user)companyConstructionDefaults().then(()=>listStaffDesigns()).then(result=>{if(active)setRows(result);})
-      .catch(()=>{if(active)setStatus('Could not load the staff library.');});
-    return ()=>{active=false;};
-  },[user]);
-  useEffect(()=>{
-    let active=true;
-    setHistory([]);
-    if(current)staffRevisions(current.id).then(result=>{if(active)setHistory(result);})
-      .catch(()=>{if(active)setStatus('Could not load revision history.');});
-    return ()=>{active=false;};
-  },[current?.id,current?.current_revision,user]);
-  if(!staffClient)return null;
-  const auth=staffClient.auth;
-  async function run(action:()=>Promise<void>) {
-    setBusy(true); setStatus('');
-    try {await action();} catch(error) {
-      setStatus(error && typeof error==='object' && 'message' in error ? String(error.message) : 'Staff library request failed.');
-    } finally {setBusy(false);}
-  }
-  return <section className="content-card staff-library"><h3>EZTakeoff staff library</h3>
-    {!user?<form className="consultation-form" onSubmit={event=>{
-      event.preventDefault();
-      const form=event.currentTarget, fields=new FormData(form);
-      void run(async()=>{
-        const {error}=await auth.signInWithPassword({email:String(fields.get('email')),password:String(fields.get('password'))});
-        if(error)throw error;
-        form.reset();
-      });
-    }}>
-      <label>Staff email<input name="email" type="email" required autoComplete="username"/></label>
-      <label>Password<input name="password" type="password" required autoComplete="current-password"/></label>
-      <button disabled={busy} className="secondary-btn">Sign in to EZTakeoff</button>
-      <button type="button" disabled={busy} className="ghost-btn" onClick={event=>{
-        const email=event.currentTarget.form?.elements.namedItem('email') as HTMLInputElement|null;
-        if(!email?.reportValidity())return;
-        void run(async()=>{
-          const {error}=await auth.resetPasswordForEmail(email.value.trim(),{redirectTo:window.location.origin+'/staff/invite'});
-          if(error)throw error;
-          setStatus('If this address belongs to a staff account, a password reset email will arrive shortly.');
-        });
-      }}>Reset staff password</button>
-    </form>:<>
-      <button disabled={busy} onClick={()=>run(async()=>{const {error}=await auth.signOut();if(error)throw error;})}>Sign out</button>
-      {rows.map(row=><button key={row.id} disabled={busy} onClick={()=>{
-        if(onOpen(row.design_json))setVersions(previous=>({...previous,[row.id]:row.current_revision}));
-      }}>{row.design_json.title} · Revision {row.current_revision}</button>)}
-      {project&&<button disabled={busy} onClick={()=>run(async()=>{
-        const saved=await saveStaffDesign(project,versions[project.id]??0);
-        setVersions(previous=>({...previous,[project.id]:saved.current_revision}));
-        setRows(await listStaffDesigns());setStatus('Saved revision '+saved.current_revision+'.');
-      })}>Save current design to staff library</button>}
-      {current&&<>{current.owner_id===user&&<ClientReviewPanel key={current.id} record={current} onAccepted={async()=>{setRows(await listStaffDesigns());setStatus('Proposal accepted. Open the new cloud revision to continue editing.');}}/>}<details><summary>Revision history</summary><ol>{history.map(row=><li key={row.revision}>
-        Revision {row.revision} · {new Date(row.saved_at).toLocaleString()}</li>)}</ol></details>
-      <button disabled={busy||!project?.photoPresent} onClick={()=>run(async()=>{
-        const blob=await readHousePhoto(current.id);if(!blob)throw Error('Choose a property photo first.');
-        const {error}=await staffPhotos().upload(current.id+'/house-photo',blob,{upsert:true,contentType:blob.type});
-        if(error)throw error;setStatus('Property photo saved privately.');
-      })}>Upload private photo</button>
-      <button disabled={busy} onClick={()=>run(async()=>{
-        const {data,error}=await staffPhotos().download(current.id+'/house-photo');
-        if(error)throw error;
-        await saveHousePhoto(current.id,new File([data],'house-photo',{type:data.type}));
-        onPhotoRestored(current.id);setStatus('Property photo restored on this device.');
-      })}>Restore private photo</button></>}
-    </>}
-    <p role="status">{status}</p>
-  </section>;
+/** Legacy store recovery only. New designs and edits use the Estimator cloud
+ * panel on this same screen; no second account or legacy write is requested. */
+export function StaffLibrary({onOpen,onPhotoRestored}:{
+ onOpen:(design:ConsultationProject)=>boolean;
+ onPhotoRestored:(id:string)=>void;
+}){
+ const [rows,setRows]=useState<StaffDesign[]>([]);
+ const [revisions,setRevisions]=useState<Record<string,Awaited<ReturnType<typeof staffRevisions>>>>({});
+ const [status,setStatus]=useState('Checking for earlier library access…');
+ const [recoverable,setRecoverable]=useState(false);
+ const [busy,setBusy]=useState(false);
+ useEffect(()=>{
+  let active=true;
+  const recover=async()=>{
+   const estimatorEmail=currentCloudUser()?.email?.trim().toLowerCase();
+   if(!staffClient||!estimatorEmail){setStatus('Earlier staff-library projects remain in the separate archive. Ask an administrator for a verified export if they are needed.');return;}
+   try{
+    // getUser verifies the old project's token. A matching email prevents a
+    // previous browser user's archive from showing under a different account.
+    const {data,error}=await staffClient.auth.getUser();
+    if(error||data.user?.email?.trim().toLowerCase()!==estimatorEmail){
+     if(active)setStatus('Earlier staff-library projects remain in the separate archive. Ask an administrator for a verified export if they are needed.');
+     return;
+    }
+    const saved=await listStaffDesigns();
+    if(active){setRows(saved);setRecoverable(true);setStatus(saved.length?'Earlier projects are available as read-only copies.':'No earlier projects are visible to this account.');}
+   }catch{if(active)setStatus('Earlier library recovery is unavailable here. Ask an administrator for a verified export.');}
+  };
+  void recover();
+  return ()=>{active=false;};
+ },[]);
+ const showRevisions=async(id:string)=>{
+  setBusy(true);
+  try{const list=await staffRevisions(id);setRevisions(previous=>({...previous,[id]:list}));}
+  catch{setStatus('Could not load that project’s earlier revision list.');}
+  finally{setBusy(false);}
+ };
+ const restorePhoto=async(row:StaffDesign)=>{
+  setBusy(true);
+  try{
+   const {data,error}=await staffPhotos().download(row.id+'/house-photo');
+   if(error||!data)throw error??Error('Photo unavailable');
+   await saveHousePhoto(row.id,new File([data],'house-photo',{type:data.type}));
+   onPhotoRestored(row.id);
+   if(onOpen({...row.design_json,photoPresent:true}))
+    setStatus('Earlier project and its private property photo opened on this device.');
+   else setStatus('Private property photo restored to this browser; the current design draft was kept.');
+  }catch{setStatus('That project’s private photo could not be restored.');}
+  finally{setBusy(false);}
+ };
+ return <section className="content-card staff-library" aria-label="Earlier project recovery">
+  <h3>Earlier project recovery</h3>
+  <p>Current projects save through the Estimator cloud below. Earlier staff-library records remain in their original private store.</p>
+  {recoverable&&rows.map(row=><div key={row.id} className="consultation-project-row">
+   <button type="button" disabled={busy} onClick={()=>{
+    if(onOpen(row.design_json))setStatus('Opened a local copy. Save it to the Estimator cloud to continue it across devices.');
+   }}>{row.design_json.title||'Untitled project'} · Revision {row.current_revision}</button>
+   <button type="button" className="ghost-btn" disabled={busy} onClick={()=>void restorePhoto(row)}>Restore private photo and open</button>
+   <button type="button" className="ghost-btn" disabled={busy} onClick={()=>void showRevisions(row.id)}>View revision history</button>
+   {revisions[row.id]&&<ol>{revisions[row.id].map(item=><li key={item.revision}>
+    Revision {item.revision} · {new Date(item.saved_at).toLocaleString()}</li>)}</ol>}
+  </div>)}
+  <p role="status">{status}</p>
+ </section>;
 }

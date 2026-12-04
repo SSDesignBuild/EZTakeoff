@@ -24,6 +24,22 @@ let [upper,second]=scope().tiers;
 assert.deepEqual([upper.areaSqFt,second.areaSqFt,second.board],[192,48,board]);
 assert.equal(upper.guard.family,'aluminum');assert.ok(upper.guard.levelFt>0 && upper.guard.stairFt>0 && upper.guard.levelFt<main.perimeter);
 checkGuard(upper,main,4,false);checkGuard(second,lower,2,true);
+assert.equal(scope().stairSteps.compositePvc,main.stairCount*main.stairTreadsPerRun+lower.stairCount*lower.stairTreadsPerRun);
+assert.equal(scope().concreteStairPadCount,0);
+Object.assign(values,{stairLandingSurface:'bare-ground',intermediateLandingSqFt:12.5,concretePumping:true,surveyFee:1500});
+let handoff=createEstimateHandoff(project);
+assert.equal(handoff.installedScope.concreteStairPadCount,main.stairCount+lower.stairCount);
+assert.deepEqual(handoff.installedScope.intermediateLanding,{areaSqFt:12.5,deckingType:'composite',board});
+assert.equal(handoff.installedScope.concretePumping,true);
+assert.equal(handoff.projectFees.surveyFee,0,'Estimator location rule owns the survey fee');
+values.stairLandingWidthFt=6;
+handoff=createEstimateHandoff(project);
+assert.equal(handoff.installedScope.concreteStairPadCount,0,'oversized pads do not use the standard 4 x 4 footer price');
+assert.ok(handoff.installedScope.review.some(item=>item.includes('enlarged stair landing pad')));
+values.stairLandingWidthFt=4;
+Object.assign(values,{stairLandingSurface:'existing',intermediateLandingSqFt:0,concretePumping:false});
+assert.equal(scope().concreteStairPadCount,0);
+assert.equal(scope().intermediateLanding,null);
 for(const [style,infill,family] of [['tt-ire-modern','horizontal-cable','cable'],['tt-reliance','square-white','vinyl'],['sns-wood-pickets','wood-picket','wood'],['tt-ire-modern','glass',null],['tt-premier','square-white',null],['sns-wood-round','round-black',null]]){
   const selected=railVisualProducts.find(p=>p.id===style);
   Object.assign(values,{railingVisualId:style,railingType:selected.family==='metal'?'aluminum':selected.family==='wood'?'wood':'vinyl-composite',railingInfill:infill});
@@ -34,6 +50,27 @@ upper=scope().tiers[0];checkGuard(upper,main,4,false);assert.ok(upper.drinkRailF
 Object.assign(values,{lowerUseCustomSettings:true,lowerDeckingType:'pressure-treated',lowerRailingType:'wood'});
 second=scope().tiers[1];assert.equal(second.deckingType,'pressure-treated');assert.equal(second.board,null);assert.equal(second.guard.family,null);
 Object.assign(values,{deckingType:'pressure-treated',lowerDeckingType:'composite'});assert.equal(scope().tiers[1].board,null);
+Object.assign(values,{deckingType:'composite',lowerDeckingType:'pressure-treated',
+  intermediateLandingSqFt:12.5,lowerIntermediateLandingSqFt:8.25,
+  lowerStairEdgeIndex:1,lowerStairOffset:1});
+handoff=createEstimateHandoff(project);
+assert.deepEqual(handoff.installedScope.intermediateLandings,[
+  {tier:'main',areaSqFt:12.5,deckingType:'composite',board},
+  {tier:'lower',areaSqFt:8.25,deckingType:'pressure-treated',board:null},
+]);
 Object.assign(values,{multiTierEnabled:false,skirtingEnabled:true,existingSiteItems:JSON.stringify([{id:'fixture-remove',kind:'Railing',action:'remove',quantity:12,unit:'lin ft',note:''}])});
 const trimmed=scope();assert.equal(trimmed.tiers.length,1);assert.ok(trimmed.review.some(s=>s.includes('skirting')));assert.ok(trimmed.review.some(s=>s.includes('Demolition')&&s.includes('12 lin ft')));
-console.log('Installed-service handoff passed tier areas, compatible board identity, installed level/stair guards, drink rail, unmapped systems and assembly review.');
+project.coverFamily='Moderno';project.coverScreenStyle='dolce-standard';project.coverScreenFabric='suntex-90';
+handoff=createEstimateHandoff(project);
+assert.ok(handoff.installedScope.screenRoom.linearFt>0);
+assert.equal(handoff.installedScope.screenRoom.fabric,'suntex-90');
+assert.equal(handoff.installedScope.screenRoom.framing,'renaissance');
+assert.ok(handoff.installedScope.screenRoom.heightSegments.length>0);
+assert.equal('heightUpgradeLinearFt' in handoff.installedScope.screenRoom,false,'Estimator owns the live height threshold');
+project.coverHeightFt=12;
+assert.ok(scope().screenRoom.heightSegments.some(segment=>Math.max(segment.heightFromFt,segment.heightToFt)>8),
+  'Measured screen heights must reach Estimator for its current extra-height service');
+project.coverScreenFabric='tuff';
+assert.equal(scope().screenRoom.fabric,'tuff');
+console.log('Installed-service handoff passed tier areas, stair steps and pads, intermediate landing, pumping, survey ownership, screen fabric and guard measurements.');
+require('./test-installed-finish-price-scope.cjs');

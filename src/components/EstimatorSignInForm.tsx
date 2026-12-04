@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { signInEstimator } from '../lib/consultationCloud';
 
-export function EstimatorSignInForm() {
+export function EstimatorSignInForm({ workspace = false }: { workspace?: boolean } = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -22,14 +22,14 @@ export function EstimatorSignInForm() {
     }
   }
 
-  return <form className="consultation-form" aria-label="Estimator sign-in" onSubmit={submit}>
+  return <form className="consultation-form" aria-label={workspace ? 'EZTakeoff sign-in' : 'Estimator sign-in'} onSubmit={submit}>
     <div className="consultation-form-two">
-      <label>Estimator account email<input type="email" name="email" required autoComplete="username" /></label>
+      <label>{workspace ? 'Email' : 'Estimator account email'}<input type="email" name="email" required autoComplete="username" /></label>
       <label>Password<input type="password" name="password" required autoComplete="current-password" /></label>
     </div>
     {error && <p role="alert">{error}</p>}
-    <button type="submit" className="secondary-btn" disabled={busy}>
-      {busy ? 'Signing in…' : 'Sign in to Estimator cloud'}
+    <button type="submit" className={workspace ? 'primary-btn' : 'secondary-btn'} disabled={busy}>
+      {busy ? 'Signing in…' : workspace ? 'Sign in' : 'Sign in to Estimator cloud'}
     </button>
   </form>;
 }

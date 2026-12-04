@@ -6,6 +6,7 @@ import type { DeckModel } from '../lib/deckModel';
 import { outlineExclusion, photoHomography, PHOTO_EXCLUSION_KINDS, type PhotoExclusionKind, type PhotoPoint } from '../lib/housePhotoFacade';
 import { readPhotoPixels, type PhotoPixels } from '../lib/housePhotoSuggestions';
 import { localPhotoDigest } from '../lib/consultationPhoto';
+import {HOUSE_SIDINGS,type HouseSiding} from '../lib/houseContext';
 import { facadeStation,photoHouseFromPixels, readPhotoHouse, setMeasuredSide, sidePhotoQuad, splitHouseSection, type PhotoHouse, type SidePhoto } from '../lib/photoHouseModel';
 
 const Preview=lazy(()=>import('./visual3d/PhotoHousePreview'));
@@ -60,8 +61,11 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
    const {generateHouseDepth}=await import('../lib/houseDepth');
    const field=await generateHouseDepth(projectId,url,controller.signal,text=>{if(!controller.signal.aborted)setMessage(text);});
    if(!controller.signal.aborted)latest.current.onDepthReady(field);
-  }catch{
-   details.push('Photo depth was unavailable. The measured house is ready.');
+  }catch(error){
+   if(controller.signal.aborted)return;
+   task.current=null;setBuilding(false);setEditing(true);
+   setMessage(`Photo depth could not be generated: ${error instanceof Error?error.message:'Unknown error'}. Retry Build my house, or use the measured house without photo depth below.`);
+   return;
   }
   if(!controller.signal.aborted&&houseRepairKey(house))try{
    const {generateHouseRepair}=await import('../lib/houseRepair');
@@ -84,7 +88,7 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
     const geometry=photoHouseFromPixels(pixels.current,edge,width,next);
     if(!geometry)throw Error('Could not build this facade. Trace its four corners again.');
     geometry.photoDigest=digest.current;
-    if(house){geometry.exclusions=house.exclusions;geometry.attachmentStation=house.attachmentStation;geometry.scaleSource=house.scaleSource;}
+    if(house){geometry.exclusions=house.exclusions;geometry.attachmentStation=house.attachmentStation;geometry.scaleSource=house.scaleSource;geometry.sidingStyle=house.sidingStyle;geometry.roofColor=house.roofColor;geometry.roofMaterial=house.roofMaterial;geometry.stonePlinthFt=house.stonePlinthFt;geometry.entrySteps=house.entrySteps;}
     setHouse(geometry);start('select');setMessage('Wall outline updated. Review the detected openings and section boundaries.');return;
    }
    if(mode==='outline'||mode==='protect'){if(marks.length<48)setMarks([...marks,p]);return;}
@@ -195,10 +199,15 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
       }
       update({sections:house.sections.map((section,j)=>i===j?{...section,depthFt}:section)});
      }}/></label>)}
-   <label>Roof profile<select value={house.roof} onChange={e=>update({roof:e.target.value as PhotoHouse['roof']})}><option value="flat">Flat or unconfirmed</option><option value="gable-end">Gable facing the photo</option><option value="ridge-parallel">Ridge parallel to the photographed wall</option></select></label>
+   <label>Roof profile<select value={house.roof} onChange={e=>update({roof:e.target.value as PhotoHouse['roof']})}><option value="flat">Flat or unconfirmed</option><option value="gable-end">Gable facing the photo</option><option value="ridge-parallel">Gable ends, ridge parallel to the photographed wall</option><option value="hip">Hip roof, ridge parallel to the photographed wall</option></select></label>
+   <label>Roof material<select value={house.roofMaterial??'shingle'} onChange={e=>update({roofMaterial:e.target.value as NonNullable<PhotoHouse['roofMaterial']>})}><option value="shingle">Shingle</option><option value="metal">Standing-seam metal</option></select></label>
+   <label>Unseen wall material<select value={house.sidingStyle??'lap-fiber-cement'} onChange={e=>update({sidingStyle:e.target.value as HouseSiding})}>{HOUSE_SIDINGS.map(style=><option key={style} value={style}>{style.replace(/-/g,' ')}</option>)}</select></label>
+   <label>Roof color<input type="color" value={house.roofColor??'#535657'} onChange={e=>update({roofColor:e.target.value})}/></label>
+   <label>Stone base height (ft)<input type="number" min="0" max="4" step="0.1" value={house.stonePlinthFt??0} onChange={e=>update({stonePlinthFt:Number(e.target.value)})}/></label>
+   <label>Entry steps<select value={house.entrySteps??0} onChange={e=>update({entrySteps:Number(e.target.value)})}>{Array.from({length:7},(_,i)=><option key={i} value={i}>{i===0?'None':i}</option>)}</select></label>
    {house.roof!=='flat'&&<>{dimension('rise','Ridge rise above eave (ft)',0,40)}{dimension('peak','Ridge position (0.02–0.98)',.02,.98)}</>}
    <label>Place along drawing edge<select value={edge} onChange={e=>update({edge:Number(e.target.value)})}>{model.edgeSegments.map(s=><option key={s.index} value={s.index}>Edge {s.index+1} · {s.length.toFixed(1)} ft</option>)}</select></label>
-  </div><small>{{door:'Estimated from an 80-inch door.',brick:'Estimated from 2⅔-inch modular brick courses.',windows:'Estimated from matching windows assumed 4 ft tall.',assumed:'No dependable scale cue. Eave height assumed 9 ft.',entered:'Dimensions entered by the salesperson.',drawing:'Width starts at the selected drawing edge.'}[house.scaleSource??'drawing']} Confirm dimensions on site. Unseen depth starts at 12 ft.</small></details>
+  </div><small>{{door:'Estimated from an 80-inch door.',brick:'Estimated from 2⅔-inch modular brick courses.',windows:'Estimated from matching windows assumed 4 ft tall.',assumed:'No dependable scale cue. Eave height assumed 9 ft.',entered:'Dimensions entered by the salesperson.',drawing:'Width starts at the selected drawing edge.'}[house.scaleSource??'drawing']} Confirm dimensions and unseen depth on site.</small></details>
   <button type="button" className="primary-btn" disabled={!house.sections.some(s=>s.keep)||mode!=='select'||!model.edgeSegments.some(e=>e.index===edge)} onClick={()=>build(false)}>Use house in Studio</button>
   </>}
   {!building&&message&&<p role="status">{message}</p>}

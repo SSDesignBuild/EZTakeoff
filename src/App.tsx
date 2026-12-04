@@ -1,6 +1,5 @@
 import {WorkspaceAccess,WorkspaceSignOut} from './components/WorkspaceAccess';
 import {ClientReviewPage} from './components/ClientReviewPage';
-import {StaffInvitation} from './components/StaffInvitation';
 import {ConstructionPreferencesDialog} from './components/ConstructionPreferencesDialog';
 import { useEffect, useState } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
@@ -28,6 +27,15 @@ function WorkspaceChooser(){
   </div>;
 }
 
+function LegacyStaffInvitationNotice(){
+  useEffect(()=>{window.history.replaceState(window.history.state,'','/staff/invite');},[]);
+  return <main className="workspace-login"><section><EZTakeoffLogo decorative wordmark/>
+    <h1>Use your S&amp;S account</h1>
+    <p>Earlier staff invitations used a separate account. That sign-in has been retired from EZTakeoff. Existing library records remain in the private archive for administrator-assisted recovery.</p>
+    <Link className="primary-btn" to="/">Continue to EZTakeoff</Link>
+  </section></main>;
+}
+
 export default function App() {
   const location=useLocation();
   const onSales=location.pathname.startsWith('/consultation');
@@ -46,7 +54,7 @@ export default function App() {
 
   if(location.pathname==='/quote-review')return <ClientReviewPage estimator/>;
   if(location.pathname==='/review')return <ClientReviewPage/>;
-  if(location.pathname==='/staff/invite')return <StaffInvitation/>;
+  if(location.pathname==='/staff/invite')return <LegacyStaffInvitationNotice/>;
   return (
     <WorkspaceAccess><div className={'shell workspace-app'+(onSales?' shell--studio':'')}>
       <a href="#workspace-content" className="workspace-skip">Skip to workspace</a>

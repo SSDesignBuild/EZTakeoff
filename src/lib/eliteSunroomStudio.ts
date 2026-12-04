@@ -70,7 +70,7 @@ export function makeDefaultEliteWallSections(run:RenaissanceWallMeasure):Sunroom
  const uprights=Math.max(0,glazingBays-(includeDoor?2:1));
  return [createSunroomSection(0,{
    id:'elite-'+run.id+'-opening-1',
-   label:run.id+' opening',width:roundFt(available),height:roundFt(upper),
+   label:run.id+' opening',width:roundFt(available),widthSource:'measured',height:roundFt(upper),
    uprights,mainSection:'horizontal-sliders',
    kickSection:'insulated',kickHeight,
    transomType:hasTransom?'picture-window':'none',
@@ -111,7 +111,13 @@ export function copyEliteSectionStyle(source:SunroomSectionConfig,target:Sunroom
 export function eliteWallSections(project:ConsultationProject,run:RenaissanceWallMeasure):SunroomSectionConfig[]{
  const raw=project.eliteSunroom?.walls?.[run.id];
  const saved=typeof raw==='string'&&raw.trim()?parseSunroomSections(raw,0):makeDefaultEliteWallSections(run);
- const sections=run.receiverSurfaces?saved.map(s=>({...s,...run.receiverSurfaces})):saved;
+ // Earlier Studio defaults did not save widthSource. Their generated opening
+ // ID is the only provenance available, so follow the current seated posts.
+ // Explicit custom widths and legacy multi-section layouts remain unchanged.
+ const measured=saved.length===1&&saved[0].widthSource!=='custom'&&
+   (saved[0].widthSource==='measured'||saved[0].id==='elite-'+run.id+'-opening-1');
+ const fitted=measured?[{...saved[0],width:roundFt(run.widthFt),widthSource:'measured' as const}]:saved;
+ const sections=run.receiverSurfaces?fitted.map(s=>({...s,...run.receiverSurfaces})):fitted;
  if(sections.length!==1||run.stairCentersFt?.length!==1)return sections;
  const center=run.stairCentersFt[0],s=sections[0];
  if(Math.abs(s.width-run.widthFt)>.065)return sections;

@@ -5,7 +5,7 @@ import type {EstimateHandoffV1} from '../lib/estimatingBridge';
 import {currentEstimatorHost,currentCloudUser,listEstimatorDesigns,saveEstimatorDesign,prepareEstimatorDesignImage} from '../lib/consultationCloud';
 import {accountStorageKey} from '../lib/workspaceAccount';
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
-type Preview={lines:EstimateService[];cash:number|null;financed:number|null;manual:string[];projectId:string;revision:number;};
+type Preview={lines:EstimateService[];cash:number|null;financed:number|null;financingEnabled?:boolean;manual:string[];projectId:string;revision:number;};
 export function StudioEstimate({project,handoff}:{project:ConsultationProject;handoff:EstimateHandoffV1}){
  const saved=project.estimatingResponse?.requestRevision===project.revision?project.estimatingResponse:null;
  const [live,setLive]=useState<Preview|null>(null),[error,setError]=useState(''),[attempt,retry]=useState(0);
@@ -13,7 +13,7 @@ export function StudioEstimate({project,handoff}:{project:ConsultationProject;ha
  const embedded=window.parent!==window&&window.name==='sns-estimator-studio-v1';
  useEffect(()=>{
   setLive(null);setError('');
-  if(saved||!embedded)return;
+  if(!embedded)return;
   const nonce=crypto.randomUUID(),type='sns.studio.price.v1';
   function receive(e:MessageEvent){
    if(e.source!==window.parent||e.origin!==currentEstimatorHost()||e.data?.type!==type||e.data.nonce!==nonce)return;
@@ -46,18 +46,20 @@ export function StudioEstimate({project,handoff}:{project:ConsultationProject;ha
   }catch(e){setError(e instanceof Error?e.message:'Could not save your design.');}
   finally{setSaving(false);}
  }
- const rows=saved?.services??live?.lines,base=saved?.tiers[0];
- const cash=base?.price??live?.cash,financed=base?.financingPrice??live?.financed;
+ const base=saved?.tiers.find(tier=>tier.id===saved.selectedTierId)??saved?.tiers[0];
+ const rows=embedded?live?.lines:saved?.services;
+ const cash=embedded?live?.cash:base?.price,financed=embedded?live?.financed:base?.financingPrice;
+ const showFinance=embedded?live?.financingEnabled===true:saved?.financingEnabled===true;
  return <section className="studio-estimate-card" aria-label="Current estimate"><h3>Estimate</h3>
   {!!rows?.length&&<table><thead><tr><th>Service</th><th>Quantity</th><th>Amount</th></tr></thead>
   <tbody>{rows.map((line,i)=><tr key={i}><td>{line.name}</td><td>{line.quantity.toLocaleString(undefined,{maximumFractionDigits:2})} {line.unit}</td><td>{usd.format(line.total)}</td></tr>)}</tbody></table>}
-  {saved&&!rows?.length&&!!base?.includedOptions.length&&<ul>{base.includedOptions.map((name,i)=><li key={i}>{name}</li>)}</ul>}
-  {financed!=null&&financed!==cash
+  {showFinance&&financed!=null
     ? <div className="studio-estimate-total"><strong>Financing total</strong><strong>{usd.format(financed)}</strong></div>
-    : cash!=null&&<div className="studio-estimate-total"><strong>{live?.manual.length?'Priced services':'Cash total'}</strong><strong>{usd.format(cash)}</strong></div>}
+    : cash!=null&&<div className="studio-estimate-total"><strong>Cash total</strong><strong>{usd.format(cash)}</strong></div>}
   {!!live?.manual.length&&<details><summary>Items to price ({live.manual.length})</summary><ul>{live.manual.map((x,i)=><li key={i}>{x}</li>)}</ul></details>}
   {error?<p role="status">{error} <button className="ghost-btn" onClick={()=>retry(n=>n+1)}>Refresh</button></p>:
-    !saved&&!live&&<p>{embedded?'Loading Estimator pricing…':'Open this design in Estimator for current pricing.'}</p>}
+    !(embedded?live:saved)&&<p>{embedded?'Loading Estimator pricing…':'Open this design in Estimator for current pricing.'}</p>}
+  {embedded&&live&&<button type="button" className="ghost-btn" onClick={()=>retry(n=>n+1)}>Refresh Estimator price</button>}
   {!saved&&!embedded&&<button type="button" className="secondary-btn" disabled={saving} onClick={()=>void openForPricing()}>{saving?'Saving…':'Save and price design'}</button>}
  </section>;
 }

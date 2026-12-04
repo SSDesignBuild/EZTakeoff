@@ -3,7 +3,7 @@ import { HouseContextControls } from './HouseContextControls';
 import { hasSunroomWalls } from '../lib/enclosurePerimeter';
 import { useMemo } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
-import { buildDeckModel } from '../lib/deckModel';
+import { buildDeckModel,buildLowerTierDeckModel } from '../lib/deckModel';
 import { ManufacturerBoardPicker, ManufacturerRailPicker, ManufacturerCoverPicker } from './ConsultationVisualPickers';
 import { ConsultationDeckFinishes, StairFasciaFinishSelect } from './ConsultationDeckFinishes';
 import { ConsultationSkirtingOptions } from './ConsultationSkirtingOptions';
@@ -30,6 +30,7 @@ export function ConsultationDetailsPanel({project,onChange,section,onEditLayout,
 }){
   const woodRoom=project.coverFamily==='none'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true');
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
+  const lowerModel=useMemo(()=>buildLowerTierDeckModel(project.values),[project.values]);
   const setValue=(key:string,value:string|number|boolean)=>onChange({values:{...project.values,[key]:value}});
   const updateValues=(updater:(current:ConsultationProject['values'])=>ConsultationProject['values'])=>onChange({values:updater(project.values)});
   const sectionLabel=sections.find(item=>item.id===section)?.label ?? 'Design';
@@ -63,6 +64,18 @@ export function ConsultationDetailsPanel({project,onChange,section,onEditLayout,
               <option value="bare-ground">No existing concrete — include landing pad</option>
             </select>
           </label>
+          {model.stairCount>0&&<label>Main-deck intermediate landing area (sq ft)
+            <input type="number" min={0} step={0.25}
+              value={number(project.values.intermediateLandingSqFt,0)}
+              onChange={e=>setValue('intermediateLandingSqFt',Math.max(0,Number(e.target.value)||0))}/>
+            <small>Priced with the main deck surface. Enter only the area of a separate stair landing; the grade-level concrete pad is counted from the drawn stair flights.</small>
+          </label>}
+          {!!lowerModel?.stairCount&&<label>Lower-deck intermediate landing area (sq ft)
+            <input type="number" min={0} step={0.25}
+              value={number(project.values.lowerIntermediateLandingSqFt,0)}
+              onChange={e=>setValue('lowerIntermediateLandingSqFt',Math.max(0,Number(e.target.value)||0))}/>
+            <small>Priced with the selected lower deck surface.</small>
+          </label>}
           {project.values.stairLandingSurface==='bare-ground'&&<>
             <label>Concrete pad width (ft)<input type="number" min={4} max={30} step={.5}
               value={number(project.values.stairLandingWidthFt,4)}

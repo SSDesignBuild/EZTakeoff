@@ -251,7 +251,7 @@ export async function openPricedEstimatorDesign(record:CloudDesignRecord){
  try{
   const result=await rest('rpc/sns_read_design_price_v1','POST',{p_design:record.id,p_revision:record.current_revision});
   if(!result)return {project,priceUnavailable:false};
-  const pricing=parseEstimateResponse(JSON.stringify(result),project);
+  const pricing=parseEstimateResponse(JSON.stringify(result),project,'authenticated-rpc');
   if(pricing.externalEstimateId!==record.quote_id)throw Error('Mismatched quote.');
   return {project:{...project,estimatingResponse:pricing},priceUnavailable:false};
  }catch{return {project,priceUnavailable:true};}

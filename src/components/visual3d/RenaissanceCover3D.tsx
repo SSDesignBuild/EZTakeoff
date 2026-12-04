@@ -36,9 +36,9 @@ import {
 } from './RenaissanceExtrusions';
 
 /** Roof-following Dolce screen wall with real triangular mesh at sloping eaves. */
-function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment='screens-only',uprights,chairRail}:{
+function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment='screens-only',uprights,chairRail,fabric='tuff'}:{
   from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
-  openView:boolean;finish:string;uprights?:number;chairRail?:boolean;
+  openView:boolean;finish:string;uprights?:number;chairRail?:boolean;fabric?:'tuff'|'suntex-80'|'suntex-90';
   treatment?:'integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
 }){
   const dx=to[0]-from[0],dz=to[1]-from[1];
@@ -61,7 +61,7 @@ function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment=
       rotation={[0,-Math.atan2(dz,dx),0]} receiveShadow>
       <shapeGeometry args={[shape]}/>
       <meshPhysicalMaterial color="#819399" side={THREE.DoubleSide}
-        transparent opacity={.19} roughness={.88} metalness={0}
+        transparent opacity={fabric==='suntex-90'?.49:fabric==='suntex-80'?.39:.19} roughness={.88} metalness={0}
         depthWrite={false}/>
     </mesh>
     <Beam start={from} end={to} height={bottom+.065}
@@ -103,9 +103,9 @@ type ScreenDoorDetail={
   swing:'in'|'out';kickPlateIn:number;
 };
 export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish,treatment,
-  door,doors,center,uprights=0,chairRail}:{id:ScreenDoorWall;from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
+  door,doors,center,uprights=0,chairRail,fabric='tuff'}:{id:ScreenDoorWall;from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
   openView:boolean;finish:string;treatment:DolceTreatment;
-  door?:ScreenDoorDetail;doors?:ScreenDoorDetail[];center:P2;uprights?:number;chairRail?:boolean;
+  door?:ScreenDoorDetail;doors?:ScreenDoorDetail[];center:P2;uprights?:number;chairRail?:boolean;fabric?:'tuff'|'suntex-80'|'suntex-90';
 }){
   const dx=to[0]-from[0],dz=to[1]-from[1],length=Math.hypot(dx,dz);
   if(length<.05)return null;
@@ -116,7 +116,7 @@ export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish
   const choices=doors??(door?.enabled&&door.wall===id?[door]:[]);
   const layout=screenRunPieces({id,from:f,to:t,topFrom,topTo},bottom,openView,uprights,choices);
   const opening=layout.opening;
-  const common={bottom,openView,finish,treatment,chairRail};
+  const common={bottom,openView,finish,treatment,chairRail,fabric};
   const receivers=screenEndReceivers({id,from:f,to:t,topFrom,topTo},bottom).map(j=><group key={j.id} position={[j.point[0],bottom+j.height/2,j.point[1]]} rotation={[0,-Math.atan2(dz,dx),0]}><Block name="screen-side-receiver-1x2-7-8" position={[0,0,0]} size={[1/12,j.height,2.875/12]} color={finish}/></group>);
   if(!opening)return <group name={layout.doorBlocked?'PCA-door-height-blocked-by-cover-clearance':'screen-wall-'+id}>{receivers}{layout.pieces.map((piece,i)=><DolceScreenRun key={i} {...piece} {...common}/>)}</group>;
   const doorHeight=80/12;
@@ -135,7 +135,7 @@ export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish
         <PcaScreenDoor3D {...door} from={start} to={french?middle:end} bottom={bottom} hinge={french?'left':door.hinge} pet={french&&door.hinge==='right'?'none':door.pet}/>
         {french&&<PcaScreenDoor3D {...door} from={middle} to={end} bottom={bottom} hinge="right" pet={door.hinge==='right'?door.pet:'none'}/>}
         {(Math.min(atTop(a),atTop(b))-bottom-doorHeight)>.14&&<DolceScreenRun from={start} to={end}
-          bottom={bottom+doorHeight} topFrom={atTop(a)} topTo={atTop(b)} openView={true} finish={finish} treatment="screens-only"/>}
+          bottom={bottom+doorHeight} topFrom={atTop(a)} topTo={atTop(b)} openView={true} finish={finish} treatment="screens-only" fabric={fabric}/>}
       </group>;
     })}
   </group>;
@@ -546,7 +546,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         return <DolceScreenWall key={'Dolce-wall-'+wall.id} {...wall}
           bottom={deckHeight}
           openView={wallOpenView(project,wall.id)}
-          finish={screenPowder} center={[xMid,zMid]}
+          finish={screenPowder} center={[xMid,zMid]} fabric={project.coverScreenFabric??'tuff'}
           treatment={wallTreatment(project,wall.id)}
           chairRail={wallChairRail(project,wall.id)} uprights={wallUprights(project,wall.id)}
           doors={entries.map(entry=>({...entry,enabled:true,finish:entry.finish==='match'?screenPowder:getCoverFinish(entry.finish==='Clay'?'Sandstone':entry.finish),kickPlateIn:effectivePcaKickPlateIn(entry.pet,entry.kickPlateIn)}))}/>

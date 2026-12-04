@@ -54,6 +54,8 @@ export interface ConsultationProject {
   coverFraming?: 'standard'|'hd'|'wide'|'wide-insert';
   coverMount?: 'wall-attached'|'freestanding';
   coverScreenStyle?: 'none'|'dolce-open-view'|'dolce-standard'|'lumino-sunroom'|'elite-add-a-room';
+  /** Tuff screen is included in the screen-room LF service; Suntex is an upgrade. */
+  coverScreenFabric?:'tuff'|'suntex-80'|'suntex-90';
   /** Sales Elite Add-A-Room: same Admin inputs, per-Renaissance-wall section JSON. */
   eliteSunroom?:EliteSunroomSettings;
   coverAccentEnd?: 'straight'|'curved'; // Truss/tail end finish on Fresco, Classico, Aria and Contempo.
@@ -113,6 +115,7 @@ export interface EstimateTier {
 export interface EstimateService {name:string;unit:string;quantity:number;unitPrice:number;total:number;}
 export interface EstimateResponse {
   services?:EstimateService[];
+  financingEnabled: boolean;
   schemaVersion: 1;
   projectId: string;
   requestRevision: number;
@@ -138,7 +141,7 @@ export const makeConsultationProject = (id: string, preferences?:PreferenceValue
     railingType:'aluminum',railingSystem:'timbertech-ire',
     railingTopProfile:'modern',railingColor:'black',railingInfill:'aluminum'},
   coverFamily:'none',coverColor:'White',coverScreenColor:'match',coverRoofColor:'White',coverCeilingFinish:'White',coverRoofStyle:'studio',coverShadePercent:65,coverLouverAngle:12,
-  coverFraming:'standard',coverMount:'wall-attached',coverScreenStyle:'none',
+  coverFraming:'standard',coverMount:'wall-attached',coverScreenStyle:'none',coverScreenFabric:'tuff',
   coverAccentEnd:'straight',coverTrussMount:'flush',coverScreenUprights:{front:2,left:1,right:1,rear:2},
   coverScreenRailTreatment:'integrated-kick',coverPrivacyWallGaps:{front:0,left:0,right:0,rear:0},
   coverPrivacyMount:{front:'center',left:'center',right:'center',rear:'center'},coverDoorEnabled:true,
@@ -163,6 +166,7 @@ export const loadConsultations = (legacy=false): ConsultationProject[] => {
       coverLouverAngle:p.coverLouverAngle??12,
       coverFraming:p.coverFraming??'standard',coverMount:p.coverMount??'wall-attached',
       coverScreenStyle:p.coverScreenStyle==='lumino-sunroom'?'none':(p.coverScreenStyle??'none'),
+      coverScreenFabric:p.coverScreenFabric==='suntex-80'||p.coverScreenFabric==='suntex-90'?p.coverScreenFabric:'tuff',
       coverAccentEnd:p.coverAccentEnd??(['Contempo','Classico'].includes(p.coverFamily)?'curved':'straight'),
       coverTrussMount:p.coverTrussMount??'flush',
       coverScreenUprights:{front:2,left:1,right:1,rear:2,...p.coverScreenUprights},

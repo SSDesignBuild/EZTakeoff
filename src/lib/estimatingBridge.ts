@@ -20,11 +20,29 @@ import { eliteSunroomTakeoff,currentEliteSunroomSettings,
 import { planSiteConcrete, type SiteConcreteAreaPlan } from './siteConcrete';
 import { siteConcreteFinishMaterials } from './siteConcreteFinishMaterials';
 import { planLightingAddons,lightingEstimateValues,type LightingAddonPlan } from './lightingAddons';
+import { installedFinishPriceScope,type InstalledFinishLine } from './installedFinishPriceScope';
 
 export interface InstalledDeckTier {
   tier:'main'|'lower'; areaSqFt:number; deckingType:string; board:string|null; surface:string;
   guard:{style:string;infill:string;family:'wood'|'aluminum'|'vinyl'|'cable'|null;levelFt:number;stairFt:number};
   drinkRailFt:number;
+}
+export interface InstalledPriceScope {
+  tiers:InstalledDeckTier[];
+  review:string[];
+  stairSteps:{pressureTreated:number;compositePvc:number};
+  concreteStairPadCount:number;
+  intermediateLanding:{areaSqFt:number;deckingType:string;board:string|null}|null;
+  intermediateLandings:{tier:'main'|'lower';areaSqFt:number;deckingType:string;board:string|null}[];
+  screenRoom:{linearFt:number;
+    heightSegments:{widthFt:number;heightFromFt:number;heightToFt:number}[];
+    fabric:'tuff'|'suntex-80'|'suntex-90';framing:'renaissance'|'standard'}|null;
+  renaissanceCover:{family:string;roofWidthFt:number;roofProjectionFt:number;frameWidthFt:number;frameProjectionFt:number;
+    leftOverhangFt:number;rightOverhangFt:number;frontOverhangFt:number;rearOverhangFt:number;
+    postCountPerRow:number;gable:boolean;attached:boolean;framing:string;fanBeamCount:number}|null;
+  fanInstallationCount:number;
+  concretePumping:boolean;
+  finishLines:InstalledFinishLine[];
 }
 
 function installedDeckTier(tier:InstalledDeckTier['tier'],areaSqFt:number,values:ConsultationProject['values'],rail:ReturnType<typeof planConstructionRailing>):InstalledDeckTier {
@@ -61,7 +79,7 @@ export interface EstimateHandoffV1 {
     siteConcreteAreas:SiteConcreteAreaPlan[];siteConcreteQuantitiesValid:boolean};
   selections:Record<string,string|number|boolean>;
   addOns:Pick<LightingAddonPlan,'settings'|'fixtures'|'requestedCounts'|'placedCounts'>;
-  installedScope?:{tiers:InstalledDeckTier[];review:string[]};
+  installedScope?:InstalledPriceScope;
   projectFees:{tearOutSqFt:number;surveyFee:number;deckEngineeringFee:number;patioCoverEngineeringFee:number};
   materials:MaterialItem[];
   blockers:string[];
@@ -78,7 +96,8 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const existingItems=readExistingSiteItems(project.values.existingSiteItems);
   const demolition=existingDemolitionScope(existingItems);
   const feeNumber=(key:string)=>Math.max(0,Number(project.values[key]??0)||0);
-  const projectFees={tearOutSqFt:feeNumber('tearOutSqFt'),surveyFee:feeNumber('surveyFee'),deckEngineeringFee:feeNumber('deckEngineeringFee'),patioCoverEngineeringFee:feeNumber('patioCoverEngineeringFee')};
+  // Survey is owned by the Estimator location rule; do not add a second line.
+  const projectFees={tearOutSqFt:feeNumber('tearOutSqFt'),surveyFee:0,deckEngineeringFee:feeNumber('deckEngineeringFee'),patioCoverEngineeringFee:feeNumber('patioCoverEngineeringFee')};
 
   const deckY=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
   const visibleRailModel=visibleEnclosureRailModel(deck,project,deckY);
@@ -100,6 +119,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const screenColor=project.coverScreenColor&&project.coverScreenColor!=='match'?project.coverScreenColor:project.coverColor;
   const center:[number,number]=[(deck.minX+deck.maxX)/2,(deck.minY+deck.maxY)/2];
   const cover=hasCover?planRenaissanceCoverWalls(deck,project,center,deckY):null;
+  const {finishLines,finishReview}=installedFinishPriceScope(project,{deck,lowerDeck,cover,mainRailPlan:railPlan});
   const eliteWalls=cover?.eliteRuns??[];
   const activeScreenDoors=(cover?.screenRuns??[]).flatMap(run=>{
     const selection=screenDoorSelectionForRun(project,run,cover?.screenRuns??[]);
@@ -140,8 +160,53 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       planStairLandingForValues(Math.hypot(placement.end!.x-placement.start!.x,
         placement.end!.y-placement.start!.y),project.values)):[];
   const validLandings=stairLandings.filter((p):p is NonNullable<typeof p>=>p!==null);
+  const standardStairPadCount=validLandings.filter(p=>p.widthFt===4&&p.depthFt===4&&p.thicknessIn===4).length;
   const landingBags=validLandings.reduce((sum,p)=>sum+p.bags80lb,0);
   const wood=planStudioWoodRoof(project);
+  const mainDeckingType=String(project.values.deckingType??'');
+  const lowerDeckingType=String(project.values.lowerUseCustomSettings==='true'||project.values.lowerUseCustomSettings===true
+    ?project.values.lowerDeckingType??mainDeckingType:mainDeckingType);
+  const stairSteps={pressureTreated:0,compositePvc:0};
+  for(const [model,type] of [[deck,mainDeckingType],[lowerDeck,lowerDeckingType]] as const){
+    if(!model||!model.stairCount)continue;
+    const billable=model.stairCount*model.stairTreadsPerRun;
+    if(type==='pressure-treated')stairSteps.pressureTreated+=billable;
+    else stairSteps.compositePvc+=billable;
+  }
+  const mainBoard=typeof project.values.deckingMaterial==='string'?project.values.deckingMaterial:null;
+  const lowerBoard=lowerDeckingType===mainDeckingType?mainBoard:null;
+  const intermediateLandings:InstalledPriceScope['intermediateLandings']=[];
+  const mainLandingSqFt=feeNumber('intermediateLandingSqFt');
+  const lowerLandingSqFt=feeNumber('lowerIntermediateLandingSqFt');
+  if(deck.stairCount>0&&mainLandingSqFt>0)intermediateLandings.push({tier:'main',areaSqFt:mainLandingSqFt,
+    deckingType:mainDeckingType,board:mainBoard});
+  if(lowerDeck?.stairCount&&lowerLandingSqFt>0)intermediateLandings.push({tier:'lower',areaSqFt:lowerLandingSqFt,
+    deckingType:lowerDeckingType,board:lowerBoard});
+  const mainLanding=intermediateLandings.find(item=>item.tier==='main');
+  const intermediateLanding=mainLanding?{areaSqFt:mainLanding.areaSqFt,
+    deckingType:mainLanding.deckingType,board:mainLanding.board}:null;
+  const screenRuns=cover?.screenRuns??wood?.model?.coordination.screenRuns??[];
+  const screenLinearFt=screenRuns.reduce((sum,run)=>sum+run.widthFt,0);
+  // Estimator applies the current catalog height threshold to these measured segments.
+  const screenHeightSegments=screenRuns.map(run=>({widthFt:run.widthFt,
+    heightFromFt:run.topFrom-run.bottomY,heightToFt:run.topTo-run.bottomY}));
+  const screenRoom=screenLinearFt>0?{linearFt:screenLinearFt,
+    heightSegments:screenHeightSegments,
+    fabric:cover?(project.coverScreenFabric==='suntex-80'||project.coverScreenFabric==='suntex-90'?project.coverScreenFabric:'tuff'):
+      (wood?.model?.coordination.project.coverScreenFabric??'tuff'),
+    framing:cover?'renaissance' as const:'standard' as const}:null;
+  const renaissanceCover=cover?{family:project.coverFamily,roofWidthFt:cover.plan.roofWidthFt,
+    roofProjectionFt:cover.plan.roofProjectionFt,frameWidthFt:cover.plan.frameWidthFt,
+    frameProjectionFt:cover.plan.frameProjectionFt,
+    leftOverhangFt:cover.plan.leftOverhangFt??cover.plan.sideOverhangFt,
+    rightOverhangFt:cover.plan.rightOverhangFt??cover.plan.sideOverhangFt,
+    frontOverhangFt:cover.plan.frontOverhangFt,rearOverhangFt:cover.plan.rearOverhangFt,
+    postCountPerRow:cover.plan.postCountPerRow,gable:cover.plan.gable,
+    attached:cover.plan.attached,framing:project.coverFraming??'standard',
+    fanBeamCount:roofModules?.selectedFanOptions.length??0}:null;
+  const woodFanCount=wood?.model?Math.max(0,Number(project.values.woodFans??0)||0):0;
+  const fanInstallationCount=lighting.placedCounts.fan===lighting.requestedCounts.fan
+    ?lighting.placedCounts.fan+woodFanCount:woodFanCount;
   const blockers=[...(wood?.issues??[]),...(estimate.validationIssues??[]),...siteConcrete.validationIssues,...siteConcrete.finishWarnings,...lighting.issues,...(cover?.issues??[]),...screens.issues];
   if(panelStock.some(panel=>panel.plane==='unassigned'))blockers.push('Choose a roof plane for the unassigned gable fan beams before installation.');
   if(demolition.some(item=>item.quantity===null))blockers.push('Confirm measured demolition scope and disposal before pricing existing-item removal.');
@@ -209,28 +274,35 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
     const lowerPlan=planConstructionRailing(lowerDeck,lowerValues,Number(project.values.lowerDeckHeight??deckY),{project,lowerTier:true});
     tiers.push(installedDeckTier('lower',lowerDeck.area,project.values,lowerPlan));
   }
-  const review=['Deck framing, footings, hardware and fascia — confirm coverage in the installed deck price.'];
+  const review=['Deck framing, footings, hardware and fascia — confirm coverage in the installed deck price.',...finishReview];
   const enabled=(key:string)=>String(project.values[key])==='true';
   if(enabled('multiTierEnabled')&&!lowerDeck)review.push('Lower deck is enabled without a measurable saved footprint.');
   if(Number(project.values.pictureFrameCount)>0||Number(project.values.breakerBoardCount)>0||(lowerDeck&&enabled('lowerUseCustomSettings')&&Number(project.values.lowerPictureFrameCount)>0))
     review.push('Picture-frame or breaker boards — confirm pattern and finishing allowances.');
   if(enabled('drinkRail')&&!tiers.some(t=>t.drinkRailFt>0))review.push('Drink rail selected without a measured installed cap — verify its extent and material.');
-  if(stairCount)review.push(`${stairCount} stair flight(s) — confirm stair material, billable steps and landings.`);
-  if(activeGates.length)review.push(`${activeGates.length} deck guard gate(s) — verify gate and hardware pricing.`);
-  if(enabled('skirtingEnabled')||(lowerDeck&&enabled('lowerSkirtingEnabled')))review.push('Deck skirting, access openings and stair skirting — verify installed face area and finish.');
-  if(hasCover)review.push(`${project.coverFamily} patio cover — price the selected dimensions, roof, posts and installation in Estimator.`);
-  if(cover?.screenRuns.length)review.push(`Screen enclosure — ${cover.screenRuns.length} wall run(s), framing and screen.`);
+  if(stairCount&&!stairSteps.pressureTreated&&!stairSteps.compositePvc)review.push(`${stairCount} stair flight(s) — confirm measured billable steps.`);
+  if(validLandings.length>standardStairPadCount)review.push(`${validLandings.length-standardStairPadCount} enlarged stair landing pad(s) — price dimensions beyond the catalog's standard 4 × 4 × 4 in footer service.`);
+  for(const landing of intermediateLandings)review.push(`${landing.tier} deck intermediate stair landing — ${landing.areaSqFt.toFixed(2)} sq ft measured input; confirm the installed deck surface and physical layout.`);
+  if(activeGates.length&&!finishLines.some(line=>line.code==='railing-gate'))review.push(`${activeGates.length} deck guard gate(s) — verify gate and hardware pricing.`);
+  if((enabled('skirtingEnabled')||(lowerDeck&&enabled('lowerSkirtingEnabled')))&&
+    !finishLines.some(line=>line.code==='pt-skirting'||line.code==='composite-pvc-skirting'))
+    review.push('Deck skirting, access openings and stair skirting — verify installed face area and finish.');
+  if(cover?.screenRuns.length&&!screenRoom)review.push(`Screen enclosure — ${cover.screenRuns.length} wall run(s), framing and screen.`);
   if(activeScreenDoors.length)review.push(`Screen entry doors — ${activeScreenDoors.length} wall opening(s); verify door models and hardware.`);
-  if(privacyWalls.length||woodPrivacyMaterials.length)review.push('Privacy wall assemblies — confirm finish, supports and installation.');
+  if((privacyWalls.length||woodPrivacyMaterials.length)&&
+    !finishLines.some(line=>line.code==='renaissance-tube-privacy'||line.code==='pt-privacy'))
+    review.push('Privacy wall assemblies — confirm finish, supports and installation.');
   if(eliteWalls.length)review.push(`Elite sunroom — ${eliteWalls.length} selected wall run(s), windows and panels.`);
   if(wood?.model||enabled('woodRoofEnabled'))review.push('Wood roof, framing and enclosure — review the separate takeoff and installed scope.');
   for(const area of siteConcrete.areas)review.push(`Site concrete — ${area.name}, ${area.areaSqFt.toFixed(2)} sq ft; verify slab specification and site pricing.`);
   for(const item of demolition)review.push(`Demolition — ${item.kind}, ${item.quantity===null?'quantity to verify':item.quantity+' '+item.unit}.`);
-  const fixtureNames={'post-cap':'post-cap lights',stair:'stair lights',deck:'deck lights',fan:'patio fans','can-light':'recessed lights'} as const;
+  const fixtureNames={'post-cap':'post-cap lights',stair:'stair lights',deck:'deck lights','can-light':'recessed lights'} as const;
   for(const [key,label] of Object.entries(fixtureNames)){
     const quantity=lighting.requestedCounts[key as keyof typeof fixtureNames];
     if(quantity>0)review.push(`${quantity} ${label} — verify fixture supply and installation.`);
   }
+  if(lighting.requestedCounts.fan>lighting.placedCounts.fan)
+    review.push('Patio fan installation — confirm placed fan count and support before pricing.');
   return {
     schemaVersion:1,messageType:'sns.eztakeoff.estimate-request',
     projectId:project.id,revision:project.revision,exportedAt:new Date().toISOString(),
@@ -242,7 +314,9 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverFraming:project.coverFraming??'standard',coverMount:project.coverMount??'wall-attached',
       coverTrussMount:project.coverTrussMount??'flush',
       coverScreenStyle:screenStyle,photoAttachedToThisPayload:false},
-    installedScope:{tiers,review},projectFees,
+    installedScope:{tiers,review,stairSteps,concreteStairPadCount:standardStairPadCount,
+      intermediateLanding,intermediateLandings,screenRoom,renaissanceCover,fanInstallationCount,finishLines,
+      concretePumping:project.values.concretePumping===true||project.values.concretePumping==='true'},projectFees,
     geometry:{footprint:deck.points,areaSqFt:deck.area,deckHeightFt:Number(project.values.deckHeight??0),stairCount,
       siteConcreteAreas:siteConcrete.areas,siteConcreteQuantitiesValid:siteConcrete.canQuantify},
     selections:{...exportValues,existingSiteItems:JSON.stringify(existingItems),demolitionScope:JSON.stringify(demolition),coverRoofStyle:project.coverRoofStyle??'studio',
@@ -252,7 +326,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverScreenColor:screenColor,
       coverFraming:project.coverFraming??'standard',coverMount:project.coverMount??'wall-attached',
       coverTrussMount:project.coverTrussMount??'flush',
-      coverScreenStyle:screenStyle,
+      coverScreenStyle:screenStyle,coverScreenFabric:project.coverScreenFabric??'tuff',
       coverWallSectionsJson:JSON.stringify(project.coverWallSections??{}),
       ...(elite?{
         eliteSunroomSystem:eliteSettings.roomSystem,
@@ -327,7 +401,8 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   };
 }
 const isRecord=(p:unknown):p is Record<string,unknown>=>!!p&&typeof p==='object'&&!Array.isArray(p);
-export function parseEstimateResponse(raw:string,project:ConsultationProject):EstimateResponse{
+export function parseEstimateResponse(raw:string,project:ConsultationProject,
+  source:'manual'|'authenticated-rpc'='manual'):EstimateResponse{
   let data:unknown;
   try{data=JSON.parse(raw);}catch{throw new Error('Estimating response is not valid JSON.');}
   if(!isRecord(data)||data.schemaVersion!==1)
@@ -361,9 +436,12 @@ export function parseEstimateResponse(raw:string,project:ConsultationProject):Es
   if(services!==undefined&&(!Array.isArray(services)||services.length>4000||services.some(line=>!isRecord(line)||
     typeof line.name!=='string'||typeof line.unit!=='string'||![line.quantity,line.unitPrice,line.total].every(n=>typeof n==='number'&&Number.isFinite(n)))))
     throw Error('Invalid Estimator service lines.');
+  if(data.financingEnabled!==undefined&&typeof data.financingEnabled!=='boolean')
+    throw Error('Financing choice must be true or false.');
   return {schemaVersion:1,projectId:project.id,requestRevision:project.revision,
     externalEstimateId,quotedAt:String(data.quotedAt??new Date().toISOString()).slice(0,40),
-    tiers,selectedTierId:null,...(services?{services}: {})};
+    tiers,selectedTierId:source==='authenticated-rpc'?tiers[0].id:null,
+    financingEnabled:data.financingEnabled===true,...(services?{services}: {})};
 }
 export function selectedPricedTier(project:ConsultationProject):EstimateTier|null{
   const response=project.estimatingResponse;

@@ -272,6 +272,13 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
     return <StudioScreenRoomEditor project={project} rawRuns={wallPlan.rawRuns} screenRuns={wallPlan.screenRuns}
       bottom={wallPlan.bottomY} displayWall={displayWall} onChange={onChange} roomSave={roomSave}
       projectGroups={<>{system}
+        {!!wallPlan.screenRuns.length&&<label>Screen fabric
+          <select value={project.coverScreenFabric??'tuff'} onChange={e=>onChange({coverScreenFabric:e.target.value as NonNullable<ConsultationProject['coverScreenFabric']>})}>
+            <option value="tuff">Tuff screen · included</option>
+            <option value="suntex-80">Suntex 80 · Estimator upgrade</option>
+            <option value="suntex-90">Suntex 90 · Estimator upgrade</option>
+          </select>
+        </label>}
         <details><summary>Enclose part of the deck</summary>
           {([['Left','roomLeftInsetFt'],['Right','roomRightInsetFt'],['Front','roomFrontInsetFt']] as const).map(([label,key])=><label key={key}>Open space on {label.toLowerCase()} (ft)<input type="number" min={0} step={.25} value={project[key]??0} onChange={e=>onChange({[key]:Math.max(0,Number(e.target.value))})}/></label>)}
         </details>
