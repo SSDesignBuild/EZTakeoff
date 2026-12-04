@@ -1,6 +1,17 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {mappedBuildingSource,mappedCountyBuildings,type MappedBuilding} from '../lib/publicCountyParcel';
 import type {SitePlan} from '../lib/propertySitePlan';
+
+/** SVG coordinates follow survey feet. Text and controls follow the rendered viewport in CSS pixels. */
+export function usePlotScale(width:number,height:number){
+ const [node,ref]=useState<SVGSVGElement|null>(null),[size,setSize]=useState({width:600,height:400});
+ useLayoutEffect(()=>{
+  if(!node)return;
+  const measure=()=>{const w=node.clientWidth,h=node.clientHeight;if(w&&h)setSize(old=>old.width===w&&old.height===h?old:{width:w,height:h});};
+  measure();const observer=new ResizeObserver(measure);observer.observe(node);return ()=>observer.disconnect();
+ },[node]);
+ return {node,ref,unit:Math.max(width/size.width,height/size.height)};
+}
 
 export function MappedBuildings({site,onChange}:{site:SitePlan;onChange:(site:SitePlan)=>void}){
   const [buildings,setBuildings]=useState<MappedBuilding[]>([]);
@@ -30,20 +41,34 @@ export function MappedBuildings({site,onChange}:{site:SitePlan;onChange:(site:Si
     if(source&&!site.house&&!site.houseLookupDismissed)void load();
     return ()=>request.current?.abort();
   },[site.source.parcelId,site.source.reference,!!site.house,site.houseLookupDismissed]);
+  const xs=buildings.flatMap(b=>b.points.map(p=>p.x)),ys=buildings.flatMap(b=>b.points.map(p=>p.y));
+  const minX=xs.length?Math.min(...xs):0,minY=ys.length?Math.min(...ys):0;
+  const width=xs.length?Math.max(...xs)-minX:1,height=ys.length?Math.max(...ys)-minY:1;
+  const pad=Math.max(5,Math.max(width,height)*.12),map=usePlotScale(width+2*pad,height+2*pad);
   if(!source||site.house)return null;
-  const points=buildings.flatMap(b=>b.points);
-  const minX=Math.min(...points.map(p=>p.x)),minY=Math.min(...points.map(p=>p.y));
-  const width=Math.max(...points.map(p=>p.x))-minX,height=Math.max(...points.map(p=>p.y))-minY;
+  const useBuilding=(b:MappedBuilding)=>{onChange({...site,house:b.points,houseReference:b.reference});setBuildings([]);setMessage('Mapped footprint added. Verify its shape and placement.');};
+  const badges:{x:number;y:number}[]=[],r=map.unit*11;
   return <div className="mapped-buildings">
     <button type="button" className="secondary-btn" disabled={busy} onClick={load}>{busy?'Finding buildings…':'Find mapped buildings'}</button>
     {message&&<p role="status">{message}</p>}
-    {!!buildings.length&&<><svg viewBox={[minX-5,minY-5,width+10,height+10].join(' ')} role="img" aria-label="Mapped building choices" style={{width:'100%',height:180,background:'#eef0eb'}}>
-      {buildings.map((building,i)=><g key={building.id}>
-        <polygon points={building.points.map(p=>p.x+','+p.y).join(' ')} fill="#b8c6bd" stroke="#344a3f" strokeWidth=".5"/>
-        <text x={building.points[0].x} y={building.points[0].y} fontSize={Math.max(3,width/35)} fill="#142d26">{i+1}</text>
-      </g>)}
+    {!!buildings.length&&<><svg ref={map.ref} viewBox={[minX-pad,minY-pad,width+2*pad,height+2*pad].join(' ')} role="group" aria-label="Mapped building choices" style={{width:'100%',height:180,background:'#eef0eb'}}>
+      {buildings.map((building,i)=>{
+        const bx=building.points.map(p=>p.x),by=building.points.map(p=>p.y);
+        const x=(Math.min(...bx)+Math.max(...bx))/2,y=(Math.min(...by)+Math.max(...by))/2;
+        const offsets=[[0,0],[0,-2.5],[2.5,0],[-2.5,0],[0,2.5],[2.5,-2.5],[-2.5,2.5]];
+        const label=offsets.map(([dx,dy])=>({x:Math.max(minX-pad+r,Math.min(minX+width+pad-r,x+dx*r)),y:Math.max(minY-pad+r,Math.min(minY+height+pad-r,y+dy*r))}))
+         .find(p=>badges.every(b=>Math.hypot(b.x-p.x,b.y-p.y)>2.15*r))??{x,y};
+        badges.push(label);
+        return <g key={building.id} tabIndex={0} role="button" aria-label={'Use building '+(i+1)} style={{cursor:'pointer'}}
+          onClick={()=>useBuilding(building)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();useBuilding(building);}}}>
+          <polygon points={building.points.map(p=>p.x+','+p.y).join(' ')} fill="#b8c6bd" stroke="#344a3f" strokeWidth={map.unit*1.5}/>
+          <line x1={x} y1={y} x2={label.x} y2={label.y} stroke="#183c34" strokeWidth={map.unit*1.5}/>
+          <circle cx={label.x} cy={label.y} r={r} fill="#183c34" stroke="white" strokeWidth={map.unit*1.4}/>
+          <text x={label.x} y={label.y} textAnchor="middle" dy=".35em" fontFamily="system-ui,sans-serif" fontWeight={700} fontSize={map.unit*13} fill="white">{i+1}</text>
+        </g>;
+      })}
     </svg><div className="studio-segmented">{buildings.map((building,i)=><button type="button" key={building.id}
-      onClick={()=>{onChange({...site,house:building.points,houseReference:building.reference});setBuildings([]);setMessage('Mapped footprint added. Verify its shape and placement.');}}>Use building {i+1}{building.occupancy?' · '+building.occupancy:''} · {building.sourceDate}</button>)}</div></>}
+      onClick={()=>useBuilding(building)}>Use building {i+1}{building.occupancy?' · '+building.occupancy:''} · {building.sourceDate}</button>)}</div></>}
     <small>{source.label}. Confirm against current conditions. <a href={source.url} target="_blank" rel="noreferrer">Map source</a></small>
   </div>;
 }
