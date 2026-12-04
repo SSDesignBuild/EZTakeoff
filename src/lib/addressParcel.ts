@@ -16,6 +16,7 @@ export function countyForAddress(address:string):PublicCounty|undefined{
  if(davidsonAddress(address))return 'Davidson';
  if(/(?:,|\s)(?:murfreesboro|smyrna|la vergne|eagleville)(?:,?\s+(?:tn|tennessee))?(?:\s+\d{5}(?:-\d{4})?)?\s*$/i.test(address))return 'Rutherford';
  if(/(?:,|\s)(?:lebanon|mount juliet|mt\.? juliet|watertown)(?:,?\s+(?:tn|tennessee))?(?:\s+\d{5}(?:-\d{4})?)?\s*$/i.test(address))return 'Wilson';
+ if(/(?:,|\s)clarksville(?:,?\s+(?:tn|tennessee))?(?:\s+\d{5}(?:-\d{4})?)?\s*$/i.test(address))return 'Montgomery';
  return undefined;
 }
 export type ParcelMatch={choice:ParcelChoice;source:CountyParcelMetadata};

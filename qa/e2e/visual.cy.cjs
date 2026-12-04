@@ -323,6 +323,17 @@ describe('EZTakeoff browser release gate',()=>{
   field('Required distance').clear().type('100');field('Jurisdiction / rule reference').clear().type('Synthetic rule (not a real jurisdiction)');panel().contains('button','Set entered rule').click();
   readSaved(p=>expect(JSON.parse(p.values.propertySitePlan).rules['0'].feet).eq(100));panel().find('tbody tr').first().should('contain.text','below rule');
   panel().find('tbody').scrollIntoView();cy.screenshot('site-plan-rule',{capture:'viewport',overwrite:true});
+  const mc=seed('house');mc[0].client.address='319 Test St, Clarksville, TN';
+  cy.intercept('GET','**/PublicParcels/MapServer/0/query*',{
+   type:'FeatureCollection',features:[{type:'Feature',properties:{GISLINK:'QA-MC-1',PropertyAddress:'319 TEST ST',PropertyCity:'CLARKSVILLE',LAST_UPDATE:'12/4/2026 1:00:00 PM'},
+    geometry:{type:'Polygon',coordinates:[[[-87.3,36.5],[-87.299,36.5],[-87.299,36.499],[-87.3,36.499],[-87.3,36.5]]]}}],
+  }).as('montgomeryParcel');
+  cy.intercept('GET','**/USA_Structures_View/FeatureServer/0/query*',{type:'FeatureCollection',features:[]});
+  cy.visit('/consultation/qa-L?stage=layout',{onBeforeLoad(w){w.localStorage.setItem(KEY,JSON.stringify(mc));}});
+  cy.wait('@montgomeryParcel');
+  readSaved(p=>{const site=JSON.parse(p.values.propertySitePlan);expect(site.source.name).eq('Montgomery County Assessor · Public Parcels');expect(site.source.parcelId).eq('QA-MC-1');expect(site.boundary).to.have.length(4);});
+  panel().find('svg[aria-label^="Property plan"]').scrollIntoView();
+  cy.screenshot('site-plan-montgomery',{capture:'viewport',overwrite:true});
  });
  it(cases[11],()=>{
   open('photo',1440,950,'house');

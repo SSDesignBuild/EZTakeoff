@@ -5,9 +5,10 @@ import {edges,segmentsMeet,wgs84ToLocal,validateBoundary,type SitePlan,type Site
 export const TN_PARCELS='https://services1.arcgis.com/YuVBSS7Y1of2Qud1/arcgis/rest/services/Tennessee_Property_Boundaries_Public_Use/FeatureServer/0';
 export const RC_PARCELS='https://maps.rutherfordcountytn.gov/server/rest/services/CoreServices/Addresses/MapServer/0';
 export const RC_BUILDINGS='https://maps.rutherfordcountytn.gov/server/rest/services/Planimetrics/Structures_2023/MapServer/0';
+export const MC_PARCELS='https://gis.montgomerytn.gov/gisserver/rest/services/PublicParcels/MapServer/0';
 export const FEMA_BUILDINGS='https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0';
 const METRO_PARCEL_ITEM='https://www.arcgis.com/home/item.html?id=fa26cd9326c446179be059e00449cb1f';
-export type PublicCounty='Davidson'|'Wilson'|'Rutherford';
+export type PublicCounty='Davidson'|'Wilson'|'Rutherford'|'Montgomery';
 async function query(url:string,params:Record<string,string>,signal:AbortSignal){
   const response=await fetch(url+'?'+new URLSearchParams(params),{signal,referrerPolicy:'no-referrer'});
   if(!response.ok)throw Error('The county map service is unavailable.');
@@ -16,7 +17,7 @@ async function query(url:string,params:Record<string,string>,signal:AbortSignal)
   return data;
 }
 export function parcelStreet(address:string){
-  const street=address.split(',')[0].replace(/\s+(?:Murfreesboro|Smyrna|La Vergne|Eagleville|Lebanon|Mount Juliet|Mt\.? Juliet|Watertown)\b.*$/i,'');
+  const street=address.split(',')[0].replace(/\s+(?:Murfreesboro|Smyrna|La Vergne|Eagleville|Lebanon|Mount Juliet|Mt\.? Juliet|Watertown|Clarksville)\b.*$/i,'');
   return normalizeParcelAddress(street).toUpperCase();
 }
 export async function countyParcelChoices(address:string,county:Exclude<PublicCounty,'Davidson'>,signal:AbortSignal):Promise<ParcelMatch[]>{
@@ -24,6 +25,30 @@ export async function countyParcelChoices(address:string,county:Exclude<PublicCo
   if(!/^\d+[A-Z]?$/.test(tokens[0])||tokens.length<2)return [];
   const reversed=[...tokens.slice(1),tokens[0]].join(' ');
   const quote=(s:string)=>"'"+s.replace(/'/g,"''")+"'";
+  if(county==='Montgomery'){
+    const data=await query(MC_PARCELS+'/query',{
+      where:'UPPER(PropertyAddress) = '+quote(street),
+      outFields:'GISLINK,PropertyAddress,PropertyCity,LAST_UPDATE',
+      returnGeometry:'true',outSR:'4326',resultRecordCount:'100',f:'geojson',
+    },signal);
+    if(!Array.isArray(data.features)||data.exceededTransferLimit||data.features.length>=100)
+      throw Error('Refine this address before selecting a parcel.');
+    const city=address.match(/,\s*([^,]+),\s*(?:TN|Tennessee)(?:\s+\d{5})?/i)?.[1];
+    const seen=new Set<string>();
+    return data.features.filter((feature:any)=>{
+      const p=feature.properties??{},found=normalizeParcelAddress(String(p.PropertyAddress??'')).toUpperCase();
+      if(found!==street||!p.GISLINK||city&&normalizeParcelAddress(String(p.PropertyCity??''))!==normalizeParcelAddress(city))return false;
+      const identity=String(p.GISLINK)+'|'+JSON.stringify(feature.geometry);
+      if(seen.has(identity))return false;
+      seen.add(identity);return true;
+    }).map((feature:any)=>{
+      const p=feature.properties,id=String(p.GISLINK),streetAddress=String(p.PropertyAddress);
+      const updated=Date.parse(String(p.LAST_UPDATE??''));
+      const date=Number.isFinite(updated)?new Date(updated).toISOString().slice(0,10):'retrieved '+new Date().toISOString().slice(0,10);
+      return {choice:{feature,id,address:streetAddress,label:[streetAddress,p.PropertyCity,'Montgomery County',id].filter(Boolean).join(' · ')},
+        source:{id:'montgomery',name:'Montgomery County Assessor · Public Parcels',reference:MC_PARCELS,date,count:1}};
+    });
+  }
   const url=county==='Rutherford'?RC_PARCELS:TN_PARCELS;
   const situs=(p:Record<string,unknown>)=>String(county==='Rutherford'?
     p.FormattedLocation||p.STREETADDRESS||[p.STREETNO,p.STREETALP,p.STREETDIR,p.STREETNAME,p.STREETSUF].filter(Boolean).join(' '):p.ADDRESS??'');
@@ -59,6 +84,8 @@ export function mappedBuildingSource(site:SitePlan){
   if(!site.origin||site.source.kind!=='county-gis')return null;
   const ref=site.source.reference;
   if(ref===RC_PARCELS)return {url:RC_BUILDINGS,label:'Rutherford County GIS · 2023 building outlines'};
+  if(ref===MC_PARCELS&&site.source.name==='Montgomery County Assessor · Public Parcels')
+    return {url:FEMA_BUILDINGS,label:'FEMA / Oak Ridge National Laboratory · USA Structures',fips:'47125'};
   if(ref===TN_PARCELS&&site.source.name==='Tennessee Comptroller · Wilson County')return {url:FEMA_BUILDINGS,label:'FEMA / Oak Ridge National Laboratory · USA Structures',fips:'47189'};
   if(ref===METRO_PARCEL_ITEM)return {url:FEMA_BUILDINGS,label:'FEMA / Oak Ridge National Laboratory · USA Structures',fips:'47037'};
   return null;

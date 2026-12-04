@@ -2,12 +2,19 @@ const assert=require('node:assert/strict'),load=require('./load-project-ts.cjs')
 const {makeCountyParcelDataset,lookupCountyParcels,parcelAddressMatches}=load('src/lib/parcelLibrary');
 const {proposeVisibleFacade,suggestFacadeCorners,suggestFacadeOpenings}=load('src/lib/housePhotoSuggestions');
 const {importParcel}=load('src/lib/propertySitePlan');
-const {countyParcelChoices,mappedCountyBuildings,parcelStreet,TN_PARCELS,RC_PARCELS,RC_BUILDINGS,FEMA_BUILDINGS}=load('src/lib/publicCountyParcel');
+const {countyParcelChoices,mappedCountyBuildings,parcelStreet,TN_PARCELS,RC_PARCELS,MC_PARCELS,RC_BUILDINGS,FEMA_BUILDINGS}=load('src/lib/publicCountyParcel');
 assert.equal(parcelStreet('319 Test Street, Murfreesboro, TN'),'319 TEST ST');
+assert.equal(parcelStreet('319 Test Street Clarksville TN'),'319 TEST ST');
 (async()=>{
  const oldFetch=global.fetch,urls=[];
  global.fetch=async url=>{
    urls.push(String(url));
+   if(String(url).startsWith(MC_PARCELS)){
+    const geometry={type:'Polygon',coordinates:[[[-87.3,36.5],[-87.299,36.5],[-87.299,36.499],[-87.3,36.499],[-87.3,36.5]]]};
+    const feature=(id,address,city='CLARKSVILLE')=>({properties:{GISLINK:id,PropertyAddress:address,PropertyCity:city,LAST_UPDATE:'12/4/2026 1:00:00 PM'},geometry});
+    return {ok:true,json:async()=>({features:[feature('MC1','319 TEST ST'),feature('MC1','319 TEST ST'),
+      feature('MC2','319 TEST ST','NASHVILLE'),feature('MC3','1319 TEST ST')]})};
+   }
    return {ok:true,json:async()=>String(url).includes('/query?')?{features:[
     {properties:{GISLINK:'TEST',FormattedLocation:'319 TEST ST',STREETADDRESS:null,ADDRESS:'TEST ST 319',CITY:String(url).startsWith(RC_PARCELS)?'MURFREESBORO':undefined,MODIFYDATE:1704067200000},geometry:{type:'Polygon',coordinates:[[[-86,36],[-86.001,36],[-86.001,36.001],[-86,36.001],[-86,36]]]}},
     {properties:{GISLINK:'WRONG',FormattedLocation:'1319 TEST ST',ADDRESS:'TEST ST 1319'}}]}:{editingInfo:{lastEditDate:1704067200000}}};
@@ -18,6 +25,14 @@ assert.equal(parcelStreet('319 Test Street, Murfreesboro, TN'),'319 TEST ST');
   assert.equal(rc.length,1);assert.equal(rc[0].choice.id,'TEST');assert.ok(rc[0].source.reference===RC_PARCELS);
   const wilson=await countyParcelChoices('319 Test St, Lebanon, TN','Wilson',signal);
   assert.equal(wilson.length,1);assert.equal(wilson[0].source.reference,TN_PARCELS);
+  const montgomery=await countyParcelChoices('319 Test St, Clarksville, TN','Montgomery',signal);
+  assert.equal(montgomery.length,1);assert.equal(montgomery[0].choice.id,'MC1');
+  assert.equal(montgomery[0].source.reference,MC_PARCELS);
+  assert.equal(montgomery[0].source.date,'2026-12-04');
+  assert.equal(importParcel(montgomery[0].choice,{...montgomery[0].source,kind:'county-gis'}).boundary.length,4);
+  const mcRequest=new URL(urls.find(url=>url.startsWith(MC_PARCELS)));
+  assert.equal(mcRequest.searchParams.get('where'),"UPPER(PropertyAddress) = '319 TEST ST'");
+  assert.equal(mcRequest.searchParams.get('outFields'),'GISLINK,PropertyAddress,PropertyCity,LAST_UPDATE');
   assert.ok(urls.every(url=>!decodeURIComponent(url).includes('outFields=*')),'Requests exclude tax and owner details');
   const site=importParcel(rc[0].choice,{...rc[0].source,kind:'county-gis'});
   assert.equal(site.boundary.length,4);
@@ -35,7 +50,7 @@ assert.equal(parcelStreet('319 Test Street, Murfreesboro, TN'),'319 TEST ST');
     assert.equal(params.searchParams.get('resultRecordCount'),'100');
     if(params.href.startsWith(RC_BUILDINGS))return {ok:true,json:async()=>({features:[feature(21,inside)]})};
     assert.ok(params.href.startsWith(FEMA_BUILDINGS));
-    const fips=params.searchParams.get('where').includes('47037')?'47037':'47189';
+    const fips=params.searchParams.get('where').includes('47037')?'47037':params.searchParams.get('where').includes('47125')?'47125':'47189';
     assert.equal(params.searchParams.get('where'),`FIPS='${fips}'`);
     assert.equal(params.searchParams.get('geometryType'),'esriGeometryEnvelope');
     return {ok:true,json:async()=>({features:[feature(1,inside,{FIPS:fips}),feature(2,crossesNotch,{FIPS:fips}),
@@ -50,10 +65,14 @@ assert.equal(parcelStreet('319 Test Street, Murfreesboro, TN'),'319 TEST ST');
   assert.equal((await mappedCountyBuildings(metro,signal))[0].id,'1');
   const rutherford={...parcel,source:{...site.source}};
   assert.equal((await mappedCountyBuildings(rutherford,signal))[0].sourceDate,'2023');
+  const montgomerySite={...parcel,source:{...parcel.source,name:montgomery[0].source.name,reference:montgomery[0].source.reference}};
+  assert.equal((await mappedCountyBuildings(montgomerySite,signal))[0].sourceDate,'2020-01-01');
  }finally{global.fetch=oldFetch;}
  console.log('PASS official county matching, reverse-address storage, null situs fallback, provenance and bounded public fields');
 })().catch(error=>{console.error(error);process.exitCode=1;});
-const {davidsonAddress}=load('src/lib/addressParcel');
+const {davidsonAddress,countyForAddress}=load('src/lib/addressParcel');
+assert.equal(countyForAddress('319 Test St, Clarksville, TN 37040'),'Montgomery');
+assert.equal(countyForAddress('319 Test St, Lebanon, TN 37087'),'Wilson');
 assert.deepEqual(davidsonAddress('1 Public Square, Nashville, TN 37201'),{street:'1 PUBLIC SQ',city:'NASHVILLE',zip:'37201'});
 assert.equal(davidsonAddress('1 Public Square, La Vergne, TN 37086'),null);
 assert.equal(davidsonAddress('Nashville TN'),null);

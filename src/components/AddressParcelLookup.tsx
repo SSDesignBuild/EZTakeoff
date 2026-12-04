@@ -40,7 +40,7 @@ export function AddressParcelLookup({address,stored,onFound}:{address:string;sto
   return <div className="property-address-lookup">
     {site&&<MappedBuildings site={site} onChange={onFound}/>}
     {!parseSitePlan(stored)&&address&&!countyForAddress(address)&&<label>Property county<select value={override} onChange={e=>setCounty(e.target.value as PublicCounty)}>
-      <option value="">Choose county</option>{(['Davidson','Wilson','Rutherford'] as const).map(name=><option key={name}>{name}</option>)}
+      <option value="">Choose county</option>{(['Davidson','Wilson','Rutherford','Montgomery'] as const).map(name=><option key={name}>{name}</option>)}
     </select></label>}
     {message&&<small role="status">{message}</small>}
     {choices?.address===address&&<div>{choices.rows.map((match,i)=><button key={i} type="button" className="ghost-btn small-btn" onClick={()=>{
