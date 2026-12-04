@@ -19,8 +19,58 @@ import {
   selectableRailProducts, getRailVisualProduct, coverVisualProducts, getCoverVisualProduct,
   type RailVisualProduct, type RailInfill,
 } from '../data/visualCatalog';
+import {lowerTierBoardFamily,lowerTierNeedsBoard,lowerTierNeedsRail,
+  lowerTierRailType,railProductForType,selectedLowerBoard,selectedLowerRail} from '../lib/lowerTierSelection';
 
 type Values=ConsultationProject['values'];
+/** A second product choice appears only when the lower tier actually differs.
+ * Matching historical tiers continue to inherit the main selection. */
+export function LowerTierBoardPicker({values,onValues}:{values:Values;onValues:(values:Values)=>void}){
+  if(!lowerTierNeedsBoard(values))return null;
+  const family=lowerTierBoardFamily(values),selected=selectedLowerBoard(values);
+  const options=family==='pressure-treated'?['Pressure treated 5/4x6']:
+    deckVisualProducts.map(product=>product.label);
+  return <section className="consultation-option-card">
+    <h4>Lower tier board finish</h4>
+    <p className="muted">This tier uses a different decking family. Choose its actual material before pricing or saving client images.</p>
+    <label>Lower tier product and color
+      <select value={selected??''} onChange={event=>onValues({...values,lowerDeckingMaterial:event.target.value})}>
+        <option value="">Select the lower board</option>
+        {options.map(label=><option key={label} value={label}>{label}</option>)}
+      </select>
+    </label>
+  </section>;
+}
+export function LowerTierRailPicker({values,onValues}:{values:Values;onValues:(values:Values)=>void}){
+  if(!lowerTierNeedsRail(values))return null;
+  const options=railProductForType(lowerTierRailType(values)),selected=selectedLowerRail(values);
+  const style=options.find(p=>p.id===values.lowerRailingVisualId)??null;
+  return <section className="consultation-option-card">
+    <h4>Lower tier railing finish</h4>
+    <p className="muted">Select the actual lower rail style, infill and color. The main tier choice is not applied to this different rail type.</p>
+    <label>Lower rail product
+      <select value={style?.id??''} onChange={event=>{
+        const product=options.find(p=>p.id===event.target.value);
+        onValues({...values,lowerRailingVisualId:product?.id??'',
+          lowerRailingColor:product?.colors[0]??'',lowerRailingInfill:product?.infills[0]??''});
+      }}>
+        <option value="">Select the lower rail</option>
+        {options.map(product=><option key={product.id} value={product.id}>{product.label}</option>)}
+      </select>
+    </label>
+    {style&&<><label>Lower rail color
+      <select value={selected?.color??''} onChange={event=>onValues({...values,lowerRailingColor:event.target.value})}>
+        {!selected&&<option value="">Select a color</option>}
+        {style.colors.map(color=><option key={color} value={color}>{color}</option>)}
+      </select>
+    </label><label>Lower rail infill
+      <select value={selected?.infill??''} onChange={event=>onValues({...values,lowerRailingInfill:event.target.value})}>
+        {!selected&&<option value="">Select infill</option>}
+        {style.infills.map(infill=><option key={infill} value={infill}>{infill}</option>)}
+      </select>
+    </label></>}
+  </section>;
+}
 export function ManufacturerBoardPicker({values,onValues}:{
   values:Values;onValues:(values:Values)=>void;
 }){
@@ -144,10 +194,11 @@ export function ManufacturerRailPicker({values,onValues}:{
       railingSystem:style.takeoffSystem==='timbertech-ire'?'timbertech-ire':'standard',
       railingTopProfile:style.geometry==='ire-modern'?'modern':style.geometry==='ire-drink'?'drink':'classic',
       railingColor:color,railingInfill:infill,
+      railingMaxPanelFt:String(Math.min(Number(values.railingMaxPanelFt??8),style.maxPanelFt??6)),
       drinkRail:style.geometry.includes('drink'),
       ...(style.geometry.includes('drink')?{railingPostTermination:'flush-drink',railingPostCap:'none'}:
         values.railingPostTermination==='flush-drink'?{railingPostTermination:'at-top',railingPostCap:'standard'}:{}),
-      spindleType:style.geometry==='wood-round-aluminum'?'black-round':style.geometry==='wood-picket'?'wood-pickets':values.spindleType});
+      spindleType:style.family==='wood'?(infill==='round-black'?'black-round':'wood'):values.spindleType});
   };
   return <section className="consultation-option-card manufacturer-rail-picker">
     <header className="consultation-option-head">
@@ -188,7 +239,8 @@ export function ManufacturerRailPicker({values,onValues}:{
           </select></label>
         <label>Infill style
           <select value={selected.infills.includes(selectedInfill)?selectedInfill:selected.infills[0]}
-            onChange={(e)=>onValues({...values,railingInfill:e.target.value})}>
+            onChange={(e)=>onValues({...values,railingInfill:e.target.value,
+              ...(selected.family==='wood'?{spindleType:e.target.value==='round-black'?'black-round':'wood'}:{})})}>
             {selected.infills.map((item)=><option key={item} value={item}>{item.replace(/-/g,' ')}</option>)}
           </select></label>
         <label>Railing height
@@ -196,9 +248,9 @@ export function ManufacturerRailPicker({values,onValues}:{
             <option value="36">36 inches</option><option value="42">42 inches</option>
           </select></label>
         {selected.family!=='wood'&&<label>Maximum railing panel length
-          <select value={String(values.railingMaxPanelFt??'8')} onChange={e=>onValues({...values,railingMaxPanelFt:e.target.value})}>
-            <option value="6">6 ft panels only</option><option value="8">Allow 8 ft panels</option>
-          </select></label>}
+          <select value={String(Math.min(Number(values.railingMaxPanelFt??8),selected.maxPanelFt??6))} onChange={e=>onValues({...values,railingMaxPanelFt:e.target.value})}>
+            <option value="6">6 ft panels only</option>{selected.maxPanelFt===8&&<option value="8">Allow 8 ft panels</option>}
+          </select><small>{selected.maxPanelFt===8?'6 and 8 ft nominal sections are published for this product.':'8 ft panel stock is not verified for this product.'}</small></label>}
         {hasDrinkBoard&&<label>Drink rail board color
           <select aria-label="Drink rail board color" value={drinkBoardName}
             onChange={event=>onValues({...values,drinkRail:true,drinkRailMaterial:event.target.value,
@@ -227,6 +279,23 @@ export function ManufacturerRailPicker({values,onValues}:{
             <option value="">No stair railing · verify code/egress</option>
           </select></label>
         <p className="muted">Stair guardrails use the same selected finish and balusters. The stair editor can independently override the left/right sides of each additional flight. Guardrail requirements must be checked for each project.</p>
+        <label className="consultation-checkbox"><input type="checkbox"
+          checked={values.graspableHandrailEnabled===true||values.graspableHandrailEnabled==='true'}
+          onChange={event=>onValues({...values,graspableHandrailEnabled:event.target.checked})}/>
+          Add separate graspable stair handrail</label>
+        {(values.graspableHandrailEnabled===true||values.graspableHandrailEnabled==='true')&&<>
+          <label>Handrail side<select value={String(values.graspableHandrailSide??'left')}
+            onChange={event=>onValues({...values,graspableHandrailSide:event.target.value})}>
+            <option value="left">Left side</option><option value="right">Right side</option>
+            <option value="both">Both sides</option>
+          </select></label>
+          <label>Handrail finish<select value={String(values.graspableHandrailColor??'black')}
+            onChange={event=>onValues({...values,graspableHandrailColor:event.target.value})}>
+            <option value="black">Black</option><option value="white">White</option>
+            <option value="bronze">Bronze</option>
+          </select></label>
+        </>}
+        <p className="muted">Confirm the adopted local stair code. Handrail continuity, returns, brackets and anchorage require the selected product detail.</p>
       </div>
       {selected.sourcePage&&<a href={selected.sourcePage} target="_blank" rel="noreferrer">Manufacturer specifications</a>}
       {selected.takeoffSystem!=='timbertech-ire'&&<p className="manufacturer-selection-caution">
@@ -272,16 +341,6 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
     return <StudioScreenRoomEditor project={project} rawRuns={wallPlan.rawRuns} screenRuns={wallPlan.screenRuns}
       bottom={wallPlan.bottomY} displayWall={displayWall} onChange={onChange} roomSave={roomSave}
       projectGroups={<>{system}
-        {!!wallPlan.screenRuns.length&&<label>Screen fabric
-          <select value={project.coverScreenFabric??'tuff'} onChange={e=>onChange({coverScreenFabric:e.target.value as NonNullable<ConsultationProject['coverScreenFabric']>})}>
-            <option value="tuff">Tuff screen · included</option>
-            <option value="suntex-80">Suntex 80 · Estimator upgrade</option>
-            <option value="suntex-90">Suntex 90 · Estimator upgrade</option>
-          </select>
-        </label>}
-        <details><summary>Enclose part of the deck</summary>
-          {([['Left','roomLeftInsetFt'],['Right','roomRightInsetFt'],['Front','roomFrontInsetFt']] as const).map(([label,key])=><label key={key}>Open space on {label.toLowerCase()} (ft)<input type="number" min={0} step={.25} value={project[key]??0} onChange={e=>onChange({[key]:Math.max(0,Number(e.target.value))})}/></label>)}
-        </details>
         {!!wallPlan.issues.length&&<details className="renaissance-screen-options">
           <summary>Measured wall checks ({wallPlan.issues.length})</summary>
           {wallPlan.issues.map(issue=><p key={issue} className="consultation-visual-note" role="alert">{issue}</p>)}
@@ -351,8 +410,8 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
             <small className="consultation-visual-note">End profiles are design visuals; verify approved manufacturer cut style.</small>
           </label>}
         </>}{section==='privacy'&&<div className="renaissance-screen-options">
-          <strong>Renaissance 2026 shade-tube privacy walls</strong>
-          <p className="consultation-visual-note">Choose individual sides. Each privacy wall REPLACES the Dolce screen on that side; no mesh overlap. Manufacturer 2″ shade tubes, 2.1″ receiver channels and spacers use 2″, 4″ or 6″ clear gaps. Structural spans and full stock cuts require review.</p>
+          <strong>Privacy walls</strong>
+          <p className="consultation-visual-note">Choose individual sides and a material for each measured panel. Privacy replaces the screen on that side. Renaissance shade tubes use the supplied 2″ tube detail; T&C 1×5 aluminum slats and PT wood have distinct appearances. Supplier spans, anchors and stock require review.</p>
           <div className="consultation-skirting-finish">
             {wallPlan.rawRuns.map(({id:side})=>
               <label key={'privacy-gap-'+side}>{displayWall(side)} privacy
@@ -361,9 +420,9 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
                     ...project.coverPrivacyWallGaps,[side]:Number(e.target.value) as 0|2|4|6,
                   }})}>
                   <option value={0}>No privacy wall</option>
-                  <option value={2}>2″ clear tube gap</option>
-                  <option value={4}>4″ clear tube gap</option>
-                  <option value={6}>6″ clear tube gap</option>
+                  <option value={2}>2″ clear spacing</option>
+                  <option value={4}>4″ clear spacing</option>
+                  <option value={6}>6″ clear spacing</option>
                 </select>
               </label>)}
           </div>
@@ -372,7 +431,8 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
             const update=(patch:typeof ext)=>onChange({coverPrivacyWallExtents:{...project.coverPrivacyWallExtents,[w.id]:{...ext,...patch}}});
             return <div key={'privacy-extent-'+w.id} className="consultation-skirting-finish" data-wall-id={w.id}>
               <strong>{displayWall(w.id)} panel extent</strong>
-              <label>Privacy material<select value={project.coverPrivacyMaterial?.[w.id]??'aluminum'} onChange={e=>onChange({coverPrivacyMaterial:{...project.coverPrivacyMaterial,[w.id]:e.target.value as 'aluminum'|'wood-1x6'}})}><option value="aluminum">Renaissance shade tubes</option><option value="wood-1x6">1 × 6 wood slats</option></select></label>
+              <label>Privacy material<select value={project.coverPrivacyMaterial?.[w.id]??'aluminum'} onChange={e=>onChange({coverPrivacyMaterial:{...project.coverPrivacyMaterial,[w.id]:e.target.value as 'aluminum'|'wood-1x6'|'tc-1x5'}})}><option value="aluminum">Renaissance 2 × 2 shade tubes</option><option value="wood-1x6">PT 1 × 6 wood slats</option><option value="tc-1x5">T&C 1 × 5 aluminum slats</option></select></label>
+              {project.coverPrivacyMaterial?.[w.id]==='tc-1x5'&&<small>T&C slat spacing and finish are visual design selections. Confirm the supplier's actual extrusion, support, and attachment detail before ordering.</small>}
               <label>Privacy panel mounting<select value={project.coverPrivacyMount?.[w.id]??'center'} onChange={e=>onChange({coverPrivacyMount:{...project.coverPrivacyMount,[w.id]:e.target.value as 'center'|'inside'|'outside'}})}><option value="center">Centered on the measured wall line</option><option value="inside">Inside cover perimeter · 3⅜ in offset</option><option value="outside">Outside cover perimeter · 3⅜ in offset</option></select></label>
               <small>Inside/outside shifts the measured privacy assembly 3⅜ in from the wall line. Confirm receiver, post and anchor clearances with the supplier.</small>
               {project.coverPrivacyMaterial?.[w.id]==='wood-1x6'&&<><label>Support post (review)<select value={project.coverPrivacyWoodPostSize?.[w.id]??'4x4'} onChange={e=>onChange({coverPrivacyWoodPostSize:{...project.coverPrivacyWoodPostSize,[w.id]:e.target.value as '4x4'|'6x6'}})}><option value="4x4">4 × 4</option><option value="6x6">6 × 6</option></select></label><label>Requested max support bay (ft)<input type="number" min={2} max={12} step={.5} value={project.coverPrivacyWoodBayFt?.[w.id]??6} onChange={e=>onChange({coverPrivacyWoodBayFt:{...project.coverPrivacyWoodBayFt,[w.id]:Math.min(12,Math.max(2,Number(e.target.value)))}})}/></label><small>Actual dressed 3/4 × 5-1/2 in slats. Support and connection sizes require review; independent deck guards remain unless a measured transition proposal is recorded.</small></>}
@@ -469,26 +529,35 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
       </details>
       {selected.roofStyles.length>1&&<label>Roof shape
         <select value={project.coverRoofStyle??'studio'}
-          onChange={(e)=>onChange({coverRoofStyle:e.target.value as 'studio'|'gable',
-            ...(e.target.value==='studio'?{coverRoofFinish:'panel' as const}:{})})}>
+          onChange={(e)=>onChange({coverRoofStyle:e.target.value as 'studio'|'gable'})}>
           <option value="studio">Studio / lean-to</option><option value="gable">Gable / A-frame</option>
         </select></label>}
       {section==='cover'&&['Moderno','Contempo','Classico'].includes(project.coverFamily)&&<>
         <label>Roof covering
           <select value={project.coverRoofFinish??'panel'} onChange={e=>onChange({
-            coverRoofFinish:e.target.value as 'panel'|'shingles',
-            ...(e.target.value==='shingles'?{coverRoofStyle:'gable' as const}:{}),
+            coverRoofFinish:e.target.value as 'panel'|'shingles'|'metal',
           })}>
             <option value="panel">Insulated panel finish</option>
-            <option value="shingles">Shingles over insulated panel · gable</option>
+            <option value="shingles">Asphalt shingles over insulated panel</option>
+            <option value="metal">Metal roofing over insulated panel</option>
           </select>
-          <small>Shingles switch to the nominal 3.43:12 gable layout. Side overhangs affect the rendered slope; quoting requires at least 2:12. The Studio roof is 0.5:12. Verify the selected shingle assembly and roof loads with the supplier and engineer.</small>
+          <small>Roof covering follows the selected shape. The Studio lean-to is 0.5:12; asphalt shingles require at least 2:12 and remain a visual preview with pricing held at this slope. Confirm overlay loads and fasteners with the supplier and engineer.</small>
         </label>
         {project.coverRoofFinish==='shingles'&&<label>Shingle preview color
           <input type="color" value={/^#[0-9a-f]{6}$/i.test(project.coverShingleColor??'')?project.coverShingleColor:'#4c4b49'}
             onChange={e=>onChange({coverShingleColor:e.target.value})}/>
           <small>Match the approved house shingle sample before ordering.</small>
         </label>}
+        {project.coverRoofFinish==='metal'&&<>
+          <label>Metal roof appearance<select value={project.coverMetalStyle??'standing-seam'}
+            onChange={e=>onChange({coverMetalStyle:e.target.value as 'standing-seam'|'ribbed'})}>
+            <option value="standing-seam">Standing seam</option><option value="ribbed">Ribbed panel</option>
+          </select></label>
+          <label>Metal roof preview color<input type="color"
+            value={/^#[0-9a-f]{6}$/i.test(project.coverMetalColor??'')?project.coverMetalColor:'#57595b'}
+            onChange={e=>onChange({coverMetalColor:e.target.value})}/></label>
+          <small>Metal style and color are design previews until a supplier assembly and installed catalog service are selected.</small>
+        </>}
       </>}
       {selected.family==='lattice'&&<label>Shade lattice coverage: {project.coverShadePercent??65}%
         <input type="range" min={40} max={90} step={5} value={project.coverShadePercent??65}

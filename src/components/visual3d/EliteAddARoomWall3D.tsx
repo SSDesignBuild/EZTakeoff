@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { SunroomSectionConfig } from '../../lib/types';
 import type { RenaissanceWallMeasure } from '../../lib/renaissanceCoverWallLayout';
 import type { EliteSunroomSettings,EliteSunroomFinish } from '../../lib/eliteSunroomStudio';
-import { eliteWallBlockingIssues } from '../../lib/eliteSunroomStudio';
+import { eliteDoorExceedsRoof,eliteWallBlockingIssues } from '../../lib/eliteSunroomStudio';
 import { sunroomDoorRect,sunroomSpansExcludingDoor,sunroomZoneBays,
   sunroomKickHeightFt,sunroomHasTransom,sunroomWindowOpenings,
   sunroomUprightMembers,
@@ -441,17 +441,21 @@ export function EliteAddARoomWall3D({run,sections,settings}:{
  run:RenaissanceWallMeasure;sections:SunroomSectionConfig[];
  settings:EliteSunroomSettings;
 }){
- const issues=eliteWallBlockingIssues(run,sections);
+ // Keep the measured wall visible during cover-height adjustment. The saved
+ // door remains invalid for quote/CAD until it physically fits; no false
+ // opening or door is drawn into a roof that is only 6.42 ft clear.
+ const issues=eliteWallBlockingIssues(run,sections).filter(issue=>!issue.includes('door head exceeds'));
  if(issues.length)return <group name={'elite-wall-requires-measured-dimension-review-'+run.id}/>;
+ const renderSections=sections.map(section=>eliteDoorExceedsRoof(section)?{...section,doorType:'none' as const}:section);
  const dx=run.to[0]-run.from[0],dz=run.to[1]-run.from[1];
  const yaw=-Math.atan2(dz,dx);
  let cursor=0;
  return <group name={'elite-add-a-room-'+settings.roomSystem+'-renaissance-wall-'+run.id}
    position={[run.from[0],run.bottomY,run.from[1]]} rotation={[0,yaw,0]}>
-   {sections.map((section,i)=>{
+   {renderSections.map((section,i)=>{
      const x=cursor;cursor+=section.width;
      return <EliteSection key={section.id||i} section={section}
-       xStart={x} index={i} total={sections.length} settings={settings}/>;
+       xStart={x} index={i} total={renderSections.length} settings={settings}/>;
    })}
  </group>;
 }

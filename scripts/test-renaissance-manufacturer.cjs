@@ -1,11 +1,7 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..');
-const m={exports:{}};
-const js=ts.transpileModule(fs.readFileSync(path.join(root,'src/lib/renaissanceManufacturer.ts'),'utf8'),{
-  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020},
-}).outputText;
-new Function('module','exports',js)(m,m.exports);
-const g=m.exports;
+const {load}=require('./lib/three-mesh-test.cjs');
+const g=load('src/lib/renaissanceManufacturer');
 const profiles={
   standard:[3.875,.09,7,2.75,.08],
   hd:[3.875,.188,7,2.75,.125],

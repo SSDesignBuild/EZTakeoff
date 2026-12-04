@@ -1,12 +1,13 @@
 import type {ConsultationProject} from './consultationProject';
 import type {DeckModel} from './deckModel';
 import {planConstructionRailing} from './constructionRailing';
+import {lowerTierEffectiveValues,lowerTierRailType} from './lowerTierSelection';
 import {buildDeckSkirting,type SkirtPlan,type SkirtSide} from './deckSkirting';
 import {buildDeckStairSkirting} from './deckStairSkirting';
 import {framingDepthFt} from './constructionFraming';
 import {stairSkirtRoof} from './stairSkirtingPhysical';
 import type {planRenaissanceCoverWalls} from './renaissanceCoverWallLayout';
-import {planRenaissancePrivacyInfill,planWoodSlatPrivacy,privacyWallExtent} from './renaissancePrivacyWallGeometry';
+import {planRenaissancePrivacyInfill,planTcAluminumSlatPrivacy,planWoodSlatPrivacy,privacyWallExtent} from './renaissancePrivacyWallGeometry';
 
 /** Selling prices and the catalog mapping belong to Estimator. These are measured service quantities only. */
 export type InstalledFinishCode=
@@ -31,7 +32,7 @@ export interface InstalledFinishGeometry{
 const round=(value:number)=>Math.round(value*1000000)/1000000;
 const positive=(value:number)=>Number.isFinite(value)&&value>0;
 const invalidSkirt=(plan:SkirtPlan)=>plan.issues.some(issue=>
- /invalid|overlap|leave the side|unavailable|zero length|at least one side|must be at least|positive, measured grade/i.test(issue));
+ /invalid|overlap|leave the side|unavailable|zero length|at least one side|must be at least|positive, measured grade|lattice gate or removable panel|lattice stair skirting/i.test(issue));
 
 /** Face area under the actual selected rim/grade, with access openings removed.
  * A short gate leaves its fixed upper infill in the skirting area. */
@@ -60,9 +61,10 @@ export function stairSkirtingFaceSqFt(deck:DeckModel,flight:number,heightFt:numb
  const roof=placement?stairSkirtRoof(deck,placement,heightFt,values):null;
  if(!roof)return 0;
  const end=roof.stair.runFt;
+ const floorFt=roof.floorFt;
  const cuts=[0,end];
  for(const line of roof.lines){
-  if(Math.abs(line.slope)>1e-9){const root=-line.intercept/line.slope;if(root>0&&root<end)cuts.push(root);}
+  if(Math.abs(line.slope)>1e-9){const root=(floorFt-line.intercept)/line.slope;if(root>0&&root<end)cuts.push(root);}
  }
  for(let i=0;i<roof.lines.length;i++)for(let j=i+1;j<roof.lines.length;j++){
   const a=roof.lines[i],b=roof.lines[j],difference=a.slope-b.slope;
@@ -72,7 +74,7 @@ export function stairSkirtingFaceSqFt(deck:DeckModel,flight:number,heightFt:numb
  const stations=[...new Set(cuts)].sort((a,b)=>a-b);
  return stations.slice(1).reduce((area,right,i)=>{
   const left=stations[i];
-  return area+(right-left)*(Math.max(0,roof.roofAt(left))+Math.max(0,roof.roofAt(right)))/2;
+  return area+(right-left)*(Math.max(0,roof.roofAt(left)-floorFt)+Math.max(0,roof.roofAt(right)-floorFt))/2;
  },0);
 }
 
@@ -89,7 +91,7 @@ export function installedFinishPriceScope(project:ConsultationProject,
  const railing=(plan:ReturnType<typeof planConstructionRailing>,tier:'main'|'lower',requestedType:string)=>{
   const actualType=plan.style.family==='wood'?'wood':plan.style.family==='metal'?'aluminum':
    ['pvc','composite','vinyl'].includes(plan.style.family)?'vinyl-composite':'';
-  const selected=String(values.railingVisualId??'');
+  const selected=String((tier==='lower'?lowerTierEffectiveValues(values):values).railingVisualId??'');
   if(requestedType!==actualType||selected&&selected!==plan.style.id){
    finishReview.push(tier+' deck railing selection conflicts with its modeled style; verify the selected product before pricing.');
    return;
@@ -105,9 +107,8 @@ export function installedFinishPriceScope(project:ConsultationProject,
  railing(mainRailPlan,'main',String(values.railingType??'aluminum'));
  const deckY=Math.max(.35,Math.min(26,Number(values.deckHeight??5)));
  if(lowerDeck){
-  const custom=values.lowerUseCustomSettings===true||values.lowerUseCustomSettings==='true';
-  const lowerType=String(custom?values.lowerRailingType??values.railingType:values.railingType);
-  const lowerValues={...values,railingType:lowerType};
+  const lowerType=lowerTierRailType(values);
+  const lowerValues=lowerTierEffectiveValues(values);
   const lowerHeight=Math.max(.35,Math.min(26,Number(values.lowerDeckHeight??deckY)));
   railing(planConstructionRailing(lowerDeck,lowerValues,lowerHeight,{project,lowerTier:true}),
    'lower',lowerType);
@@ -132,7 +133,8 @@ export function installedFinishPriceScope(project:ConsultationProject,
     continue;
    }
    const code=plan.options.material==='kdat'?'pt-skirting':
-    ['pvc','composite'].includes(plan.options.material)?'composite-pvc-skirting':null;
+    ['pvc','composite'].includes(plan.options.material)?'composite-pvc-skirting':
+    ['lattice-wood','lattice-vinyl'].includes(plan.options.material)?'lattice-skirting':null;
    if(!code){finishReview.push(tier+' deck skirting finish has no confirmed installed service: '+plan.options.material+'.');continue;}
    let area=0;
    for(const side of plan.sides){
@@ -170,15 +172,15 @@ export function installedFinishPriceScope(project:ConsultationProject,
      project.coverPrivacyWoodBayFt?.[wall.id]);
     if(built)add('pt-privacy',area,'sq ft');
     else finishReview.push(wall.id+' PT privacy wall has no valid measured support and slat layout.');
+   }else if(material==='tc-1x5'){
+    if(planTcAluminumSlatPrivacy(extent,gap as 2|4|6))add('tc-aluminum-slat-privacy',area,'sq ft');
+    else finishReview.push(wall.id+' T&C privacy wall has no valid measured slat layout.');
    }else if(material==='aluminum'&&gap===2){
     if(planRenaissancePrivacyInfill(extent,2))add('renaissance-tube-privacy',area,'sq ft');
     else finishReview.push(wall.id+' Renaissance privacy wall has no valid measured tube layout.');
    }else finishReview.push(wall.id+' privacy material or tube spacing has no confirmed installed service.');
   }
  }
- // These finishes have no modeled assembly yet; charge only an explicit field measurement.
- add('lattice-skirting',Number(values.latticeSkirtingSqFt),'sq ft');
- add('tc-aluminum-slat-privacy',Number(values.tcPrivacySqFt),'sq ft');
  finishLines.forEach(line=>{line.quantity=round(line.quantity);});
  return {finishLines:finishLines.filter(line=>line.quantity>0),finishReview};
 }

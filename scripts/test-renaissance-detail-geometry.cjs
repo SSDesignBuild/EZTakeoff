@@ -40,6 +40,10 @@ assert.equal(standard.mullions.length,5);
 assert.equal(planDolceScreenProfile({from,to,bottomFt:9,topFromFt:8,topToFt:8,openView:true}),null);
 assert.equal(planDolceScreenProfile({from:[NaN,0],to,bottomFt:0,topFromFt:9,topToFt:9,openView:true}),null);
 assert.equal(planDolceScreenProfile({from:[0,0],to:[0,0],bottomFt:0,topFromFt:9,topToFt:9,openView:true}),null);
+const shortTransom={from:[0,0],to:[3,0],bottomFt:80/12,topFromFt:7.35,topToFt:7.35,openView:true};
+assert.equal(planDolceScreenProfile(shortTransom),null,'Ordinary full-wall profile retains its minimum clear height');
+assert.ok(planDolceScreenProfile({...shortTransom,minClearHeightFt:.14}),
+  'A physical screen transom above an 80 in door renders even when shorter than one foot');
 const gable={midXFt:0,roofWidthFt:16,eaveFt:9,gableRiseFt:2,gable:true,
   studioFrontFt:9,studioRearFt:10,rear:false};
 assert.equal(roofLineAtX({...gable,xFt:0}),11);
@@ -68,7 +72,25 @@ assert.ok(render.includes('planRenaissanceCoverWalls') &&
 // Test the physical result, not the old inline variable names. An oversized
 // cover forces the columns inward, so the roof edge is not a wall endpoint.
 // Elite receivers stop at column faces; Dolce keeps its column stations.
-const {load}=require('./lib/three-mesh-test.cjs');
+const {load,renderedMeshes}=require('./lib/three-mesh-test.cjs');
+const React=require('react');
+const {DolceScreenWall}=load('src/components/visual3d/RenaissanceCover3D');
+const screenOpacity=fabric=>{
+ const meshes=renderedMeshes(React.createElement(DolceScreenWall,{
+  id:'front',from:[0,0],to:[12,0],bottom:0,topFrom:8,topTo:8,
+  openView:false,finish:'#f0f0f0',kickFinish:'#242424',treatment:'integrated-kick',
+  fabric,kickHeightFt:2,center:[6,6],uprights:2,
+ }));
+ const mesh=meshes.find(item=>item.name==='dolce-screen-mesh-stops-at-chair-rail-above-kick');
+ assert.ok(mesh,'Selected fabric has physical mesh');
+ assert.ok(meshes.some(item=>item.userData.path.includes('integrated-Dolce-aluminum-kick-panel')&&
+  item.userData.material.color==='#242424'),'Selected kick finish colors the physical panel');
+ const opacity=mesh.userData.material.opacity;
+ meshes.forEach(item=>{item.geometry.dispose();item.material.dispose();});
+ return opacity;
+};
+assert.ok(screenOpacity('tuff')<screenOpacity('suntex-80')&&screenOpacity('suntex-80')<screenOpacity('suntex-90'),
+ 'TuffScreen, SunTex 80 and SunTex 90 have distinct ordered daylight opacity');
 const {planRenaissanceCoverWalls}=load('src/lib/renaissanceCoverWallLayout');
 const {buildDeckModel}=load('src/lib/deckModel');
 const {makeConsultationProject}=load('src/lib/consultationProject');

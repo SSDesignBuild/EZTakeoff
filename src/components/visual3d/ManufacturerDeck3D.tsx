@@ -20,9 +20,11 @@ import { DeckStructure3D } from './DeckStructure3D';
 import { DeckStairAssembly3D } from './DeckStairAssembly3D';
 import { DeckSkirting3D } from './DeckSkirting3D';
 import { ManufacturerRailing3D } from './ManufacturerRailing3D';
+import { GraspableStairHandrail3D } from './GraspableStairHandrail3D';
 import { RenaissanceCover3D } from './RenaissanceCover3D';
 import { stairEnclosureClearanceWalls } from '../../lib/stairEnclosureClearance';
 import { lightingCapPostKeys } from '../../lib/lightingAddons';
+import {lowerTierEffectiveValues,lowerTierSelectionIssues} from '../../lib/lowerTierSelection';
 
 // Share the same decoded source between field, fascia, risers and borders.
 // The border atlas is a source-photo derived preview, not a calibrated full plank.
@@ -302,7 +304,32 @@ function DeckFascia({model,center,height,texture,color}:{model:DeckModel;center:
   const cuts=useMemo(()=>planDeckFasciaCuts(model),[model]);
   return <group name="full-depth-deck-fascia">{cuts.map(cut=><FasciaCut key={cut.id} cut={cut} model={model} center={center} height={height} texture={texture} color={color}/>)}</group>;
 }
-export function ManufacturerDeck3D({model,project,center,deckHeight,covered=true,lowerTier=false}:{
+function UnresolvedLowerTier3D({model,center,deckHeight}:{model:DeckModel;center:P2;deckHeight:number}){
+  const geometry=useMemo(()=>{
+    const shape=new THREE.Shape();
+    model.points.forEach((point,index)=>index?
+      shape.lineTo(point.x-center[0],-(point.y-center[1])):
+      shape.moveTo(point.x-center[0],-(point.y-center[1])));
+    shape.closePath();const surface=new THREE.ShapeGeometry(shape);surface.rotateX(-Math.PI/2);return surface;
+  },[model.points,center]);
+  useEffect(()=>()=>geometry.dispose(),[geometry]);
+  return <group name="lower-tier-finish-selection-required">
+    <DeckStructure3D model={model} center={center} height={deckHeight}/>
+    <mesh geometry={geometry} position={[0,deckHeight,0]} receiveShadow>
+      <meshStandardMaterial color="#8c979f" transparent opacity={.78} roughness={1} side={THREE.DoubleSide}/>
+    </mesh>
+  </group>;
+}
+export function ManufacturerDeck3D(props:{
+  model:DeckModel;project:ConsultationProject;center:P2;deckHeight:number;covered?:boolean;lowerTier?:boolean;
+}){
+  const {model,project,center,deckHeight,lowerTier=false}=props;
+  if(lowerTier&&lowerTierSelectionIssues(project.values).length)
+    return <UnresolvedLowerTier3D model={model} center={center} deckHeight={deckHeight}/>;
+  const effective=lowerTier?{...project,values:lowerTierEffectiveValues(project.values)}:project;
+  return <ResolvedManufacturerDeck3D {...props} project={effective}/>;
+}
+function ResolvedManufacturerDeck3D({model,project,center,deckHeight,covered=true,lowerTier=false}:{
   model:DeckModel;project:ConsultationProject;center:P2;deckHeight:number;covered?:boolean;lowerTier?:boolean;
 }){
   const selected=getDeckVisualProduct(project.values.deckingMaterial);
@@ -349,6 +376,7 @@ export function ManufacturerDeck3D({model,project,center,deckHeight,covered=true
     <DeckSkirting3D model={model} center={center} height={deckHeight} values={project.values} texture={skirtMap} lowerTier={lowerTier}/>
     <ManufacturerRailing3D model={visibleRailModel} values={project.values} center={center}
       deckHeight={deckHeight} screenIntegrated={screenIntegrated} lightCapPostKeys={capLightPosts} enclosureWalls={enclosureWalls}/>
+    <GraspableStairHandrail3D model={model} values={project.values} center={center} deckHeight={deckHeight}/>
     <DeckStairAssembly3D model={model} center={center} height={deckHeight} values={project.values} lowerTier={lowerTier}
       texture={stairMap} fasciaTexture={stairFasciaMap} fasciaColor={swatchColor(stairFasciaName)}
       riserTexture={riserMap}/>

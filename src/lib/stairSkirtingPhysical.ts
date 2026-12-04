@@ -26,31 +26,32 @@ export function stairSkirtRoof(deck:DeckModel,placement:StairPlacement,height:nu
  if(hasDecorativeStairFascia(values)){
   const dims=resolveFasciaDimensions(resolveStairSideFasciaMaterial(values),stairFasciaDimensionOverrides(values));
   const cover=planStairFasciaCoverage({treadDepthFt:stair.treadDepthFt,treads:stair.treads,
-   riseFt:stair.riseFt,heightFt:height,style:values.stairFasciaStyle==='straight'?'straight':'profiled',
+   riseFt:stair.riseFt,heightFt:height,destinationFt:stair.destinationFt,style:values.stairFasciaStyle==='straight'?'straight':'profiled',
    nosingFt:stair.nosingFt,boardFaceFt:dims.faceIn/12,boardThicknessIn:dims.thicknessIn,
    treadThicknessFt:stair.treadThicknessFt});
   if(cover.main.length>1)lines=[lineBetween(cover.main[cover.main.length-1],cover.main[cover.main.length-2])];
   if(cover.lowerRip.length===4)lines.push(lineBetween(cover.lowerRip[3],cover.lowerRip[2]));
  }
  lines=lines.map(line=>({...line,intercept:line.intercept-.04}));
- return {stair,lines,roofAt:(s:number)=>Math.min(...lines.map(line=>at(line,s)))};
+ return {stair,lines,floorFt:stair.destinationFt,
+  roofAt:(s:number)=>Math.min(...lines.map(line=>at(line,s)))};
 }
 
 export function physicalStairSkirtSide(deck:DeckModel,placement:StairPlacement,height:number,values:Inputs,
  options:SkirtPlan['options'],flight:number,sideIndex:number,lower:boolean):{side:SkirtSide;issues:string[]}|null{
  const roof=stairSkirtRoof(deck,placement,height,values);if(!roof)return null;
- const {stair,lines,roofAt}=roof,run=stair.runFt;
+ const {stair,lines,roofAt,floorFt}=roof,run=stair.runFt;
  const id=(lower?'L':'M')+'ST'+(flight+1)+(sideIndex===0?'L':'R');
  const edgeIndex=1000+(lower?200:0)+flight*2+sideIndex;
  const label='Stair '+(flight+1)+(sideIndex===0?' left side':' right side');
  const side:SkirtSide={kind:'stair',label,edgeIndex,lengthFt:run,
-  startHeightFt:Math.max(0,roofAt(0)),endHeightFt:Math.max(0,roofAt(run)),openings:[],
+  startHeightFt:Math.max(0,roofAt(0)-floorFt),endHeightFt:Math.max(0,roofAt(run)-floorFt),openings:[],
   verticals:[],finish:[],courses:[],topRails:[],bottomRails:[],finishCuts:[],framingCuts:[],physicalMembers:[]};
  const issues:string[]=[],plate=SKIRT_FRAME_FACE_FT,depth=SKIRT_FRAME_DEPTH_FT;
  const finishDepth=skirtFinishThicknessFt(options),face=options.faceIn/12,
   reveal=options.revealIn/12,pitch=(options.faceIn+options.gapIn)/12;
- const clip=(poly:SkirtProfilePoint[],extraDrop=0)=>lines.reduce((p,line)=>
-  clipSkirtProfile(p,line.slope,-1,line.intercept-extraDrop),poly);
+ const clip=(poly:SkirtProfilePoint[],extraDrop=0)=>clipSkirtProfile(lines.reduce((p,line)=>
+  clipSkirtProfile(p,line.slope,-1,line.intercept-extraDrop),poly),0,1,-floorFt);
  const add=(material:'finish'|'2x4',role:NonNullable<SkirtCut['placement']>['role'],
   profile:SkirtProfilePoint[],faceFt:number,axis?:[SkirtProfilePoint,SkirtProfilePoint],extra:Partial<SkirtCut['placement']>={})=>{
   const list=material==='finish'?side.finishCuts:side.framingCuts;
@@ -60,7 +61,8 @@ export function physicalStairSkirtSide(deck:DeckModel,placement:StairPlacement,h
   if(!member)return null;
   cut.lengthFt=member.cutLengthFt;list.push(cut);side.physicalMembers!.push(member);return member;
  };
- const positiveEnd=Math.min(run,...lines.filter(line=>line.slope<0).map(line=>-line.intercept/line.slope));
+ const positiveEnd=Math.min(run,...lines.filter(line=>line.slope<0)
+  .map(line=>(floorFt-line.intercept)/line.slope));
  if(positiveEnd<=.05)return {side,issues};
  // Existing 24-in framing stations remain the supported stock-splice set.
  const roofBreaks=lines.flatMap((a,i)=>lines.slice(i+1).flatMap(b=>{
@@ -88,7 +90,7 @@ export function physicalStairSkirtSide(deck:DeckModel,placement:StairPlacement,h
   }))].sort((a,b)=>a-b);
   const upper=breaks.map(s=>[s,roofAt(s)] as SkirtProfilePoint);
   const lowerPts=[...breaks].reverse().map(s=>[s,Math.min(...lowerLines.map(l=>at(l,s)))] as SkirtProfilePoint);
-  const profile=clipSkirtProfile([...upper,...lowerPts],0,1,-plate);
+  const profile=clipSkirtProfile([...upper,...lowerPts],0,1,-floorFt-plate);
   if(profile.length>=3){
    const left=Math.min(...profile.map(p=>p[0])),right=Math.max(...profile.map(p=>p[0]));
    add('2x4','top-rail',profile,plate,[[left,roofAt(left)],[right,roofAt(right)]],{startFt:left,endFt:right});
@@ -96,14 +98,14 @@ export function physicalStairSkirtSide(deck:DeckModel,placement:StairPlacement,h
   }
  }
  for(const {start,end} of railPieces){
-  const member=add('2x4','bottom-rail',clip(skirtRect(start,end,0,plate)),plate,undefined,{startFt:start,endFt:end});
+  const member=add('2x4','bottom-rail',clip(skirtRect(start,end,floorFt,floorFt+plate)),plate,undefined,{startFt:start,endFt:end});
   if(member)side.bottomRails.push({start,end});
  }
  const installedStuds:number[]=[];
  for(const station of stations){
   const x=Math.max(plate/2,Math.min(positiveEnd-plate/2,station));
   if(installedStuds.some(s=>Math.abs(s-x)<plate+.001))continue;
-  let poly=skirtRect(x-plate/2,x+plate/2,plate,Math.max(plate,roofAt(x)));
+  let poly=skirtRect(x-plate/2,x+plate/2,floorFt+plate,Math.max(floorFt+plate,roofAt(x)));
   for(const line of lines)poly=clipSkirtProfile(poly,line.slope,-1,line.intercept-plate*Math.hypot(1,line.slope));
   const member=add('2x4','stud',poly,plate,undefined,{stationFt:x});
   if(member){side.verticals.push({station:x,heightFt:member.cutLengthFt,role:'stud'});installedStuds.push(x);}
@@ -112,13 +114,13 @@ export function physicalStairSkirtSide(deck:DeckModel,placement:StairPlacement,h
  if(options.orientation==='vertical'){
   for(let start=0;start<positiveEnd-.001;start+=pitch){
    const end=Math.min(positiveEnd,start+face);
-   const member=add('finish','vertical-finish',clip(skirtRect(start,end,reveal,roofAt(0))),end-start,
+   const member=add('finish','vertical-finish',clip(skirtRect(start,end,floorFt+reveal,roofAt(0))),end-start,
     undefined,{startFt:start,endFt:end,faceFt:end-start});
    if(member)side.finish.push({station:start,heightFt:member.cutLengthFt,role:'finish'});
   }
  }else{
-  for(let row=0;reveal+row*pitch<roofAt(0)-.001;row++){
-   const bottom=reveal+row*pitch,poly=clip(skirtRect(0,positiveEnd,bottom,bottom+face));
+  for(let row=0;floorFt+reveal+row*pitch<roofAt(0)-.001;row++){
+   const bottom=floorFt+reveal+row*pitch,poly=clip(skirtRect(0,positiveEnd,bottom,bottom+face));
    if(poly.length<3)continue;
    const end=Math.max(...poly.map(p=>p[0]));
    const pieces=supportedFinishCoursePieces(0,end,supports,MAX_FINISH_CUT_FT);

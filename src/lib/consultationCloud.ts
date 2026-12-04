@@ -109,6 +109,14 @@ export async function validateWorkspaceUser(){
  return user;
 }
 export const currentCloudUser=()=>read()?.user??null;
+/** A short-lived JWT for the Estimator's read-only pricing iframe. The EZ
+ * origin alone retains the rotating refresh token. */
+export async function estimatorPricingAccessToken(expectedUserId:string){
+ const current=await session();
+ if(current.user.id!==expectedUserId||current.expires_at<=Date.now()+5000)
+  throw Error('Your Estimator account changed. Sign in again before pricing.');
+ return current.access_token;
+}
 type ContactQuote={id:string;status:string;created_at:string;updated_at:string;cash_price:number|null;financing_price:number|null};
 export class EstimatorLeadAccessError extends Error {}
 export interface EstimatorQuoteStart {

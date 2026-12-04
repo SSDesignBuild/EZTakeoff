@@ -5,7 +5,7 @@ import {readHousePhoto,saveHousePhoto} from '../lib/consultationPhoto';
 import {ClientReviewPanel} from './ClientReviewPanel';
 import {clientReviewEnabled} from '../lib/clientReviewFeature';
 import {
- cloudConfigured,currentCloudUser,currentEstimatorHost,signOutEstimator,
+ cloudConfigured,currentCloudUser,
  listEstimatorDesigns,saveEstimatorDesign,isValidQuoteId,listContactQuotes,
  uploadEstimatorHousePhoto,downloadEstimatorHousePhoto,prepareEstimatorDesignImage,openPricedEstimatorDesign,
  type CloudDesignRecord,
@@ -161,15 +161,6 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
   }catch(e){setError(e instanceof Error?e.message:String(e));}
   finally{setBusy(false);}
  };
- const logout=async()=>{
-  setBusy(true);
-  try{
-   await signOutEstimator();setUser(null);setItems([]);setLoadedVersions({});
-   try{window.sessionStorage.removeItem(accountStorageKey('sns-cloud-loaded-versions'));}catch{}
-   setMessage('');setError('');
-  }
-  finally{setBusy(false);}
- };
  if(!cloudConfigured())return <section className="content-card" style={{padding:20,marginBottom:16}}>
   <strong>Estimator cloud not configured</strong>
   <p className="muted">Designs continue to save locally. An administrator must configure the correct S&S Estimator cloud connection.</p>
@@ -179,7 +170,6 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
    <div><p className="eyebrow">S&S ESTIMATOR CLOUD</p>
     <h3>{estimatorDesignId?'Open design from Estimator':'Secure design library'}</h3>
     <p className="muted">{estimatorDesignId?'Use your Estimator account to open the saved Studio revision.':'Cross-device saved designs use the Estimator account and quote permissions. Estimator remains the source of selling prices.'}</p></div>
-   {user&&!currentEstimatorHost()&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={logout}>Sign out</button>}
   </div>
   {!user?<p role="status">Your EZTakeoff session has ended. <a href="/">Return to the sign-in screen</a> to reconnect.</p>:<>
    <p className="muted">Signed in: {user.email??'Estimator team member'}</p>

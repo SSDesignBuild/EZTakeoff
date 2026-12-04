@@ -398,6 +398,7 @@ function stairSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[]) {
   const stairParts = parts.filter(p => ['stair-stringer', 'stair-header', 'tread', 'riser', 'stair-fascia'].includes(p.kind));
   const flightIds = [...new Set(stairParts.map(p => p.assemblyId))];
   for (const flightId of flightIds) {
+    const placement=tier.deck.stairPlacements.find((p,i)=>`ST${(p.sourceIndex??i)+1}`===flightId);
     const flight = stairParts.filter(p => p.assemblyId === flightId), structure = flight.filter(p => p.kind === 'stair-stringer' || p.kind === 'stair-header'), finish = flight.filter(p => p.kind !== 'stair-stringer' && p.kind !== 'stair-header');
     const bounds = pointsBounds(flight.flatMap(p => p.footprint));
     const plan = planSheet(ctx, tier, `${flightId} / TREADS + STRINGER SETOUT`, [...structure, ...finish], { bounds, lengths: false, dimensions: false, tagKinds: ['tread'],
@@ -436,8 +437,10 @@ function stairSheets(ctx: InstallerSheetContext, tier: Tier, parts: Part[]) {
     s.entities.push({ type: 'polyline', points: polygon, closed: true, layer: 'SECTION', sourcePartId: stringer.id, graphicRole: 'section' });
     hatch(s, polygon, stringer.id);
     s.views = [{ id: `${s.id}-PROFILE`, projection: 'profile', axis: 'station', originPaper: origin, modelOrigin: { x: minX, y: 0 }, pointsPerFt: f, partIds: structure.map(p => p.id), connectionIds: [] }];
-    dimension(s, at(0, 0), at(tier.deck.stairRunFt, 0), 35);
-    dimension(s, at(minX, 0), at(minX, tier.deck.stairRiseFt), -38, `${cadFeet(tier.deck.stairRiseFt * 12)} FINISHED RISE`);
+    const flightRun=placement?.destination?.runFt??tier.deck.stairRunFt;
+    const flightRise=placement?.destination?.riseFt??tier.deck.stairRiseFt;
+    dimension(s, at(0, 0), at(flightRun, 0), 35);
+    dimension(s, at(minX, 0), at(minX, flightRise), -38, `${cadFeet(flightRise * 12)} FINISHED RISE`);
     // Dimension one physical going and rise from successive source vertices.
     const horizontal = profile.findIndex((p, i) => i + 1 < profile.length && near(p.elevationFt, profile[i + 1].elevationFt) && Math.abs(p.stationFt - profile[i + 1].stationFt) > .3 && Math.abs(p.stationFt - profile[i + 1].stationFt) < 2);
     if (horizontal >= 0) dimension(s, at(profile[horizontal].stationFt, profile[horizontal].elevationFt), at(profile[horizontal + 1].stationFt, profile[horizontal + 1].elevationFt), -26);

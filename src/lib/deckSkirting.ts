@@ -123,8 +123,8 @@ export function buildDeckSkirting(
   const empty:SkirtPlan={enabled,sides:[],materials:[],cuts:[],finishStock:[],frameStock:[],issues:[],notes:[],frameScrews:0,finishNails:0,finishScrews:0,options:opts};
   if(!enabled) return empty;
   const issues:string[]=[],notes:string[]=[];
-  if(!['kdat','composite','pvc'].includes(material)) issues.push('Choose a supported skirting material.');
-  if(![faceIn,gapIn,revealIn,kerfIn,trimIn].every(Number.isFinite) || faceIn<=0 || gapIn<0 || gapIn>2 || revealIn<0 || kerfIn<0 || trimIn<0) {
+  if(!['kdat','composite','pvc','lattice-wood','lattice-vinyl'].includes(material)) issues.push('Choose a supported skirting material.');
+  if(!material.startsWith('lattice-')&&(![faceIn,gapIn,revealIn,kerfIn,trimIn].every(Number.isFinite) || faceIn<=0 || gapIn<0 || gapIn>2 || revealIn<0 || kerfIn<0 || trimIn<0)) {
     issues.push('Invalid skirting board face, spacing, kerf or trimming allowance.'); return {...empty,issues};
   }
   const selections=parseJson(inputs[key('skirtingEdges')]);
@@ -142,6 +142,42 @@ export function buildDeckSkirting(
     thicknessIn:Number(inputs[boardKey('deckBoardThicknessIn')]??inputs.deckBoardThicknessIn)});
   const topElevation=deckHeightFt-(rimDepthIn+board.thicknessIn)/12;
   const defaultHeight=Math.max(0,topElevation);
+  // Lattice is a measured installed finish, not a board-and-2x4 cut schedule.
+  // Keep its real side/grade/opening geometry for the 3D view and Estimator
+  // quantity, while leaving manufacturer panel stock and supports unasserted.
+  if(material==='lattice-wood'||material==='lattice-vinyl'){
+    const latticeSides:SkirtSide[]=[];
+    for(const edgeIndex of [...new Set(selected)]){
+      const edge=edges.find(item=>item.index===edgeIndex);
+      if(!edge||!allowed.has(edgeIndex)){issues.push('Skirting edge '+(edgeIndex+1)+' is unavailable or touches the house.');continue;}
+      const length=edge.length;
+      if(!(length>0)){issues.push('Skirting side has zero length.');continue;}
+      const grade=gradeValues.find(item=>Number(item.edgeIndex)===edgeIndex);
+      const startHeightFt=grade?num(grade.startFt,NaN):defaultHeight;
+      const endHeightFt=grade?num(grade.endFt,NaN):defaultHeight;
+      if(!Number.isFinite(startHeightFt)||!Number.isFinite(endHeightFt)||startHeightFt<=0||endHeightFt<=0||startHeightFt>30||endHeightFt>30){
+        issues.push('Side '+(edgeIndex+1)+': enter positive, measured grade heights under the rim.');continue;
+      }
+      const openings=openValues.filter(item=>Number(item.edgeIndex)===edgeIndex).map(item=>({
+        edgeIndex,offset:Number(item.offset),width:Number(item.width),
+        kind:item.kind==='removable'?'removable' as const:item.kind==='hinged-gate'?'hinged-gate' as const:'opening' as const,
+        heightFt:item.heightFt===undefined?undefined:Number(item.heightFt),
+      })).sort((a,b)=>a.offset-b.offset);
+      for(let i=0;i<openings.length;i++){
+        const opening=openings[i];
+        if(!Number.isFinite(opening.offset)||!Number.isFinite(opening.width)||opening.width<=0||opening.offset<0||opening.offset+opening.width>length+.00001||i>0&&opening.offset<openings[i-1].offset+openings[i-1].width-.00001)
+          issues.push('Side '+(edgeIndex+1)+': lattice access openings overlap or leave the side.');
+        if(opening.kind!=='opening')issues.push('Side '+(edgeIndex+1)+': lattice gate or removable panel requires a separately approved assembly; use an open access opening for measured pricing.');
+      }
+      latticeSides.push({edgeIndex,lengthFt:length,startHeightFt,endHeightFt,openings,
+        verticals:[],finish:[],courses:[],topRails:[],bottomRails:[],finishCuts:[],framingCuts:[]});
+    }
+    if(inputs[key('skirtingStairsEnabled')]===true||String(inputs[key('skirtingStairsEnabled')])==='true')
+      issues.push('Lattice stair skirting requires a separately approved layout and installed service.');
+    if(inputs[key('skirtingGradeConfirmed')]!==true&&inputs[key('skirtingGradeConfirmed')]!=='true')
+      notes.push('Confirm grade heights and lattice panel/support specifications before supplier ordering.');
+    return {...empty,sides:latticeSides,issues,notes};
+  }
   const sides:SkirtSide[]=[];
   for(const edgeIndex of [...new Set(selected)]) {
     const edge=edges.find((e)=>e.index===edgeIndex);

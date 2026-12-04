@@ -2,6 +2,7 @@ import type { DeckModel } from './deckModel';
 import type { DeckRailCoverage } from './types';
 import { planStairRailingRuns, type StairRailVisualRun } from './stairRailVisualGeometry';
 import { subtractRailingOpenings, type StairsOrGateOpening } from './salesRailOpenings';
+import { getRailVisualProduct } from '../data/visualCatalog';
 
 export type RailPoint = [number,number,number];
 export type RailPlanPoint = [number,number];
@@ -25,10 +26,15 @@ const xz=(p:RailPoint):RailPlanPoint=>[p[0],p[2]];
 const distance=(a:RailPoint,b:RailPoint)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 export const railPointKey=(p:readonly number[])=>p.map(n=>Math.round(n*100000)).join('/');
 export const IRE_PANEL_LENGTH_FT={6:69.43/12,8:91.31/12} as const;
-export const railingStockLimit=(values:Record<string,string|number|boolean>):6|8=>Number(values.railingMaxPanelFt)===6?6:8;
-export function railingBayLimit(values:Record<string,string|number|boolean>,usesPanelKits:boolean){
- if(railingStockLimit(values)===6)return values.railingSystem==='timbertech-ire'?IRE_PANEL_LENGTH_FT[6]:6;
- return usesPanelKits?7.1:6;
+export const railingStockLimit=(values:Record<string,string|number|boolean>):6|8=>{
+ const product=getRailVisualProduct(values.railingVisualId);
+ return Number(values.railingMaxPanelFt??8)===8&&product.maxPanelFt===8?8:6;
+};
+export function railingBayLimit(values:Record<string,string|number|boolean>,usesPanelKits:boolean,postWidthFt=3/12){
+ const limit=railingStockLimit(values);
+ if(usesPanelKits&&getRailVisualProduct(values.railingVisualId).takeoffSystem==='timbertech-ire')
+  return IRE_PANEL_LENGTH_FT[limit]+postWidthFt-.02;
+ return limit===8?8:6;
 }
 /** Keep the existing rendered base skirt and cap completely on the finish surface. */
 export function railingSurfaceInsetFt(postWidthFt:number,topWidthFt=0){

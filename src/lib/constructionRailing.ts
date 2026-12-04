@@ -69,7 +69,7 @@ export function planConstructionRailing(model:DeckModel,values:Record<string,str
     return gate.placement==='stairs'||visible.railCoverage.some(r=>r.edgeIndex===edge.index&&r.start<=start+.05&&r.end>=start+width-.05)?[{...gate,edgeIndex:edge.index,start,end:start+width}]:[];
   });
   const insetFt=railingSurfaceInsetFt(postWidthFt,drink?drinkWidthFt:topWidthFt);
-  const center=options.center??[0,0],bayLimit=railingBayLimit(values,!wooden);
+  const center=options.center??[0,0],bayLimit=railingBayLimit(values,!wooden,postWidthFt);
   const walls=options.enclosureWalls??(options.project&&!options.lowerTier?stairEnclosureClearanceWalls(model,options.project,center,heightFt):[]);
   const stairs=planStairRailingRuns(model,center,heightFt,postWidthFt,bayLimit,insetFt,walls);
   const levels=options.omitLevel?[]:planLevelRailingRuns(visible,center,heightFt,postWidthFt,drink?drinkWidthFt:topWidthFt,bayLimit,

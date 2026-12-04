@@ -48,7 +48,7 @@ export function woodSolidBatches(parts:WoodSolid[]){
  const groups=new Map<string,{parts:WoodSolid[];color:string;metal:boolean;transparent:boolean;opacity:number;grain:boolean;boardFace:boolean}>();
  for(const p of parts){
   const transparent=p.kind==='polycarbonate'||(p.kind==='gable-infill'&&['screen','fixed-glazing'].includes(p.section));
-  const opacity=p.kind==='gable-infill'&&p.section==='fixed-glazing'?.26:transparent?.58:1;
+  const opacity=p.kind==='gable-infill'&&p.section==='fixed-glazing'?.26:p.kind==='polycarbonate'?.78:transparent?.58:1;
   const metal=['gutter-cap','roof-panel','gutter','downspout','downspout-strap'].includes(p.kind);
   const grain=grainPart(p),boardFace=ceilingBoard(p);
   const key=transparent?p.id:`wood:${p.color}:${metal}:${grain}:${boardFace}`;

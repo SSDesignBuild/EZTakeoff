@@ -9,20 +9,22 @@ const {planDolceGableInfill}=load('src/lib/renaissanceRoofGeometry');
 const {planConstructionRailing,constructionRailPostCount}=load('src/lib/constructionRailing');
 const {buildConstructionAssembly}=load('src/lib/constructionAssembly');
 const {buildTimberTechIRE}=load('src/lib/deckRailing');
-const {IRE_PANEL_LENGTH_FT}=load('src/lib/railingLayout');
+const {IRE_PANEL_LENGTH_FT,railingBayLimit}=load('src/lib/railingLayout');
 const {buildStairProposalSheets}=load('src/lib/stairProposalCad');
 const {createEstimateHandoff}=load('src/lib/estimatingBridge');
 const {skirtGateHingeStations}=load('src/lib/skirtingGateHardware');
 const {planConstructionStair}=load('src/lib/constructionStairs');
 const {planIntermediateStairProposal}=load('src/lib/stairIntermediateProposal');
 const {SKIRT_FRAME_DEPTH_FT}=load('src/lib/skirtingPhysicalLayout');
-const {RENAISSANCE_TRUSS,RENAISSANCE_INSULATED_ROOF}=load('src/lib/renaissanceManufacturer');
+const {RENAISSANCE_TRUSS,RENAISSANCE_INSULATED_ROOF,RENAISSANCE_ARCHITECTURAL_GUTTER,roofTrussStations}=load('src/lib/renaissanceManufacturer');
+const {buildPatioPanelLayout}=load('src/lib/patioLayout');
 const near=(a,b,e=1e-7)=>assert.ok(Math.abs(a-b)<e,`${a} != ${b}`);
 const p0=makeConsultationProject('synthetic-r7-cover');
 function project(w,d,variant='standard',mount='freestanding'){
  return {...p0,coverFamily:'Classico',coverFraming:variant,coverMount:mount,coverRoofStyle:'gable',coverPostCount:3,values:{...p0.values,deckShape:JSON.stringify([{x:0,y:0},{x:w,y:0},{x:w,y:d},{x:0,y:d}]),attachment:'freestanding',deckHeight:5,stairCount:0,stairRailSideCount:0,railingType:'aluminum',railingSystem:'timbertech-ire',railingVisualId:'tt-ire-classic',railingTopProfile:'classic',railCoverage:JSON.stringify([0,1,2,3].map(edgeIndex=>({edgeIndex,start:0,end:edgeIndex%2?d:w}))),manualRailingEdges:'[0,1,2,3]'}};
 }
 let gables=0,guards=0;
+const trussInsetFt=(RENAISSANCE_ARCHITECTURAL_GUTTER.outsideWidthIn+RENAISSANCE_TRUSS.outsideWidthIn/2+.5)/12;
 for(const w of [12,18,24])for(const d of [8,12])for(const mount of ['wall-attached','freestanding'])for(const variant of ['standard','hd','wide']){
  const p=project(w,d,variant,mount),m=buildDeckModel(p.values),c=planRenaissanceCoverWalls(m,p,[0,0],5),r=c.plan;
  const roofRear=(m.minY+m.maxY)/2-r.frameProjectionFt/2-r.rearOverhangFt;
@@ -30,8 +32,16 @@ for(const w of [12,18,24])for(const d of [8,12])for(const mount of ['wall-attach
  assert.equal(trusses.length,2*r.gableTrussStationsFt.length);assert.ok(trusses.length>=4);
  const slope=(r.ridgeTopFt-r.backTopFt)/(r.roofWidthFt/2),drop=RENAISSANCE_INSULATED_ROOF.defaultThicknessIn/24*Math.hypot(1,slope);
  near(c.frontHeaderCrownFt,r.frontTopFt-drop);
- const inset=RENAISSANCE_TRUSS.outsideWidthIn/24;
- for(let i=0;i<r.gableTrussStationsFt.length;i++){const z=r.gableTrussStationsFt[i];assert.ok(z>=inset-1e-8&&z<=r.roofProjectionFt-inset+1e-8);if(i)assert.ok(z-r.gableTrussStationsFt[i-1]<=RENAISSANCE_TRUSS.spacingFt+1e-8);}
+ const gableStations=r.gableTrussStationsFt;
+ near(gableStations[0],r.roofProjectionFt-gableStations[gableStations.length-1]);
+ for(let i=0;i<gableStations.length;i++){
+  const z=gableStations[i];assert.ok(z>=trussInsetFt-1e-8&&z<=r.roofProjectionFt-trussInsetFt+1e-8,
+   'Truss clears the architectural gutter at both roof edges');
+  if(i)near(z-gableStations[i-1],RENAISSANCE_TRUSS.spacingFt);
+ }
+ const seams=buildPatioPanelLayout(r.roofProjectionFt,4,0).pieces.slice(0,-1).map(piece=>(piece.positionIn+piece.widthIn)/12);
+ for(const station of gableStations)for(const seam of seams)
+  assert.ok(Math.abs(station-seam)>.5,'Truss center clears the actual roof panel seam');
  for(const t of trusses){near(t.rear[2],t.nose[2]);assert.ok(Math.abs(t.rear[0]-c.xMid)<Math.abs(t.nose[0]-c.xMid));near(t.rear[1]-t.nose[1],Math.abs(t.nose[0]-t.rear[0])*slope);near(t.lengthFt,Math.hypot(t.nose[0]-t.rear[0],t.nose[1]-t.rear[1]));}
  const gutter=planWrapAroundGutter({leftFt:0,rightFt:r.roofWidthFt,rearFt:0,frontFt:r.roofProjectionFt,rearTopFt:r.frontTopFt,frontTopFt:r.frontTopFt,ridgeTopFt:r.ridgeTopFt});
  assert.equal(gutter.length,4);for(let j=1;j<4;j++){assert.deepEqual(gutter[j-1].end,gutter[j].start);near(gutter[j-1].endTopFt,gutter[j].startTopFt);}
@@ -40,8 +50,19 @@ for(const w of [12,18,24])for(const d of [8,12])for(const mount of ['wall-attach
  const ire=buildTimberTechIRE(guard.visibleModel,p.values),a=buildConstructionAssembly(p.values,{project:p});
  assert.equal(ire.posts.length,constructionRailPostCount(guard));assert.equal(a.parts.filter(x=>x.kind==='rail-post'&&!x.existingCoverSupport).length,ire.posts.length);assert.equal(a.parts.filter(x=>x.existingCoverSupport).length,used.size);
  if(used.size){assert.ok(ire.issues.some(x=>x.includes('cover-column')));assert.ok(!a.connections.some(c=>c.kind==='rail-post-mount'&&a.parts.some(p=>p.existingCoverSupport&&c.partIds.includes(p.id))));guards++;}
- for(const b of guard.levelBays){assert.ok(b.lengthFt<=7.100001);assert.ok(b.clearLengthFt>0);for(let j=0;j<2;j++){const s=b.supports[j];if(!s)continue;near(b.posts[j][0],s.x);near(b.posts[j][2],s.y);const clear=j?b.clearTo:b.clearFrom;near(Math.max(Math.abs(clear[0]-s.x),Math.abs(clear[2]-s.y)),s.widthFt/2);}}
+ for(const b of guard.levelBays){assert.ok(b.lengthFt<=railingBayLimit(p.values,true)+1e-6);assert.ok(b.clearLengthFt>0&&b.clearLengthFt<=IRE_PANEL_LENGTH_FT[8]+.01);for(let j=0;j<2;j++){const s=b.supports[j];if(!s)continue;near(b.posts[j][0],s.x);near(b.posts[j][2],s.y);const clear=j?b.clearTo:b.clearFrom;near(Math.max(Math.abs(clear[0]-s.x),Math.abs(clear[2]-s.y)),s.widthFt/2);}}
  const no=planConstructionRailing(m,{...p.values,coverGuardReuse:false},5,{project:{...p,values:{...p.values,coverGuardReuse:false}}});assert.ok(!no.levels.some(x=>x.supports?.some(Boolean)));
+}
+for(const width of [8,10,12,14,18,24]){
+ const stations=roofTrussStations(width,12,false).projectionTrussStationsFt.map(station=>station+width/2);
+ assert.ok(stations.length>=2);
+ near(stations[0],width-stations[stations.length-1]);
+ stations.forEach((station,index)=>{
+  assert.ok(station>=trussInsetFt-1e-8&&station<=width-trussInsetFt+1e-8);
+  if(index)near(station-stations[index-1],RENAISSANCE_TRUSS.spacingFt);
+ });
+ const seams=buildPatioPanelLayout(width,4,0).pieces.slice(0,-1).map(piece=>(piece.positionIn+piece.widthIn)/12);
+ for(const station of stations)for(const seam of seams)assert.ok(Math.abs(station-seam)>.5);
 }
 assert.ok(guards>20);
 const p=project(18,12),h=createEstimateHandoff(p);assert.ok(h.blockers.some(x=>x.includes('cover-column')));assert.equal(h.materials.find(x=>/aluminum posts\/kits/.test(x.name)).quantity,constructionRailPostCount(planConstructionRailing(buildDeckModel(p.values),p.values,5,{project:p})));

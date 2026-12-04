@@ -9,9 +9,9 @@
 .client-presentation button[aria-pressed=true]{background:#eee5cf;color:#15352e}
 .client-presentation button:disabled{opacity:.6}
 .client-presentation footer [role=group]{display:flex;gap:.25rem}
-.client-presentation .presentation-time-control{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;min-width:min(210px,100%);font-size:.78rem;font-weight:600}
-.client-presentation .presentation-time-control input{grid-column:1 / -1;width:100%;min-height:28px;accent-color:#e2b76d}
-.client-presentation .presentation-time-control output{font-variant-numeric:tabular-nums}
+.client-presentation .presentation-time-control{display:flex;align-items:center;gap:8px;min-width:min(245px,100%);font-size:.78rem;font-weight:600;white-space:nowrap}
+.client-presentation .presentation-time-control input{flex:1;min-width:70px;width:100%;min-height:28px;accent-color:#e2b76d}
+.client-presentation .presentation-time-control output{min-width:57px;text-align:right;font-variant-numeric:tabular-nums}
 .client-presentation .presentation-time-control input:focus-visible{outline:3px solid #e9ca8c;outline-offset:2px}
 .client-presentation footer small{margin-inline-start:auto;color:#e0dfcd}
 .client-presentation .consultation-3d-frame{border-radius:0}

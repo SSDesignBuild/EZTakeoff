@@ -4,6 +4,7 @@
  * No customer records, copyrighted drawing images or proprietary span matrices.
  * Nominal outside dimensions are render geometry, NOT an engineered BOM.
  */
+import {buildPatioPanelLayout} from './patioLayout';
 export type RenaissanceFrameVariant='standard'|'hd'|'wide'|'wide-insert';
 export interface RenaissanceExtrusionProfile {
   id:RenaissanceFrameVariant;
@@ -144,11 +145,8 @@ export function makeRenaissanceFramePlan(input:RenaissancePlanInput):Renaissance
   };
 }
 export function roofTrussStations(roofWidthFt:number,roofProjectionFt:number,gable:boolean){
-  const trussEdgeInsetFt=inchToFoot(RENAISSANCE_TRUSS.outsideWidthIn/2);
-  const trussRunFt=Math.max(0,roofWidthFt-2*trussEdgeInsetFt);
-  const trussCount=Math.max(2,Math.ceil(trussRunFt/RENAISSANCE_TRUSS.spacingFt)+1);
   return {gableTrussStationsFt:gable?gableTrussStations(roofProjectionFt):[],
-    projectionTrussStationsFt:Array.from({length:trussCount},(_,i)=>-trussRunFt/2+trussRunFt*i/(trussCount-1))};
+    projectionTrussStationsFt:seamAwareTrussStations(roofWidthFt).map(station=>station-roofWidthFt/2)};
 }
 export const RENAISSANCE_ANONYMIZED_REFERENCE_CASES=[
   {id:'aria-hd',family:'Aria',variant:'hd',mount:'wall-attached',roofStyle:'studio',
@@ -167,11 +165,27 @@ export const RENAISSANCE_ANONYMIZED_REFERENCE_CASES=[
     frameWidthFt:12,frameProjectionFt:10,postHeightFt:10,roofWidthFt:14,roofProjectionFt:11,frontPosts:2},
 ] as const;
 
-/** Equal, at-most-2-ft gable course spacing, with the complete extrusion width
- * within the roof front/rear envelope. Units are feet from the rear roof edge. */
+/** Two-foot centers start beyond the gutter envelope. Prefer a symmetric
+ * station sequence that clears the modular panel seams instead of putting a
+ * truss on a joint. This is a visual/setout pattern, not a span approval. */
+function seamAwareTrussStations(spanFt:number):number[]{
+ const inset=inchToFoot(RENAISSANCE_ARCHITECTURAL_GUTTER.outsideWidthIn+
+   RENAISSANCE_TRUSS.outsideWidthIn/2+.5);
+ if(!Number.isFinite(spanFt)||spanFt<2*inset)return [];
+ const maxCount=Math.max(1,Math.floor((spanFt-2*inset)/RENAISSANCE_TRUSS.spacingFt)+1);
+ const seams=spanFt>=2&&spanFt<=120&&Math.abs(spanFt*12-Math.round(spanFt*12))<1e-6?
+   buildPatioPanelLayout(spanFt,4,0).pieces.slice(0,-1).map(piece=>(piece.positionIn+piece.widthIn)/12):[];
+ const candidates=[maxCount,Math.max(1,maxCount-1)].map(count=>{
+  const edge=(spanFt-(count-1)*RENAISSANCE_TRUSS.spacingFt)/2;
+  const stations=Array.from({length:count},(_,i)=>edge+i*RENAISSANCE_TRUSS.spacingFt);
+  const clearance=seams.length?Math.min(...stations.flatMap(station=>seams.map(seam=>Math.abs(station-seam)))):1;
+  return {stations,clearance,edge};
+ }).filter(candidate=>candidate.edge>=inset-1e-8);
+ candidates.sort((a,b)=>b.clearance-a.clearance||b.stations.length-a.stations.length);
+ return candidates[0]?.stations??[];
+}
+/** Symmetric two-foot gable courses clear the gutter and panel seams.
+ * Units are feet from the rear roof edge. */
 export function gableTrussStations(depthFt:number):number[]{
- const half=inchToFoot(RENAISSANCE_TRUSS.outsideWidthIn/2);
- if(!Number.isFinite(depthFt)||depthFt<2*half)return [];
- const run=depthFt-2*half,count=Math.max(1,Math.ceil(run/RENAISSANCE_TRUSS.spacingFt));
- return Array.from({length:count+1},(_,i)=>half+run*i/count);
+ return seamAwareTrussStations(depthFt);
 }

@@ -26,6 +26,7 @@ const {planPcaDoorOnWall,pcaPetCompatibility,PCA_3068,PCA_PET_OPENINGS}=
   load('src/lib/pcaScreenDoorGeometry');
 const {screenDoorPercentForRun,screenDoorPrivacyConflictWalls,screenDoorSelectionForRun,screenWallMaterials}=
   load('src/lib/screenWallScope');
+const {wallScreenFabric,wallScreenFrameColor,wallKickPanelColor,wallOpenView}=load('src/lib/enclosurePerimeter');
 const {offsetPrivacyWallRun}=load('src/lib/renaissancePrivacyWallGeometry');
 const {buildDeckSkirting}=load('src/lib/deckSkirting');
 const {createEstimateHandoff}=load('src/lib/estimatingBridge');
@@ -115,6 +116,19 @@ assert.ok(Math.abs(screenDoorPercentForRun(perWallDoors,doorRuns[1],doorRuns)-10
 assert.equal(screenDoorSelectionForRun(perWallDoors,doorRuns[0],doorRuns).hinge,'right');
 assert.equal(screenDoorSelectionForRun(perWallDoors,doorRuns[1],doorRuns).model,'A-500');
 const perWallMaterials=screenWallMaterials(perWallDoors,doorRuns,[],0);
+const selectedWall={...perWallDoors,coverScreenStyle:'dolce-standard',coverWallSections:{
+ front:{fabric:'suntex-90',frameColor:'Black',kickColor:'Bronze',openView:true},
+ right:{fabric:'tuff',frameColor:'White',kickColor:'White',openView:false},
+}};
+assert.equal(wallScreenFabric(selectedWall,'front'),'suntex-90');
+assert.equal(wallScreenFabric(selectedWall,'right'),'tuff');
+assert.equal(wallScreenFrameColor(selectedWall,'front'),'Black');
+assert.equal(wallKickPanelColor(selectedWall,'front'),'Bronze');
+assert.equal(wallOpenView(selectedWall,'front'),true);
+assert.equal(wallOpenView(selectedWall,'right'),false);
+assert.ok(screenWallMaterials(selectedWall,doorRuns,[],0).materials.some(item=>
+ item.name==='Screen mesh (net modeled area)'&&item.color==='SunTex 90'),
+ 'Selected-wall SunTex fabric remains distinct in supplier-facing takeoff');
 const doorItems=perWallMaterials.materials.filter(item=>item.name.includes('PCA 3068'));
 assert.equal(doorItems.length,2,'Independent active wall entries each appear in the measured screen BOM');
 assert.ok(doorItems.some(item=>item.name.includes('A-100')&&item.notes.includes('hinge right; in swing')));

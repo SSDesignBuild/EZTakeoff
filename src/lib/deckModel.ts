@@ -10,6 +10,8 @@ import { resolvePictureFrameMaterials,resolveBreakerBoardMaterials,resolveFascia
 import { planJoistCuts,planRimPlies } from './constructionFraming';
 import { planDeckHardware,type DeckHardwarePlan } from './deckHardwareGeometry';
 import { planConstructionStair } from './constructionStairs';
+import {resolveStairDestinations,type StairDestination} from './stairDestinations';
+import {lowerTierEffectiveValues} from './lowerTierSelection';
 export { DECK_BOARD_FACE_FT, DECK_GAP_FT } from './deckBoardDimensions';
 
 export interface DeckInputs {
@@ -77,13 +79,19 @@ export interface DeckInputs {
   lowerBeamEdits?: string | number | boolean;
   lowerUseCustomSettings?: string | number | boolean;
   lowerDeckingType?: string | number | boolean;
+  lowerDeckingMaterial?: string | number | boolean;
   lowerPictureFrameCount?: string | number | boolean;
   lowerPictureFrameHouseSide?: string | number | boolean;
   lowerRailingType?: string | number | boolean;
+  lowerRailingVisualId?: string | number | boolean;
+  lowerRailingColor?: string | number | boolean;
+  lowerRailingInfill?: string | number | boolean;
   lowerStairRailingLeft?: string | number | boolean;
   lowerStairRailingRight?: string | number | boolean;
   houseEdgeIndices?: string | number | boolean;
   lowerHouseEdgeIndices?: string | number | boolean;
+  siteConcreteAreas?: string | number | boolean;
+  stairLandingSurface?: string | number | boolean;
 }
 
 
@@ -123,6 +131,7 @@ export interface StairPlacement {
   /** Per-flight guard overrides, shared by actual takeoff and 3D. */
   left?: boolean;
   right?: boolean;
+  destination?:StairDestination;
 }
 
 export interface DeckModel {
@@ -242,6 +251,8 @@ export interface DeckModel {
   houseEdgeIndices: number[];
   stairPlacement: StairPlacement;
   stairPlacements: StairPlacement[];
+  stairDestinationIssues:string[];
+  stairDestinationWarnings:string[];
 }
 
 const DEFAULT_SHAPE: DeckPoint[] = [
@@ -559,15 +570,15 @@ function insetAngledBeamForSegment(segment: DeckEdgeSegment, points: DeckPoint[]
 // Small value-keyed cache: all callers consume the shared model as read-only.
 // A changed input (including any saved geometry) produces a new calculation.
 const deckModelCache=new Map<string,DeckModel>();
-export function buildDeckModel(inputs:DeckInputs):DeckModel{
- const key=JSON.stringify(Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b)));
+export function buildDeckModel(inputs:DeckInputs,tier:'main'|'lower'='main'):DeckModel{
+ const key=JSON.stringify([tier,Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b))]);
  const hit=deckModelCache.get(key);
  if(hit){deckModelCache.delete(key);deckModelCache.set(key,hit);return hit;}
- const result=computeDeckModel(inputs);deckModelCache.set(key,result);
+ const result=computeDeckModel(inputs,tier);deckModelCache.set(key,result);
  while(deckModelCache.size>3)deckModelCache.delete(deckModelCache.keys().next().value!);
  return result;
 }
-function computeDeckModel(inputs: DeckInputs): DeckModel {
+function computeDeckModel(inputs:DeckInputs,tier:'main'|'lower'):DeckModel {
   const points = parseDeckShape(inputs.deckShape);
   const { minX, minY, maxX, maxY } = getBounds(points);
   const width = round2(maxX - minX);
@@ -867,17 +878,20 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
     return { sourceIndex:index+1, edgeIndex: edge.index, offset, width, landingProjection: plannedStairRunFt, start: segmentPointAtOffset(edge, offset), end: segmentPointAtOffset(edge, offset + width),
       left:item.left??mainStairLeft,right:item.right??mainStairRight } as StairPlacement;
   }).filter(Boolean) as StairPlacement[];
-  const stairPlacements = [stairPlacement, ...extraStairPlacements].filter((item) => item.edgeIndex !== null && item.start && item.end) as StairPlacement[];
+  const positioned=[stairPlacement,...extraStairPlacements].filter((item)=>item.edgeIndex!==null&&item.start&&item.end) as StairPlacement[];
+  const destinations=resolveStairDestinations(points,positioned,inputs,tier,
+    tier==='main'&&hasLowerTierDeck(inputs)?parseOptionalDeckShape(inputs.lowerDeckShape):[]);
+  const stairPlacements=destinations.placements;
   // A staircase only exists for material takeoff when it has been placed on a valid deck edge.
   // This keeps stale/default stair input values from adding stair and stair-railing materials
   // when no stairs are visible on the plan.
   const stairCount = stairPlacements.length;
-  const stairRisers = stairCount > 0 ? plannedStairRisers : 0;
-  const stairTreadsPerRun = stairCount > 0 ? plannedStairTreadsPerRun : 0;
-  const stairRunFt = stairCount > 0 ? plannedStairRunFt : 0;
+  const stairRisers=Math.max(0,...stairPlacements.map(p=>p.destination?.risers??plannedStairRisers));
+  const stairTreadsPerRun=Math.max(0,...stairPlacements.map(p=>p.destination?.treads??plannedStairTreadsPerRun));
+  const stairRunFt=Math.max(0,...stairPlacements.map(p=>p.destination?.runFt??plannedStairRunFt));
   const isPressureTreatedDecking = String(inputs.deckingType ?? 'composite') === 'pressure-treated';
-  const treadBoardPieces = stairCount * stairTreadsPerRun * 2;
-  const riserBoardPieces = isPressureTreatedDecking ? stairCount * stairRisers * 2 : 0;
+  const treadBoardPieces=stairPlacements.reduce((sum,p)=>sum+(p.destination?.treads??stairTreadsPerRun)*2,0);
+  const riserBoardPieces=isPressureTreatedDecking?stairPlacements.reduce((sum,p)=>sum+(p.destination?.risers??stairRisers)*2,0):0;
   // Stair deck boards are short repeated cuts, so count the purchasable stock
   // boards needed to make those cuts. Example: 4 ft stair treads from 8 ft
   // stock yields two tread boards per stock board. Pressure-treated stairs also
@@ -888,8 +902,7 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
   // including both outside stringers. A 4 ft wide stair therefore needs
   // 5 stringers per run, not one stringer per tread/riser. Count stock boards
   // by how many actual stringer cuts fit on the selected 2x12 stock length.
-  const stairStringersPerRun = stairCount > 0 ? Math.max(2, Math.floor(stairWidth / 1) + 1) : 0;
-  const stairStringers = stairStringersPerRun * stairCount;
+  const stairStringers=stairPlacements.reduce((sum,p)=>sum+Math.max(2,Math.floor(p.width/1)+1),0);
   const stairStringerCutLength = stairStringers > 0 ? Math.max(4, Math.sqrt(stairRiseFt ** 2 + stairRunFt ** 2)) : 0;
   const stairStringerLength = chooseStockLength(stairStringerCutLength, [12, 16, 20]);
   const stairStringerBoardCount = stairStringers > 0 ? Math.ceil(stairStringers / Math.max(1, Math.floor((stairStringerLength + 1e-6) / stairStringerCutLength))) : 0;
@@ -906,8 +919,8 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
   // both stair stringer sides and each riser face. For a 12 x 16 attached
   // deck this is left + right + front (40 lf), then 2 stair sides and
   // one fascia board across each riser.
-  const stairSideFascia = useFascia ? stairCount * stairRunFt * 2 : 0;
-  const riserFascia = useFascia ? stairCount * stairRisers * stairWidth : 0;
+  const stairSideFascia=useFascia?stairPlacements.reduce((sum,p)=>sum+(p.destination?.runFt??stairRunFt)*2,0):0;
+  const riserFascia=useFascia?stairPlacements.reduce((sum,p)=>sum+(p.destination?.risers??stairRisers)*p.width,0):0;
   const fasciaLf = useFascia ? round2(fasciaPerimeter + stairSideFascia + riserFascia) : 0;
   const fasciaPieces = useFascia ? Math.ceil(fasciaLf / 12) : 0;
 
@@ -915,7 +928,7 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
   // Preserve exact shared geometry here; format quantities only at display.
   // Rounding each flight used to undercount a 77-inch run across selected sides.
   const topRailRun = topRailSegments.reduce((sum, item) => sum + (item.end - item.start), 0);
-  const stairRailRun = stairCount > 0 && stairRailSideCount > 0 ? stairRunFt * stairRailSideCount : 0;
+  const stairRailRun=stairPlacements.reduce((sum,p)=>sum+(p.destination?.runFt??stairRunFt)*(Number(p.left??mainStairLeft)+Number(p.right??mainStairRight)),0);
   const railingRun = Number(inputs.perimeterRailingFt ?? 0) || (topRailRun + stairRailRun);
   let railingSections6 = 0;
   let railingSections8 = 0;
@@ -937,21 +950,25 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
     railingSections8 += segmentBest.eight;
   });
   if (stairCount > 0 && stairRailSideCount > 0) {
-    const stairBest = (() => {
+    const stairBest = (runFt:number) => {
       let best = { six: 0, eight: 0, waste: Number.POSITIVE_INFINITY, pieces: Number.POSITIVE_INFINITY };
       for (let six = 0; six < 10; six += 1) for (let eight = 0; eight < 10; eight += 1) {
         const covered = (six * 6) + (eight * 8);
-        if (covered + 1e-6 < stairRunFt) continue;
-        const waste = covered - stairRunFt; const pieces = six + eight;
+        if (covered + 1e-6 < runFt) continue;
+        const waste = covered - runFt; const pieces = six + eight;
         if (waste < best.waste - 1e-6 || (Math.abs(waste - best.waste) < 1e-6 && pieces < best.pieces) || (Math.abs(waste - best.waste) < 1e-6 && pieces == best.pieces && six > best.six)) best = { six, eight, waste, pieces };
       }
       return best;
-    })();
-    railingSections6 += stairBest.six * stairRailSideCount;
-    railingSections8 += stairBest.eight * stairRailSideCount;
+    };
+    for(const placement of stairPlacements){
+      const sides=Number(placement.left??mainStairLeft)+Number(placement.right??mainStairRight);
+      const best=stairBest(placement.destination?.runFt??stairRunFt);
+      railingSections6+=best.six*sides;railingSections8+=best.eight*sides;
+    }
   }
   const railingType = String(inputs.railingType ?? 'aluminum');
-  const railingPosts = railingType === 'aluminum' ? 0 : Math.max(0, topRailSegments.reduce((sum, item) => sum + Math.max(0, Math.ceil((item.end - item.start) / 8) - 1), 0) + topRailSegments.length * 2 + (stairCount > 0 && stairRailSideCount > 0 ? Math.max(stairRailSideCount * 2, Math.ceil(stairRunFt / 8) * stairRailSideCount + stairRailSideCount) : 0));
+  const railingPosts=railingType==='aluminum'?0:Math.max(0,topRailSegments.reduce((sum,item)=>sum+Math.max(0,Math.ceil((item.end-item.start)/8)-1),0)+topRailSegments.length*2+
+    stairPlacements.reduce((sum,p)=>sum+(Number(p.left??mainStairLeft)+Number(p.right??mainStairRight))*(Math.ceil((p.destination?.runFt??stairRunFt)/8)+1),0));
   const structuralScrewAllowance = postCount * 2;
   const lateralLoadBrackets = isFreestanding ? 0 : Math.max(2, Math.ceil(houseContactLength / 2));
   const sdsCorners = Math.max(4, segments.length) * 4;
@@ -959,7 +976,7 @@ function computeDeckModel(inputs: DeckInputs): DeckModel {
   const deckFastenerBoxes = String(inputs.deckingType ?? 'composite') === 'pressure-treated' ? Math.ceil(deckFastenerCount / 365) : Math.ceil(deckFastenerCount / 1750);
   const fastenerType = String(inputs.deckingType ?? 'composite') === 'pressure-treated' ? 'top screws' : 'hidden camo screws';
 
-  const model={ points, area: round2(polygonArea(points)), perimeter: round2(polygonPerimeter(points)), width, depth, minX, minY, maxX, maxY, attachment, isFreestanding, boardRun, joistDirection, deckingDirection, deckingSurface, deckBoardFaceFt, deckBoardThicknessFt, pictureFrameFaceFts, pictureFrameThicknessFts, breakerFaceFts, breakerThicknessFts, fasciaThicknessFt, fasciaFaceFt, boardGroups, borderGroups, exposedPerimeter, houseContactLength, joistSpacingFt: JOIST_SPACING, joistCount, joistPositions: joistAxisPositions, supportSpans, joistSize, automaticJoistSize, joistStockLength, joistLengthGroups, beamLines, angledBeamLines, beamMemberSize, automaticBeamSize, beamBoardGroups: beamBoardGroupsMerged, beamSegmentsCount, postCount, postSize, footingDiameterIn, footingDepthIn, footingTubeStockIn, footingTubeCount, footingBagsPerPost, footingVolumeCuFt, concreteBag80lbYieldCuFt, postLocations, postLayoutIssues, postEngineeringNotes, lockedPosts, beamEdits, postLength, doubleBandLf, doubleBandGroups: bandSegments, blockingRows, blockingCount, blockingLf, blockingBoardCount, finishSupport, pictureFrameCount, pictureFrameHouseSide, pictureFrameSegments, breakerBoardCount, breakerBoardPositions, requiredFieldBoardBreaks, joistTapeLf, joistHangers, angledJoistHangers, rafterTies, structuralScrewAllowance, lateralLoadBrackets, sdsCorners, deckFastenerCount, deckFastenerBoxes, fastenerType, concreteBags, postBases, concreteAnchors, fasciaHouseSide, fasciaSegments, fasciaLf, fasciaPieces, stairCount, stairRiseFt, stairRisers, stairTreadsPerRun, stairRunFt, stairTreadGroups, stairStringers, stairStringerBoardCount, stairStringerLength, stairStringerCutLength, stairRailingLeft, stairRailingRight, stairRailSideCount, railingRun, railingSections6, railingSections8, railingPosts, edgeSegments: segments, exposedSegments, railCoverage, manualRailingEdges: Array.from(new Set(railCoverage.map((item) => item.edgeIndex))).sort((a,b)=>a-b), houseEdgeIndices, stairPlacement, stairPlacements } as DeckModel;
+  const model={ points, area: round2(polygonArea(points)), perimeter: round2(polygonPerimeter(points)), width, depth, minX, minY, maxX, maxY, attachment, isFreestanding, boardRun, joistDirection, deckingDirection, deckingSurface, deckBoardFaceFt, deckBoardThicknessFt, pictureFrameFaceFts, pictureFrameThicknessFts, breakerFaceFts, breakerThicknessFts, fasciaThicknessFt, fasciaFaceFt, boardGroups, borderGroups, exposedPerimeter, houseContactLength, joistSpacingFt: JOIST_SPACING, joistCount, joistPositions: joistAxisPositions, supportSpans, joistSize, automaticJoistSize, joistStockLength, joistLengthGroups, beamLines, angledBeamLines, beamMemberSize, automaticBeamSize, beamBoardGroups: beamBoardGroupsMerged, beamSegmentsCount, postCount, postSize, footingDiameterIn, footingDepthIn, footingTubeStockIn, footingTubeCount, footingBagsPerPost, footingVolumeCuFt, concreteBag80lbYieldCuFt, postLocations, postLayoutIssues, postEngineeringNotes, lockedPosts, beamEdits, postLength, doubleBandLf, doubleBandGroups: bandSegments, blockingRows, blockingCount, blockingLf, blockingBoardCount, finishSupport, pictureFrameCount, pictureFrameHouseSide, pictureFrameSegments, breakerBoardCount, breakerBoardPositions, requiredFieldBoardBreaks, joistTapeLf, joistHangers, angledJoistHangers, rafterTies, structuralScrewAllowance, lateralLoadBrackets, sdsCorners, deckFastenerCount, deckFastenerBoxes, fastenerType, concreteBags, postBases, concreteAnchors, fasciaHouseSide, fasciaSegments, fasciaLf, fasciaPieces, stairCount, stairRiseFt:Math.max(0,...stairPlacements.map(p=>p.destination?.riseFt??stairRiseFt)), stairRisers, stairTreadsPerRun, stairRunFt, stairTreadGroups, stairStringers, stairStringerBoardCount, stairStringerLength, stairStringerCutLength, stairRailingLeft, stairRailingRight, stairRailSideCount, railingRun, railingSections6, railingSections8, railingPosts, edgeSegments: segments, exposedSegments, railCoverage, manualRailingEdges: Array.from(new Set(railCoverage.map((item) => item.edgeIndex))).sort((a,b)=>a-b), houseEdgeIndices, stairPlacement:stairPlacements.find(p=>p.sourceIndex===0)??stairPlacement, stairPlacements, stairDestinationIssues:destinations.issues,stairDestinationWarnings:destinations.warnings } as DeckModel;
   const hardware=planDeckHardware(model,joistCuts,rimCuts);
   model.hardware=hardware;
   model.frameAssemblyFastenerAllowance=deckFastenerCount;
@@ -1006,8 +1023,9 @@ export function buildLowerTierDeckModel(inputs: DeckInputs): DeckModel | null {
   const custom = inputs.lowerUseCustomSettings === true || String(inputs.lowerUseCustomSettings ?? 'false') === 'true';
   return buildDeckModel({
     ...inputs,
+    ...lowerTierEffectiveValues(inputs as unknown as Record<string,string|number|boolean>),
     deckShape: inputs.lowerDeckShape,
-    deckHeight: inputs.lowerDeckHeight || inputs.deckHeight,
+    deckHeight: inputs.lowerDeckHeight ?? inputs.deckHeight,
     deckingType: custom ? (inputs.lowerDeckingType || inputs.deckingType) : inputs.deckingType,
     pictureFrameCount: custom ? (inputs.lowerPictureFrameCount ?? inputs.pictureFrameCount) : inputs.pictureFrameCount,
     pictureFrameHouseSide: inputs.lowerPictureFrameHouseSide ?? inputs.pictureFrameHouseSide,
@@ -1024,5 +1042,5 @@ export function buildLowerTierDeckModel(inputs: DeckInputs): DeckModel | null {
     lockedPosts: inputs.lowerLockedPosts || JSON.stringify([]),
     postLayouts: inputs.lowerPostLayouts || JSON.stringify([]),
     beamEdits: inputs.lowerBeamEdits || JSON.stringify([]),
-  });
+  },'lower');
 }

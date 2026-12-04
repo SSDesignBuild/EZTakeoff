@@ -64,13 +64,29 @@ values.skirtingMaterial='lattice';
 assert.equal(line('pt-skirting','main'),undefined);
 assert.equal(line('composite-pvc-skirting','main'),undefined);
 assert.ok(scope().finishReview.some(item=>item.includes('no confirmed installed service')));
-values.skirtingMaterial='kdat';
+values.skirtingOpenings=JSON.stringify([{edgeIndex:1,offset:1,width:3,kind:'opening'}]);
+values.skirtingStairsEnabled=false;
+values.skirtingMaterial='lattice-wood';
+const woodLattice=line('lattice-skirting','main');
+assert.ok(woodLattice?.quantity>0);
+assert.equal(woodLattice.unit,'sq ft');
+const latticeDeck=buildDeckModel(values);
+const {buildDeckSkirting}=load('src/lib/deckSkirting');
+const latticePlan=buildDeckSkirting(latticeDeck.edgeSegments,latticeDeck.exposedSegments,4,7.25,values);
+assert.equal(latticePlan.cuts.length,0,'Lattice has no invented board cut schedule');
+assert.equal(latticePlan.materials.length,0,'Lattice has no invented supplier stock');
+values.skirtingMaterial='lattice-vinyl';
+near(line('lattice-skirting','main').quantity,woodLattice.quantity);
+values.skirtingOpenings=JSON.stringify([{edgeIndex:1,offset:1,width:3,kind:'hinged-gate',heightFt:3}]);
+assert.equal(line('lattice-skirting','main'),undefined,'Unapproved lattice gates block measured pricing');
+assert.ok(scope().finishReview.some(item=>item.includes('invalid measured sides or openings')));
+values.skirtingOpenings=JSON.stringify([{edgeIndex:1,offset:1,width:3,kind:'opening'}]);
 Object.assign(values,{latticeSkirtingSqFt:25,tcPrivacySqFt:42});
-near(line('lattice-skirting',undefined).quantity,25);
-near(line('tc-aluminum-slat-privacy',undefined).quantity,42);
-Object.assign(values,{latticeSkirtingSqFt:0,tcPrivacySqFt:0});
-assert.equal(line('lattice-skirting',undefined),undefined);
+near(line('lattice-skirting','main').quantity,woodLattice.quantity);
 assert.equal(line('tc-aluminum-slat-privacy',undefined),undefined);
+values.skirtingMaterial='kdat';
+values.skirtingOpenings=JSON.stringify([{edgeIndex:1,offset:1,width:3,kind:'hinged-gate',heightFt:3}]);
+assert.equal(line('lattice-skirting','main'),undefined);
 
 // The stair sides use the same fascia-bounded physical profile as CAD, rather
 // than treating the full rectangular stair run as a skirting wall.
@@ -91,15 +107,23 @@ assert.equal(line('railing-gate','lower'),undefined,'Main gate entries must not 
 assert.ok(scope().finishReview.some(item=>item.includes('lower deck railing selection conflicts')),
  'A lower-tier type without its own matching visual product must not receive a guessed finish SKU');
 assert.ok(line('pt-skirting','lower').quantity>0);
+Object.assign(values,{lowerSkirtingMaterial:'lattice-vinyl',lowerSkirtingStairsEnabled:false});
+assert.ok(line('lattice-skirting','lower')?.quantity>0,'Lower-tier lattice uses its measured deck face');
+assert.equal(line('pt-skirting','lower'),undefined);
 Object.assign(values,{multiTierEnabled:false,lowerDeckShape:'[]'});
 
 project.coverFamily='Moderno';
-project.coverPrivacyWallGaps={front:2,left:2};
-project.coverPrivacyMaterial={front:'aluminum',left:'wood-1x6'};
+project.coverPrivacyWallGaps={front:2,left:2,right:2};
+project.coverPrivacyMaterial={front:'aluminum',left:'wood-1x6',right:'tc-1x5'};
 project.coverPrivacyWallExtents={front:{startPct:25,endPct:75,bottomFt:1,topFt:7},
- left:{startPct:0,endPct:100,bottomFt:0,topFt:7}};
+ left:{startPct:0,endPct:100,bottomFt:0,topFt:7},right:{startPct:0,endPct:100,bottomFt:0,topFt:7}};
 near(line('renaissance-tube-privacy',undefined).quantity,45.308);
 near(line('pt-privacy',undefined).quantity,81.645);
+const fullTc=line('tc-aluminum-slat-privacy',undefined);
+assert.ok(fullTc?.quantity>0);
+assert.equal(fullTc.unit,'sq ft');
+project.coverPrivacyWallExtents.right={startPct:0,endPct:50,bottomFt:0,topFt:7};
+near(line('tc-aluminum-slat-privacy',undefined).quantity,fullTc.quantity/2);
 project.coverPrivacyWallGaps.front=4;
 assert.equal(line('renaissance-tube-privacy',undefined),undefined);
 assert.ok(scope().finishReview.some(item=>item.includes('spacing has no confirmed installed service')));

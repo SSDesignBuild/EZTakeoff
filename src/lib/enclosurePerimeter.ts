@@ -6,9 +6,9 @@ import { postInsideDeck } from './coverDeckPlacement';
 export type WallPoint=[number,number];
 export type ScreenTreatment=NonNullable<ConsultationProject['coverScreenRailTreatment']>;
 export type EnclosureSystem='open'|'screen'|'sunroom';
-export interface WallSectionChoice{system?:'inherit'|EnclosureSystem;treatment?:ScreenTreatment;uprights?:number;chairRail?:boolean;/** Integrated kick-panel height; legacy walls default to 24 in. */kickHeightFt?:number;}
+export interface WallSectionChoice{system?:'inherit'|EnclosureSystem;treatment?:ScreenTreatment;uprights?:number;chairRail?:boolean;openView?:boolean;frameColor?:NonNullable<ConsultationProject['coverScreenColor']>;kickColor?:NonNullable<ConsultationProject['coverScreenColor']>;fabric?:NonNullable<ConsultationProject['coverScreenFabric']>;/** Integrated kick-panel height; legacy walls default to 24 in. */kickHeightFt?:number;}
 export interface PerimeterWall {id:ScreenDoorWall;from:WallPoint;to:WallPoint;topFrom:number;topTo:number;edgeIndex?:number;startVertex?:number;endVertex?:number;}
-export interface CornerFramePiece{id:string;center:WallPoint;footprint:WallPoint[];angle:number;bottomY:number;topY:number;kind:'screen'|'sunroom';widthFt?:number;depthFt?:number;sku?:string;}
+export interface CornerFramePiece{id:string;center:WallPoint;footprint:WallPoint[];angle:number;bottomY:number;topY:number;kind:'screen'|'sunroom';wallId?:ScreenDoorWall;widthFt?:number;depthFt?:number;sku?:string;}
 export const SCREEN_CORNER_WIDTH_FT=2/12,SCREEN_CORNER_DEPTH_FT=2.875/12;
 export const wallBaseId=(id:ScreenDoorWall)=>id.split(':bay-')[0] as ScreenDoorWall;
 export const wallLabel=(id:ScreenDoorWall):string=>{
@@ -36,8 +36,11 @@ export const wallKickHeightFt=(project:ConsultationProject,id:ScreenDoorWall):nu
  return saved===undefined?2:Number.isFinite(saved)?Math.max(.5,Math.min(4,saved)):2;
 };
 export const wallUprights=(project:ConsultationProject,id:ScreenDoorWall)=>Math.max(0,Math.min(24,Math.round(wallChoice(project,id).uprights??project.coverScreenUprights?.[wallBaseId(id)]??(id==='front'||id==='rear'?2:1))));
-export const wallOpenView=(project:ConsultationProject,id:ScreenDoorWall)=>project.coverScreenStyle==='dolce-open-view'&&wallChoice(project,id).uprights===undefined;
+export const wallOpenView=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).openView??(project.coverScreenStyle==='dolce-open-view'&&wallChoice(project,id).uprights===undefined);
 export const wallChairRail=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).chairRail;
+export const wallScreenFrameColor=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).frameColor??project.coverScreenColor??'match';
+export const wallKickPanelColor=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).kickColor??wallScreenFrameColor(project,id);
+export const wallScreenFabric=(project:ConsultationProject,id:ScreenDoorWall):NonNullable<ConsultationProject['coverScreenFabric']>=>wallChoice(project,id).fabric??project.coverScreenFabric??'tuff';
 export const wallHasIndependentGuard=(project:ConsultationProject,id:ScreenDoorWall)=>['inside','outside'].includes(wallTreatment(project,id));
 export const isSolidEnclosureRoof=(project:ConsultationProject)=>['moderno','contempo','classico'].includes(String(project.coverFamily).toLowerCase());
 export function wallIsActive(project:ConsultationProject,id:ScreenDoorWall){const system=wallSystem(project,id);return system==='screen'||system==='sunroom'&&isSolidEnclosureRoof(project);}
@@ -97,7 +100,9 @@ export function planEnclosureCornerFrames(runs:readonly PerimeterWall[],project:
   for(const k of factory?[0]:[-.5,.5]){
    const c=move(point,u,k*w);
    const footprint=[move(move(c,u,-w/2),normal,-d/2),move(move(c,u,w/2),normal,-d/2),move(move(c,u,w/2),normal,d/2),move(move(c,u,-w/2),normal,d/2)];
-   corners.push({id:`EC-${corners.length+1}`,center:c,footprint,angle:Math.atan2(u[1],u[0]),bottomY,topY:top,kind,widthFt:w,depthFt:d,sku:factory?(thermal?'60601-7/9':'60601-19/20/21'):undefined});
+   corners.push({id:`EC-${corners.length+1}`,center:c,footprint,angle:Math.atan2(u[1],u[0]),bottomY,topY:top,kind,
+    wallId:ends.find(e=>resolveSystem(e.run.id)===kind)?.run.id??a.run.id,
+    widthFt:w,depthFt:d,sku:factory?(thermal?'60601-7/9':'60601-19/20/21'):undefined});
   }
   for(const e of ends){const dir=unit(point,e.other);const a=Math.abs(dot(dir,u)),b=Math.abs(dot(dir,normal));trim.set(e.run.id+'|'+key,Math.min(a>1e-8?(factory?w/2:w)/a:Infinity,b>1e-8?d/2/b:Infinity));}
  }

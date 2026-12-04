@@ -65,7 +65,7 @@ function symbolFor(deck: DeckModel): CadBlock {
 export function buildConstructionDrawingSet(values: Values, items: MaterialItem[], options: { mode?: ConstructionDocumentMode; revision?: string; issues?: string[]; computedItems?: MaterialItem[]; project?: ConsultationProject; extraSheets?: ConstructionSheet[] } = {}): ConstructionDrawingSet {
   const assembly = buildConstructionAssembly(values, { project: options.project });
   const tiers: Tier[] = assembly.tiers.map(t => ({ ...t, label: t.label.toUpperCase(),
-    landings: planStairLandings(t.deck.stairPlacements.map(p => p.width), t.values) }));
+    landings: planStairLandings(t.deck.stairPlacements.filter(p=>p.destination?.kind==='bare-ground-pad').map(p => p.width), t.values) }));
   const revision = cadText(options.revision ?? values.drawingRevision ?? 'A');
   const projectMetadata = { jobName: String(values.poJobName || 'Deck project'), address: String(values.jobAddress || 'Project address not entered'),
     phone: String(values.customerPhone || ''), revision: String(options.revision ?? values.drawingRevision ?? 'A') };
@@ -79,7 +79,8 @@ export function buildConstructionDrawingSet(values: Values, items: MaterialItem[
   ];
   const set: ConstructionDrawingSet = { sheets: [], blocks: [], title: String(values.poJobName || 'S&S Design Build - Deck construction sheets'), revision,
     projectMetadata, documentMode: options.mode ?? 'crew',
-    issues: [...(options.issues ?? []), ...assembly.issues, ...tiers.flatMap(t => t.deck.postLayoutIssues)], warnings: [...assembly.notes], modelFacts: tiers.map(t => ({ tier: t.label,
+    issues: [...(options.issues ?? []), ...assembly.issues, ...tiers.flatMap(t => t.deck.postLayoutIssues)],
+    warnings: [...assembly.notes], modelFacts: tiers.map(t => ({ tier: t.label,
       postCount: t.deck.postCount, footingDiameterIn: t.deck.footingDiameterIn, footingDepthIn: t.deck.footingDepthIn,
       concreteBags: t.deck.concreteBags, stairCount: t.deck.stairCount, landings: t.landings })) };
   if (tiers.some(t => t.deck.points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y)) ||

@@ -86,7 +86,6 @@ function savePreview(photoUrl:string|null,calibration:PhotoCalibration){
     img.src=photoUrl;
   });
 }
-const number=(value:unknown,fall:number)=>Number.isFinite(Number(value))?Number(value):fall;
 function ConsultationEditor({project,onChange,saveError}:{project:ConsultationProject;onChange:(changes:Partial<ConsultationProject>)=>void;saveError:string}){
   const navigate=useNavigate();
   const [step,setStep]=useState<Step>(()=>{
@@ -115,6 +114,24 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const [timeOfDay,setTimeOfDay]=useState(14);
   const [viewFraction,setViewFraction]=useState(1);
   const [fitRequest,setFitRequest]=useState(0);
+  const projectMenuRef=useRef<HTMLDetailsElement>(null);
+  const viewMenuRef=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    const closeOutside=(event:PointerEvent)=>{
+      if(!(event.target instanceof Node))return;
+      for(const menu of [projectMenuRef.current,viewMenuRef.current])
+        if(menu?.open&&!menu.contains(event.target))menu.open=false;
+    };
+    const closeEscape=(event:KeyboardEvent)=>{
+      if(event.key!=='Escape')return;
+      for(const menu of [projectMenuRef.current,viewMenuRef.current])if(menu?.open){
+        menu.open=false;menu.querySelector('summary')?.focus();
+      }
+    };
+    document.addEventListener('pointerdown',closeOutside);
+    document.addEventListener('keydown',closeEscape);
+    return ()=>{document.removeEventListener('pointerdown',closeOutside);document.removeEventListener('keydown',closeEscape);};
+  },[]);
   const [roomDraft,setRoomDraft]=useState<Partial<ConsultationProject>|null>(null);
   const liveProject=useMemo(()=>roomDraft?{...project,...roomDraft}:project,[project,roomDraft]);
   const saveRoom=()=>{
@@ -123,6 +140,14 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     setRoomDraft(null);
   };
   const stageRoom=(patch:Partial<ConsultationProject>)=>setRoomDraft(current=>({...current,...patch}));
+  const stageRoomAndFollowSystem=(patch:Partial<ConsultationProject>)=>{
+    stageRoom(patch);
+    if(patch.coverScreenStyle==='elite-add-a-room')setInspectorSection('sunroom');
+    else if(patch.coverScreenStyle==='dolce-standard'||patch.coverScreenStyle==='dolce-open-view')
+      setInspectorSection('screen');
+    const woodEnclosure=patch.values?.woodEnclosure;
+    if(woodEnclosure==='screen'||woodEnclosure==='sunroom')setInspectorSection(woodEnclosure);
+  };
   const [requestedSection,setInspectorSection]=useState<ConsultationDetailSection|null>(null);
   const woodRoomOpen=(requestedSection==='screen'||requestedSection==='sunroom')&&liveProject.coverFamily==='none'&&
     (liveProject.values.woodRoofEnabled===true||liveProject.values.woodRoofEnabled==='true');
@@ -164,7 +189,10 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       else setPhotoSource(null);
     }).catch((error)=>{if(alive)setPhotoError(String(error));});
     return ()=>{alive=false;if(activeUrl)URL.revokeObjectURL(activeUrl);};
-  },[project.id,project.photoPresent,photoVersion]);
+  // onPhoto increments photoVersion after the private blob is saved. Watching
+  // photoPresent as well can create a second blob URL for the same photo when
+  // the parent project update arrives, remounting the in-progress house editor.
+  },[project.id,photoVersion]);
   const setClient=(name:keyof ConsultationProject['client'],value:string)=>
     onChange({client:{...project.client,[name]:value}});
   const setValue=(key:string,value:string|number|boolean)=>
@@ -243,7 +271,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
         event.currentTarget.closest('details')?.removeAttribute('open');changeStep(s.id);
       }}>{s.name}</button>)}
   </nav>;
-  const projectMenu=<details className="studio-project-menu" onKeyDown={event=>{
+  const projectMenu=<details ref={projectMenuRef} className="studio-project-menu" onKeyDown={event=>{
     if(event.key==='Escape'){
       event.currentTarget.open=false;
       event.currentTarget.querySelector('summary')?.focus();
@@ -303,23 +331,12 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <option value="deck">Deck / multi-tier deck</option>
             <option value="covered-deck">Deck with a patio cover</option>
           </select></label>
-          <fieldset className="consultation-fee-inputs">
-            <legend>Project fees and tear-out</legend>
-            <p className="studio-field-help">Enter measured or quoted items that cannot be inferred from the drawing.</p>
-            <label>Concrete tear-out (sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.tearOutSqFt??0)||0} onChange={e=>setValue('tearOutSqFt',Math.max(0,Number(e.target.value)||0))}/></label>
-            <label>Lattice skirting (measured sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.latticeSkirtingSqFt??0)||0} onChange={e=>setValue('latticeSkirtingSqFt',Math.max(0,Number(e.target.value)||0))}/></label>
-            <label>T&amp;C aluminum slat privacy wall (measured sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.tcPrivacySqFt??0)||0} onChange={e=>setValue('tcPrivacySqFt',Math.max(0,Number(e.target.value)||0))}/></label>
-            <p className="studio-field-help">The Estimator adds its survey fee automatically only for verified Montgomery County, Tennessee properties.</p>
-            <label>Deck engineering fee ($)<input type="number" min="0" step="0.01" value={Number(project.values.deckEngineeringFee??0)||0} onChange={e=>setValue('deckEngineeringFee',Math.max(0,Number(e.target.value)||0))}/></label>
-            <label>Patio-cover engineering fee ($)<input type="number" min="0" step="0.01" value={Number(project.values.patioCoverEngineeringFee??0)||0} onChange={e=>setValue('patioCoverEngineeringFee',Math.max(0,Number(e.target.value)||0))}/></label>
-            <label className="consultation-checkbox"><input type="checkbox" checked={project.values.concretePumping===true||project.values.concretePumping==='true'} onChange={e=>setValue('concretePumping',e.target.checked)}/> Concrete pumping needed</label>
-          </fieldset>
           <p className="studio-field-help">Add screens, a sunroom, concrete areas and lighting as you develop the design. Photos are saved on this device; private cloud sync is available under Save & sync.</p>
         </div>
       </div>
       {photoUrl&&<PhotoHouseBuilder key={photoUrl} projectId={project.id} onDepthReady={field=>setPrivateDepth({url:photoUrl,field})} url={photoUrl} model={model} stored={project.values.housePhotoModel}
        onSave={house=>setValue('housePhotoModel',JSON.stringify(house))} onView={detail=>{
-         setOverlay(false);setFitRequest(current=>current+1);changeStep('options');
+         setOverlay(false);setFitRequest(current=>current+1);changeStep('layout');
          setNotice(detail||'House ready in the design and drawing.');
        }}/>}
 
@@ -336,8 +353,17 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
         <p>Start with the footprint. Then place stairs, choose railing sides and draw concrete areas. Select a dimension to adjust it.</p>
       </div>
       <div className="consultation-quick-inputs">
-        <label>Height above grade (ft)<input type="number" min={.25} step={.25} value={number(project.values.deckHeight,8)}
-          onChange={(e)=>setValue('deckHeight',Number(e.target.value))}/></label>
+        <label>Main deck height above grade (ft)<input type="number" min={.35} max={26} step="any"
+          value={String(project.values.deckHeight??8)}
+          onChange={e=>setValue('deckHeight',e.target.value)}
+          onBlur={e=>setValue('deckHeight',Math.max(.35,Math.min(26,Number(e.target.value)||8)))}
+          onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>
+        {(project.values.multiTierEnabled===true||project.values.multiTierEnabled==='true')&&
+          <label>Lower deck height above grade (ft)<input type="number" min={.35} max={26} step="any"
+            value={String(project.values.lowerDeckHeight??3)}
+            onChange={e=>setValue('lowerDeckHeight',e.target.value)}
+            onBlur={e=>setValue('lowerDeckHeight',Math.max(.35,Math.min(26,Number(e.target.value)||3)))}
+            onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>}
         <label>Attachment<select value={String(project.values.attachment??'siding')} onChange={(e)=>setValue('attachment',e.target.value)}>
           <option value="siding">Attached to siding / suitable ledger structure</option>
           <option value="brick">Brick / masonry — independent gravity support</option>
@@ -347,6 +373,12 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           onChange={(e)=>setValue('multiTierEnabled',e.target.checked)}/>Add lower deck tier</label>
       </div>
       <DeckDesigner values={project.values} onValuesChange={updateValues} allowSiteConcrete requestedMode={layoutMode}/>
+      <fieldset className="consultation-fee-inputs">
+        <legend>Existing concrete to remove</legend>
+        <p className="studio-field-help">Measure only concrete that the design cannot cover or reuse. Other demolition remains a separate scope.</p>
+        <label>Concrete tear-out (sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.tearOutSqFt??0)||0}
+          onChange={e=>setValue('tearOutSqFt',Math.max(0,Number(e.target.value)||0))}/></label>
+      </fieldset>
       <PropertySitePlan project={project} onChange={onChange}/>
       <HouseContextControls photoUrl={photoUrl} model={model} values={project.values} onChange={values=>onChange({values})}/>
       <ConsultationTechnicalSettings values={project.values} onValuesChange={updateValues}/>
@@ -361,7 +393,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
                 viewportHeight={viewportHeight} timeOfDay={timeOfDay} fitRequest={fitRequest}/>
             </Suspense>
             <div className="studio-scene-time" role="group" aria-label="Scene time and view">
-              <label>Time of day
+              <label>Time
                 <input type="range" min="6" max="22" step="0.5" value={timeOfDay}
                   aria-label="Time of day" onChange={event=>setTimeOfDay(Number(event.target.value))}/>
                 <output>{formatSceneHour(timeOfDay)}</output>
@@ -370,7 +402,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
                 onClick={()=>setOverlay(value=>!value)}>{overlay?'Orbit view':'House photo'}</button>}
             </div>
             <div className="studio-preview-tools">
-              <details className="studio-view-menu">
+              <details ref={viewMenuRef} className="studio-view-menu">
                 <summary className="workspace-icon-button" aria-label="View options"><WorkspaceIcon name="more"/></summary>
                 <div className="workspace-popover">
               <button type="button" className="ghost-btn small-btn" onClick={()=>setFitRequest(current=>current+1)}>Fit design</button>
@@ -388,7 +420,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             onShowFinishes={()=>{saveRoom();setInspectorSection(null);}}
             detailSection={inspectorSection}
             details={inspectorSection&&<ConsultationDetailsPanel key={inspectorSection} photoUrl={photoUrl} project={liveProject}
-              onChange={activeRoom?stageRoom:onChange} roomSave={activeRoom?{dirty:!!roomDraft,save:saveRoom}:undefined}
+              onChange={activeRoom?stageRoomAndFollowSystem:onChange} roomSave={activeRoom?{dirty:!!roomDraft,save:saveRoom}:undefined}
               section={inspectorSection} onEditLayout={editLayout}/>}/>
         </div>
       </div>
@@ -429,7 +461,18 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <ul>{woodReview.issues.map(issue=><li key={issue}>{issue}</li>)}</ul>
           </details>}
         </details>}
-      {step==='render'&&<><StudioEstimate project={project} handoff={handoff}/>
+      {step==='render'&&<><fieldset className="consultation-fee-inputs">
+        <legend>Final pricing decisions</legend>
+        <p className="studio-field-help">Estimator applies any verified jurisdiction engineering and Montgomery County, Tennessee survey rules. Requested engineering uses the same catalog services and is counted only once per structure.</p>
+        <label className="consultation-checkbox"><input type="checkbox" checked={project.values.concretePumping===true||project.values.concretePumping==='true'}
+          onChange={e=>setValue('concretePumping',e.target.checked)}/> Concrete pumping needed</label>
+        <label className="consultation-checkbox"><input type="checkbox" checked={project.values.requestDeckEngineering===true||project.values.requestDeckEngineering==='true'||Number(project.values.deckEngineeringFee??0)>0}
+          onChange={e=>updateValues(old=>({...old,requestDeckEngineering:e.target.checked,deckEngineeringFee:0}))}/> Request deck engineering</label>
+        {project.coverFamily!=='none'&&<label className="consultation-checkbox"><input type="checkbox" checked={project.values.requestPatioCoverEngineering===true||project.values.requestPatioCoverEngineering==='true'||Number(project.values.patioCoverEngineeringFee??0)>0}
+          onChange={e=>updateValues(old=>({...old,requestPatioCoverEngineering:e.target.checked,patioCoverEngineeringFee:0}))}/> Request patio-cover engineering</label>}
+        {project.coverFamily==='none'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')&&<label className="consultation-checkbox"><input type="checkbox" checked={project.values.requestWoodRoofEngineering===true||project.values.requestWoodRoofEngineering==='true'||Number(project.values.patioCoverEngineeringFee??0)>0}
+          onChange={e=>updateValues(old=>({...old,requestWoodRoofEngineering:e.target.checked,patioCoverEngineeringFee:0}))}/> Request wood-roof engineering</label>}
+      </fieldset><StudioEstimate project={project} handoff={handoff}/>
       <details className="studio-estimator-exchange">
         <summary>Quote options and files</summary>
         <div className="consultation-handoff"><div>
@@ -457,6 +500,14 @@ export function ConsultationStudio(){
   const navigate=useNavigate();
   const location=useLocation();
   const syncPanel=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    const closeOutside=(event:PointerEvent)=>{
+      if(event.target instanceof Node&&syncPanel.current?.open&&!syncPanel.current.contains(event.target))
+        syncPanel.current.open=false;
+    };
+    document.addEventListener('pointerdown',closeOutside);
+    return ()=>document.removeEventListener('pointerdown',closeOutside);
+  },[]);
   const [projects,setProjects]=useState<ConsultationProject[]>(loadConsultations);
   const [recovering,setRecovering]=useState(false),[recovery,setRecovery]=useState('');
   const recoverDevice=async()=>{
@@ -571,10 +622,10 @@ export function ConsultationStudio(){
     {createError&&<p role="alert">{createError}</p>}
     <details className="studio-save-sync" id="studio-sync" ref={syncPanel}>
       <summary>Save & sync <span>Private cloud projects and property photos</span></summary>
-      {location.pathname!=='/staff/library'&&<Link className="ghost-btn" to="/staff/library#studio-sync">Earlier project recovery</Link>}
       {location.pathname==='/staff/library'&&<StaffLibrary onOpen={openRemote} onPhotoRestored={photoRestored}/>}
       {!project&&(loadConsultations(true).length>0||legacyTakeoffKeys().length>0)&&<div><button type="button" className="ghost-btn" disabled={recovering} onClick={()=>void recoverDevice()}>{recovering?'Recovering…':'Recover earlier designs on this device'}</button>{recovery&&<span role="status">{recovery}</span>}</div>}
       <ConsultationCloudPanel project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
+      {location.pathname!=='/staff/library'&&<div className="studio-sync-recovery"><Link className="ghost-btn small-btn" to="/staff/library#studio-sync">Earlier project recovery</Link></div>}
     </details>
     {project?<ConsultationEditor key={project.id} project={project} onChange={update} saveError={saveError}/>:
       <section className="consultation-list">

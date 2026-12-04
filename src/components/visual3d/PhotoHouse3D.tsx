@@ -5,12 +5,12 @@ import type {HouseDepth} from '../../lib/houseDepth';
 import { photoHomography,rectifyFacade } from '../../lib/housePhotoFacade';
 import { localPhotoDigest } from '../../lib/consultationPhoto';
 import {houseSurfaceTexture} from '../../lib/houseSurfaceTexture';
-import { openingMask, retainedOpenings, retainedSections, roofHeight, visibleSide, type PhotoHouse } from '../../lib/photoHouseModel';
+import { frontOffsetAt, openingMask, retainedOpenings, retainedSections, roofHeight, visibleSide, type PhotoHouse } from '../../lib/photoHouseModel';
 
 function useFacadeTexture(h:PhotoHouse,url:string|null,repairUrl:string|null,face:'front'|'upper'|'side'='front'){
  const [photo,setPhoto]=useState<{key:string;texture:THREE.CanvasTexture}|null>(null);
  const upper=face==='upper',side=face==='side'?visibleSide(h):null;
- const key=JSON.stringify([url,repairUrl,h.photoDigest,h.quad,h.width,h.height,h.siding,h.exclusions,h.openings.filter(o=>!o.keep),upper&&[h.roof,h.rise],side]);
+ const key=JSON.stringify([url,repairUrl,h.photoDigest,h.quad,h.width,h.height,h.siding,h.exclusions,h.foregroundObjects,h.openings.filter(o=>!o.keep),upper&&[h.roof,h.rise],side]);
  useEffect(()=>{
   if(!url||(face==='side'&&!side)||(upper&&(!h.rise||h.roof!=='gable-end')))return;
   let active=true,texture:THREE.CanvasTexture|undefined;
@@ -24,7 +24,7 @@ function useFacadeTexture(h:PhotoHouse,url:string|null,repairUrl:string|null,fac
     const project=photoHomography(h.quad);
     const quad=side?.quad??(upper?[project(0,-h.rise/h.height),project(1,-h.rise/h.height),h.quad[1],h.quad[0]]:h.quad);
     const canvas=rectifyFacade(img,{version:1,edgeIndex:h.edge,quad,wallLengthFt:side?.depth??h.width,wallHeightFt:upper?h.rise:h.height,
-     exclusions:repairUrl?[]:[...h.exclusions,...h.openings.filter(o=>!o.keep).map(o=>openingMask(h,o.box))]}, {canvas:tile,widthFt:1,heightFt:.6},true);
+     exclusions:[...(repairUrl?[]:[...h.exclusions,...h.openings.filter(o=>!o.keep).map(o=>openingMask(h,o.box))]),...(h.foregroundObjects??[])]}, {canvas:tile,widthFt:1,heightFt:.6},true);
     texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;setPhoto({key,texture});
    }catch{setPhoto(null);}
   };
@@ -95,26 +95,26 @@ function useStoneTexture(h:PhotoHouse,url:string|null){
  return photo?.key===key?photo.texture:null;
 }
 type Vertex=[number,number,number];
-const roofOverhang=(depthFt:number)=>Math.min(.55,depthFt*.15);
+const roofOverhang=(h:PhotoHouse,depthFt:number)=>h.eaveOverhangFt??Math.min(.55,depthFt*.15);
 /** Physical eave and rake lines of the measured roof; adjoining equal-depth sections share one edge. */
 export function roofTrimSegments(h:PhotoHouse,depthSign:number):[Vertex,Vertex][]{
- const spans:{from:number;to:number;depthFt:number}[]=[];
+ const spans:{from:number;to:number;depthFt:number;frontOffsetFt:number}[]=[];
  for(const s of retainedSections(h)){
-  const depthFt=s.depthFt??h.depth,last=spans[spans.length-1];
-  if(last&&Math.abs(last.to-s.from)<1e-8&&Math.abs(last.depthFt-depthFt)<1e-8)last.to=s.to;
-  else spans.push({from:s.from,to:s.to,depthFt});
+  const depthFt=s.depthFt??h.depth,frontOffsetFt=s.frontOffsetFt??0,last=spans[spans.length-1];
+  if(last&&Math.abs(last.to-s.from)<1e-8&&Math.abs(last.depthFt-depthFt)<1e-8&&Math.abs(last.frontOffsetFt-frontOffsetFt)<1e-8)last.to=s.to;
+  else spans.push({from:s.from,to:s.to,depthFt,frontOffsetFt});
  }
  const lines:[Vertex,Vertex][]=[];
  for(const s of spans){
-  const x=s.from*h.width,end=s.to*h.width,z=depthSign*s.depthFt,o=roofOverhang(s.depthFt);
-  const front=-depthSign*o,back=z+depthSign*o;
+  const x=s.from*h.width,end=s.to*h.width,z=depthSign*(s.frontOffsetFt+s.depthFt),o=roofOverhang(h,s.depthFt);
+  const front=depthSign*(s.frontOffsetFt-o),back=z+depthSign*o;
   if(h.roof==='hip'){
    const front=-depthSign*o,back=z+depthSign*o;
    const eave=h.height-h.rise*o/Math.max(.1,s.depthFt/2);
    lines.push([[x-o,eave,front],[end+o,eave,front]],[[x-o,eave,back],[end+o,eave,back]],
     [[x-o,eave,front],[x-o,eave,back]],[[end+o,eave,front],[end+o,eave,back]]);
   }else if(h.roof==='ridge-parallel'){
-   const ridge=z*h.peak,top=h.height+h.rise;
+   const ridge=depthSign*(s.frontOffsetFt+s.depthFt*h.peak),top=h.height+h.rise;
    const fy=Math.max(0,h.height-h.rise*o/Math.max(.1,s.depthFt*h.peak));
    const by=Math.max(0,h.height-h.rise*o/Math.max(.1,s.depthFt*(1-h.peak)));
    lines.push([[x,fy,front],[end,fy,front]],[[x,by,back],[end,by,back]]);
@@ -131,21 +131,48 @@ export function roofTrimSegments(h:PhotoHouse,depthSign:number):[Vertex,Vertex][
  }
  return lines;
 }
-function RoofTrim({from,to}:{from:Vertex;to:Vertex}){
+function RoofTrim({from,to,color='#e8e6df',name='house-roof-fascia',thickness=.16}:{from:Vertex;to:Vertex;color?:string;name?:string;thickness?:number}){
  const a=new THREE.Vector3(...from),b=new THREE.Vector3(...to),vector=b.clone().sub(a),length=vector.length();
  if(length<.01)return null;
  const center=a.add(b).multiplyScalar(.5),rotation=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1,0,0),vector.normalize());
- return <mesh name="house-roof-fascia" position={center.toArray()} quaternion={rotation} castShadow receiveShadow>
-  <boxGeometry args={[length,.16,.18]}/><meshStandardMaterial color="#e8e6df" roughness={.78}/>
+ return <mesh name={name} position={center.toArray()} quaternion={rotation} castShadow receiveShadow>
+  <boxGeometry args={[length,thickness,thickness]}/><meshStandardMaterial color={color} roughness={.78}/>
  </mesh>;
+}
+function frontEaveY(h:PhotoHouse,depthFt:number,u:number){
+ const o=roofOverhang(h,depthFt);
+ if(h.roof==='hip')return h.height-h.rise*o/Math.max(.1,depthFt/2);
+ if(h.roof==='ridge-parallel')return h.height-h.rise*o/Math.max(.1,depthFt*h.peak);
+ return roofHeight(h,u);
+}
+export function gutterSegments(h:PhotoHouse,depthSign:number):[Vertex,Vertex][]{
+ if(!h.gutters||h.roof==='gable-end')return [];
+ return retainedSections(h).map(({from,to,depthFt=h.depth,frontOffsetFt=0})=>{
+  const z=depthSign*(frontOffsetFt-roofOverhang(h,depthFt)),y=frontEaveY(h,depthFt,(from+to)/2)-.13;
+  return [[from*h.width,y,z],[to*h.width,y,z]];
+ });
+}
+export function downspoutSegments(h:PhotoHouse,depthSign:number):[Vertex,Vertex][]{
+ if(!h.gutters)return [];
+ const segments:[Vertex,Vertex][]=[];
+ for(const u of h.downspouts??[]){
+  const section=retainedSections(h).find(s=>u>=s.from&&u<=s.to);
+  if(!section)continue;
+  const depthFt=section.depthFt??h.depth,frontOffsetFt=section.frontOffsetFt??0;
+  const x=u*h.width,wall=depthSign*(frontOffsetFt-.16),gutter=depthSign*(frontOffsetFt-roofOverhang(h,depthFt));
+  const top=frontEaveY(h,depthFt,u)-.13,elbow=Math.min(top-.16,h.height-.45);
+  if(elbow<.35)continue;
+  segments.push([[x,top,gutter],[x,elbow,wall]],[[x,elbow,wall],[x,.18,wall]]);
+ }
+ return segments;
 }
 export function metalSeamSegments(h:PhotoHouse,depthSign:number):[Vertex,Vertex][]{
  if(h.roof!=='ridge-parallel'&&h.roof!=='hip')return [];
  const seams:[Vertex,Vertex][]=[];
- for(const {from,to,depthFt=h.depth} of retainedSections(h)){
-  const left=from*h.width,right=to*h.width,z=depthFt*depthSign,o=roofOverhang(depthFt);
-  const front=-depthSign*o,back=z+depthSign*o,ridge=z*(h.roof==='hip'?.5:h.peak);
-  const run=h.roof==='hip'?Math.min((right-left)/2-.05,depthFt/2):0;
+ for(const {from,to,depthFt=h.depth,frontOffsetFt=0} of retainedSections(h)){
+  const left=from*h.width,right=to*h.width,frontWall=frontOffsetFt*depthSign,z=(frontOffsetFt+depthFt)*depthSign,o=roofOverhang(h,depthFt);
+  const front=frontWall-depthSign*o,back=z+depthSign*o,ridge=frontWall+depthFt*depthSign*(h.roof==='hip'?.5:h.peak);
+  const run=h.roof==='hip'?Math.max(0,Math.min((right-left)/2-.05,depthFt/2)):0;
   const frontY=h.height-h.rise*o/Math.max(.1,depthFt*(h.roof==='hip'?.5:h.peak));
   const backY=h.height-h.rise*o/Math.max(.1,depthFt*(h.roof==='hip'?.5:1-h.peak));
   for(let x=Math.ceil((left+.2)/1.5)*1.5;x<right-.2;x+=1.5){
@@ -186,17 +213,17 @@ function EntrySteps({house,depthSign,stoneMap}:{house:PhotoHouse;depthSign:numbe
  const opening=facadeOpening(house,door.box),x=(opening.left+opening.right)/2;
  const top=Math.max(.5,opening.bottom),doorWidth=opening.right-opening.left;
  const width=Math.min(12,Math.max(7,doorWidth*2.2)),stairWidth=Math.min(5,Math.max(3,doorWidth+.8));
- const projection=Math.min(5,Math.max(3.5,top*2.1)),tread=.95,outward=-depthSign;
+ const projection=Math.min(5,Math.max(3.5,top*2.1)),tread=.95,outward=-depthSign,front=depthSign*frontOffsetAt(house,(door.box.left+door.box.right)/2);
  return <group name="measured-photo-entry-steps">
-  <mesh name="entry-landing-stone-base" position={[x,top/2,outward*projection/2]} castShadow receiveShadow>
+  <mesh name="entry-landing-stone-base" position={[x,top/2,front+outward*projection/2]} castShadow receiveShadow>
    <boxGeometry args={[width,top,projection]}/><meshStandardMaterial map={stoneMap} roughness={.96}/>
   </mesh>
-  <mesh name="entry-concrete-landing" position={[x,top-.08,outward*projection/2]} castShadow receiveShadow>
+  <mesh name="entry-concrete-landing" position={[x,top-.08,front+outward*projection/2]} castShadow receiveShadow>
    <boxGeometry args={[width+.08,.16,projection+.08]}/><meshStandardMaterial color="#c6c2b8" roughness={.9}/>
   </mesh>
   {Array.from({length:count},(_,i)=>{
    const height=top*(count-i)/(count+1);
-   return <mesh key={i} name="entry-concrete-step" position={[x,height/2,outward*(projection+(i+.5)*tread)]} castShadow receiveShadow>
+   return <mesh key={i} name="entry-concrete-step" position={[x,height/2,front+outward*(projection+(i+.5)*tread)]} castShadow receiveShadow>
     <boxGeometry args={[stairWidth,height,tread+.04]}/><meshStandardMaterial color="#c7c5bd" roughness={.91}/>
    </mesh>;
   })}
@@ -225,7 +252,7 @@ function reliefPatch(positions:number[],uv:number[],u0:number,u1:number,v0:numbe
 }
 export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null){
  const frontRelief=field&&facadeRelief(h,field,'front'),sideRelief=field&&facadeRelief(h,field,'side');
- const front:number[]=[],uv:number[]=[],upper:number[]=[],upperUV:number[]=[],walls:number[]=[],wallsUV:number[]=[],roof:number[]=[],roofUV:number[]=[];
+ const front:number[]=[],uv:number[]=[],upper:number[]=[],upperUV:number[]=[],walls:number[]=[],wallsUV:number[]=[],roof:number[]=[],roofUV:number[]=[],soffit:number[]=[];
  const stone:number[]=[],stoneUV:number[]=[],plinth=Math.min(h.height-.1,h.stonePlinthFt??0);
  const sideWall:number[]=[],sideUV:number[]=[],side=visibleSide(h);
  const face=(out:number[],a:Vertex,b:Vertex,c:Vertex,d:Vertex)=>out.push(...a,...b,...c,...a,...c,...d);
@@ -239,20 +266,20 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
  };
  const roofFace=(a:Vertex,b:Vertex,c:Vertex,d:Vertex)=>{face(roof,a,b,c,d);for(const p of [a,b,c,a,c,d])roofUV.push(p[0]/4,p[2]/4);};
  const wallTriangle=(a:Vertex,b:Vertex,c:Vertex)=>{walls.push(...a,...b,...c);tiled(wallsUV,[a,b,c],'z');};
- function endWall(w:number,z:number,y:number){
+ function endWall(w:number,frontZ:number,backZ:number,y:number){
   if(side&&w===(side.end==='left'?0:h.width)){
    const near=side.end==='left'?1:0,far=1-near;
    if(sideRelief){
-    reliefPatch(sideWall,sideUV,near,far,1,0,(u,v)=>[w+(near?-1:1)*sideRelief(u,v),(1-v)*y,z*(near?1-u:u)]);
+    reliefPatch(sideWall,sideUV,near,far,1,0,(u,v)=>[w+(near?-1:1)*sideRelief(u,v),(1-v)*y,frontZ+(backZ-frontZ)*(near?1-u:u)]);
     return;
    }
-   face(sideWall,[w,0,0],[w,0,z],[w,y,z],[w,y,0]);
+   face(sideWall,[w,0,frontZ],[w,0,backZ],[w,y,backZ],[w,y,frontZ]);
    sideUV.push(near,0,far,0,far,1,near,0,far,1,near,1);
-  }else cladFace([w,0,0],[w,0,z],[w,y,z],[w,y,0],'z');
+  }else cladFace([w,0,frontZ],[w,0,backZ],[w,y,backZ],[w,y,frontZ],'z');
  }
  const openings=retainedOpenings(h);
- for(const {from,to,depthFt=h.depth} of retainedSections(h)){
-  const z=depthFt*depthSign;
+ for(const {from,to,depthFt=h.depth,frontOffsetFt=0} of retainedSections(h)){
+  const frontZ=frontOffsetFt*depthSign,z=(frontOffsetFt+depthFt)*depthSign;
   const x=from*h.width,end=to*h.width;
   const cutouts=openings.filter(o=>o.box.right>from&&o.box.left<to)
    .map(o=>facadeOpening(h,{...o.box,left:Math.max(from,o.box.left),right:Math.min(to,o.box.right)}));
@@ -265,14 +292,14 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
     if(top<=bottom)return;
     if(plinth&&bottom<plinth){
      const upperY=Math.min(top,plinth);
-     stoneFace([left,bottom,0],[right,bottom,0],[right,upperY,0],[left,upperY,0],'x');
+     stoneFace([left,bottom,frontZ],[right,bottom,frontZ],[right,upperY,frontZ],[left,upperY,frontZ],'x');
      bottom=upperY;if(top<=bottom)return;
     }
     if(frontRelief){
-     reliefPatch(front,uv,left/h.width,right/h.width,1-bottom/h.height,1-top/h.height,(u,v)=>[u*h.width,(1-v)*h.height,-depthSign*frontRelief(u,v)]);
+     reliefPatch(front,uv,left/h.width,right/h.width,1-bottom/h.height,1-top/h.height,(u,v)=>[u*h.width,(1-v)*h.height,frontZ-depthSign*frontRelief(u,v)]);
      return;
     }
-    face(front,[left,bottom,0],[right,bottom,0],[right,top,0],[left,top,0]);
+    face(front,[left,bottom,frontZ],[right,bottom,frontZ],[right,top,frontZ],[left,top,frontZ]);
     for(const [u,v] of [[left,bottom],[right,bottom],[right,top],[left,bottom],[right,top],[left,top]])uv.push(u/h.width,v/h.height);
    };
    let base=0;
@@ -280,47 +307,50 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
    strip(base,h.height);
   }
   if(h.roof==='ridge-parallel'){
-   const ridge=z*h.peak,top=h.height+h.rise;
-   const overhang=roofOverhang(depthFt),front=-depthSign*overhang,back=z+depthSign*overhang;
+   const ridge=frontZ+depthFt*depthSign*h.peak,top=h.height+h.rise;
+   const overhang=roofOverhang(h,depthFt),front=frontZ-depthSign*overhang,back=z+depthSign*overhang;
    const frontHeight=Math.max(0,h.height-h.rise*overhang/Math.max(.1,depthFt*h.peak));
    const backHeight=Math.max(0,h.height-h.rise*overhang/Math.max(.1,depthFt*(1-h.peak)));
    // The roof is an actual sloped plane. Projecting the photo above the
    // calibrated eave onto an "upper wall" reproduced sky and trees as a slab.
    roofFace([x,frontHeight,front],[end,frontHeight,front],[end,top,ridge],[x,top,ridge]);
    roofFace([x,top,ridge],[end,top,ridge],[end,backHeight,back],[x,backHeight,back]);
+   face(soffit,[x,frontHeight-.12,frontZ],[end,frontHeight-.12,frontZ],[end,frontHeight-.12,front],[x,frontHeight-.12,front]);
    cladFace([x,0,z],[end,0,z],[end,h.height,z],[x,h.height,z],'x');
    for(const w of [x,end]){
-    endWall(w,z,h.height);
-    wallTriangle([w,h.height,0],[w,top,ridge],[w,h.height,z]);
+    endWall(w,frontZ,z,h.height);
+    wallTriangle([w,h.height,frontZ],[w,top,ridge],[w,h.height,z]);
    }
    continue;
   }
   if(h.roof==='hip'){
-   const o=roofOverhang(depthFt),front=-depthSign*o,back=z+depthSign*o,ridge=z*.5;
-   const run=Math.min((end-x)/2-.05,depthFt/2),top=h.height+h.rise;
+   const o=roofOverhang(h,depthFt),front=frontZ-depthSign*o,back=z+depthSign*o,ridge=frontZ+depthFt*depthSign*.5;
+   const run=Math.max(0,Math.min((end-x)/2-.05,depthFt/2)),top=h.height+h.rise;
    const eave=h.height-h.rise*o/Math.max(.1,depthFt/2);
    roofFace([x-o,eave,front],[end+o,eave,front],[end-run,top,ridge],[x+run,top,ridge]);
    roofFace([x+run,top,ridge],[end-run,top,ridge],[end+o,eave,back],[x-o,eave,back]);
    const roofTriangle=(a:Vertex,b:Vertex,c:Vertex)=>{roof.push(...a,...b,...c);for(const p of [a,b,c])roofUV.push(p[2]/4,p[0]/4);};
    roofTriangle([x-o,eave,front],[x+run,top,ridge],[x-o,eave,back]);
    roofTriangle([end+o,eave,back],[end-run,top,ridge],[end+o,eave,front]);
+   face(soffit,[x,eave-.12,frontZ],[end,eave-.12,frontZ],[end,eave-.12,front],[x,eave-.12,front]);
    cladFace([x,0,z],[end,0,z],[end,h.height,z],[x,h.height,z],'x');
-   endWall(x,z,h.height);endWall(end,z,h.height);
+   endWall(x,frontZ,z,h.height);endWall(end,frontZ,z,h.height);
    continue;
   }
   const cuts=from<h.peak&&h.peak<to?[from,h.peak,to]:[from,to];
   for(let i=1;i<cuts.length;i++){
    const a=cuts[i-1],b=cuts[i],w=a*h.width,v=b*h.width,ya=roofHeight(h,a),yb=roofHeight(h,b);
-   const overhang=roofOverhang(depthFt);
-   roofFace([w,ya,-depthSign*overhang],[v,yb,-depthSign*overhang],[v,yb,z+depthSign*overhang],[w,ya,z+depthSign*overhang]);
+   const overhang=roofOverhang(h,depthFt),eave=frontZ-depthSign*overhang;
+   roofFace([w,ya,eave],[v,yb,eave],[v,yb,z+depthSign*overhang],[w,ya,z+depthSign*overhang]);
+   face(soffit,[w,ya-.12,frontZ],[v,yb-.12,frontZ],[v,yb-.12,eave],[w,ya-.12,eave]);
    cladFace([w,0,z],[v,0,z],[v,yb,z],[w,ya,z],'x');
    if(h.roof==='gable-end'&&h.rise>0){
-    face(upper,[w,h.height,0],[v,h.height,0],[v,yb,0],[w,ya,0]);
+    face(upper,[w,h.height,frontZ],[v,h.height,frontZ],[v,yb,frontZ],[w,ya,frontZ]);
     upperUV.push(a,0,b,0,b,(yb-h.height)/h.rise,a,0,b,(yb-h.height)/h.rise,a,(ya-h.height)/h.rise);
    }
   }
   for(const u of [from,to]){
-   endWall(u*h.width,z,roofHeight(h,u));
+   endWall(u*h.width,frontZ,z,roofHeight(h,u));
   }
  }
  function geometry(positions:number[],tex?:number[]){
@@ -329,7 +359,7 @@ export function houseMeshes(h:PhotoHouse,depthSign:number,field?:HouseDepth|null
   if(tex)g.setAttribute('uv',new THREE.Float32BufferAttribute(tex,2));
   g.computeVertexNormals();return g;
  }
- return {front:geometry(front,uv),upper:geometry(upper,upperUV),side:geometry(sideWall,sideUV),walls:geometry(walls,wallsUV),stone:geometry(stone,stoneUV),roof:geometry(roof,roofUV)};
+ return {front:geometry(front,uv),upper:geometry(upper,upperUV),side:geometry(sideWall,sideUV),walls:geometry(walls,wallsUV),stone:geometry(stone,stoneUV),roof:geometry(roof,roofUV),soffit:geometry(soffit)};
 }
 export function PhotoHouse3D({house,photoUrl,depthSign=-1,depth,repairUrl=null}:{repairUrl?:string|null;house:PhotoHouse;photoUrl:string|null;depthSign?:number;depth?:HouseDepth|null}){
  const texture=useFacadeTexture(house,photoUrl,repairUrl);
@@ -352,6 +382,9 @@ export function PhotoHouse3D({house,photoUrl,depthSign=-1,depth,repairUrl=null}:
  const meshes=useMemo(()=>houseMeshes(house,depthSign,field),[house,depthSign,field]);
  const trims=useMemo(()=>roofTrimSegments(house,depthSign),[house,depthSign]);
  const seams=useMemo(()=>house.roofMaterial==='metal'?metalSeamSegments(house,depthSign):[],[house,depthSign]);
+ const gutters=useMemo(()=>gutterSegments(house,depthSign),[house,depthSign]);
+ const downspouts=useMemo(()=>downspoutSegments(house,depthSign),[house,depthSign]);
+ const trimColor=house.trimColor??'#e8e6df';
  useEffect(()=>()=>{for(const g of Object.values(meshes))g.dispose();},[meshes]);
  return <group name="photo-derived-house">
   <mesh name="calibrated-front-wall" geometry={meshes.front} castShadow receiveShadow><meshStandardMaterial key={texture?'textured':'procedural'} side={THREE.DoubleSide} map={texture??frontFallback} roughness={.93}/></mesh>
@@ -360,12 +393,15 @@ export function PhotoHouse3D({house,photoUrl,depthSign=-1,depth,repairUrl=null}:
   {meshes.side.getAttribute('position').count>0&&<mesh name="calibrated-side-wall" geometry={meshes.side} castShadow receiveShadow><meshStandardMaterial key={side?'textured':'procedural'} side={THREE.DoubleSide} map={side??sideFallback} roughness={.95}/></mesh>}
   <mesh name="photo-house-upper" geometry={meshes.upper} castShadow receiveShadow><meshStandardMaterial key={upper?'textured':'procedural'} side={THREE.DoubleSide} map={upper??upperFallback} roughness={.94}/></mesh>
   <mesh name="textured-house-roof" geometry={meshes.roof} castShadow receiveShadow><meshStandardMaterial side={THREE.DoubleSide} map={roofMap} roughness={house.roofMaterial==='metal'?.72:.94} metalness={house.roofMaterial==='metal'?.08:0}/></mesh>
-  {trims.map(([from,to],i)=><RoofTrim key={i} from={from} to={to}/>)}
+  <mesh name="house-soffit-under-eaves" geometry={meshes.soffit} castShadow receiveShadow><meshStandardMaterial color={trimColor} side={THREE.DoubleSide} roughness={.82}/></mesh>
+  {trims.map(([from,to],i)=><RoofTrim key={i} from={from} to={to} color={trimColor}/>)}
+  {gutters.map(([from,to],i)=><RoofTrim key={'gutter'+i} from={from} to={to} color={trimColor} name="house-eave-gutter" thickness={.22}/>)}
+  {downspouts.map(([from,to],i)=><RoofTrim key={'downspout'+i} from={from} to={to} color={trimColor} name="house-downspout" thickness={.17}/>)}
   {seams.map(([from,to],i)=><MetalSeam key={i} from={from} to={to} color={house.roofColor??'#535657'}/>)}
   <EntrySteps house={house} depthSign={depthSign} stoneMap={photographedStone??stoneMap}/>
   {retainedOpenings(house).map((o,i)=>{
    const b=o.box,w=(b.right-b.left)*house.width,h=(b.bottom-b.top)*house.height;
-   return <group name={'photo-'+o.kind+'-'+i} key={i} position={[(b.left+b.right)*house.width/2,(1-(b.top+b.bottom)/2)*house.height,0]}>
+   return <group name={'photo-'+o.kind+'-'+i} key={i} position={[(b.left+b.right)*house.width/2,(1-(b.top+b.bottom)/2)*house.height,depthSign*frontOffsetAt(house,(b.left+b.right)/2)]}>
     <mesh name="recessed-opening-photo" position={[0,0,depthSign*.24]} castShadow receiveShadow>
      <planeGeometry args={[w,h]}>
       <bufferAttribute attach="attributes-uv" args={[new Float32Array([b.left,1-b.top,b.right,1-b.top,b.left,1-b.bottom,b.right,1-b.bottom]),2]}/>
@@ -373,14 +409,14 @@ export function PhotoHouse3D({house,photoUrl,depthSign=-1,depth,repairUrl=null}:
      <meshStandardMaterial key={texture?'textured':'plain'} side={THREE.DoubleSide} map={texture} color={texture?'white':o.kind==='door'?'#59564e':'#597184'} roughness={o.kind==='door'?.72:.24} metalness={o.kind==='window'?.15:0}/>
     </mesh>
     {[-1,1].map(d=><group key={'reveal'+d}>
-     <mesh name="opening-side-reveal" position={[d*w/2,0,depthSign*.12]} castShadow receiveShadow><boxGeometry args={[.075,h,.24]}/><meshStandardMaterial color="#d4d1c7" roughness={.88}/></mesh>
-     <mesh name="opening-head-sill-reveal" position={[0,d*h/2,depthSign*.12]} castShadow receiveShadow><boxGeometry args={[w,.075,.24]}/><meshStandardMaterial color="#d4d1c7" roughness={.88}/></mesh>
+     <mesh name="opening-side-reveal" position={[d*w/2,0,depthSign*.12]} castShadow receiveShadow><boxGeometry args={[.075,h,.24]}/><meshStandardMaterial color={trimColor} roughness={.88}/></mesh>
+     <mesh name="opening-head-sill-reveal" position={[0,d*h/2,depthSign*.12]} castShadow receiveShadow><boxGeometry args={[w,.075,.24]}/><meshStandardMaterial color={trimColor} roughness={.88}/></mesh>
     </group>)}
-    {[-1,1].map(d=><group key={d}><mesh castShadow position={[d*w/2,0,0]}><boxGeometry args={[.10,h,.27]}/><meshStandardMaterial color="#ddded6"/></mesh>
-     <mesh castShadow position={[0,d*h/2,0]}><boxGeometry args={[w+.10,.10,d<0?.38:.27]}/><meshStandardMaterial color="#ddded6"/></mesh></group>)}
+    {[-1,1].map(d=><group key={d}><mesh castShadow position={[d*w/2,0,0]}><boxGeometry args={[.10,h,.27]}/><meshStandardMaterial color={trimColor}/></mesh>
+     <mesh castShadow position={[0,d*h/2,0]}><boxGeometry args={[w+.10,.10,d<0?.38:.27]}/><meshStandardMaterial color={trimColor}/></mesh></group>)}
     {o.kind==='window'&&<group position={[0,0,depthSign*.22]}>
-     <mesh name="window-vertical-mullion" castShadow><boxGeometry args={[.055,h,.055]}/><meshStandardMaterial color="#d7d6d0" roughness={.7}/></mesh>
-     <mesh name="window-horizontal-mullion" castShadow><boxGeometry args={[w,.055,.055]}/><meshStandardMaterial color="#d7d6d0" roughness={.7}/></mesh>
+     <mesh name="window-vertical-mullion" castShadow><boxGeometry args={[.055,h,.055]}/><meshStandardMaterial color={trimColor} roughness={.7}/></mesh>
+     <mesh name="window-horizontal-mullion" castShadow><boxGeometry args={[w,.055,.055]}/><meshStandardMaterial color={trimColor} roughness={.7}/></mesh>
     </group>}
     {o.kind==='door'&&<mesh name="door-handle" position={[w*.34,-h*.03,depthSign*.175]} castShadow><sphereGeometry args={[.07,10,8]}/><meshStandardMaterial color="#bcaa75" metalness={.72} roughness={.3}/></mesh>}
    </group>;

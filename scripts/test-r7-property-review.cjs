@@ -5,7 +5,7 @@ const {reviewLinkActivity,omittedReviewScope,reviewOptions,validateReviewPatch,a
 const {makeConsultationProject}=load('src/lib/consultationProject');
 const {buildPropertySitePlanSheets}=load('src/lib/propertySitePlanCad');
 const {transformSitePoint,sitePointOnDrawing,photoHouseOnSite}=load('src/lib/propertySitePlan');
-const {resolveCoverReceiver}=load('src/lib/coverReceiver');
+const {resolveCoverReceiver,receiverFaces}=load('src/lib/coverReceiver');
 const {planRenaissanceCoverWalls}=load('src/lib/renaissanceCoverWallLayout');
 const {buildDeckModel}=load('src/lib/deckModel');
 const near=(a,b,e=1e-6)=>assert.ok(Math.abs(a-b)<e,`${a} != ${b}`);const rect=(w,h)=>[{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}];
@@ -29,6 +29,11 @@ for(const [mode,z] of [['fascia',1.5],['wall',0],['roof',-1.5]]){
 }
 assert.ok(resolveCoverReceiver(modelForHouse,{...propertyProject,coverWidthFt:40},4).issue);
 assert.equal(resolveCoverReceiver(modelForHouse,{...propertyProject,coverMount:'freestanding'},4).placement,undefined);
+const insetHouse={...photoHouse,sections:[{end:.5,keep:true},{end:1,keep:true,depthFt:20,frontOffsetFt:3}]};
+const insetProject={...propertyProject,values:{...propertyProject.values,housePhotoModel:JSON.stringify(insetHouse)}};
+const faces=receiverFaces(modelForHouse,insetProject).filter(face=>face.edge===photoHouse.edge);
+assert.equal(faces.length,2,'A recessed facade cannot become one continuous roof receiver');
+assert.ok(Math.abs(faces[0].z-faces[1].z-3)<1e-6||Math.abs(faces[0].z-faces[1].z+3)<1e-6);
 const splitAcrossOpening={...photoHouse,openings:[{kind:'window',box:{left:.4,right:.6,top:.25,bottom:.55},keep:true}]};
 const {retainedOpenings,readPhotoHouse}=load('src/lib/photoHouseModel');
 assert.equal(retainedOpenings(splitAcrossOpening).length,1);

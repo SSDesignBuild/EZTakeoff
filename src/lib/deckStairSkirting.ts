@@ -23,6 +23,8 @@ export function buildDeckStairSkirting(deck:Deck,inputs:Inputs,lower=false):Skir
   const opts={material,orientation,finishColor,faceIn,gapIn,kerfIn,trimIn,revealIn};
   const empty:SkirtPlan={enabled,sides:[],materials:[],cuts:[],finishStock:[],frameStock:[],issues:[],notes:[],frameScrews:0,finishNails:0,finishScrews:0,options:opts};
   if(!enabled)return empty;
+  if(material==='lattice-wood'||material==='lattice-vinyl')
+    return {...empty,issues:['Lattice stair skirting requires a separately approved layout and installed service.']};
   const issues:string[]=[],notes:string[]=[];
   if(!Number.isFinite(faceIn)||faceIn<=0||!Number.isFinite(gapIn)||gapIn<0||gapIn>2||!Number.isFinite(kerfIn)||kerfIn<0||!Number.isFinite(trimIn)||trimIn<0){
     return {...empty,issues:['Invalid stair skirting finish board dimensions, gap, kerf or trim.']};
@@ -52,10 +54,10 @@ export function buildDeckStairSkirting(deck:Deck,inputs:Inputs,lower=false):Skir
     const list=group.stock.filter((stock)=>stock.stockLengthFt===length);
     materials.push({name:group.name,category,quantity:list.length,unit:'boards',stockRecommendation:length+' ft stock',color:group.color,
       layoutLabel:list.flatMap((s)=>s.cuts.map((cut)=>cut.id)).slice(0,10).join(', '),
-      notes:'Both stair-side infills: selected fascia underside, actual dressed 2x4 supports at 24 in O.C.; verify field grade and clearance.'});
+  notes:'Both stair-side infills: selected fascia underside, actual dressed 2x4 supports at 24 in O.C.; verify receiving elevation and clearance.'});
   }
   notes.push('Stair skirting adds two fascia-bounded side infills per placed flight. Dressed 1.5 x 3.5-in supports use the same physical cut polygons in 3D, CAD and stock packing; studs are at 24 in O.C. with supported stock splices.');
-  notes.push('Every stair-side cut follows the selected fascia underside and lower rip, with the configured ground reveal. The previous independent six-inch toe assumption is retired. Verify field grade and fastening detail before fabrication.');
+  notes.push('Every stair-side cut follows the selected fascia underside and lower rip, ending at its measured receiving elevation with the configured bottom reveal. Verify field bearing and fastening detail before fabrication.');
   return {enabled,sides,materials,cuts:[...finishCuts,...frameCuts],
     finishStock:finishStockPack.stock,frameStock:frameStockPack.stock,issues,notes,frameScrews,
     finishNails:material==='kdat'?finishFasteners:0,finishScrews:material==='kdat'?0:finishFasteners,options:opts};

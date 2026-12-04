@@ -51,29 +51,40 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
   const products=deckVisualProducts.filter(p=>p.family===material);
   const selected=products.find(p=>p.label===values.skirtingColor);
   const collection=selected?.collection??products[0]?.collection;
-  const setMaterial=(material:'kdat'|'composite'|'pvc')=>{
+  const lattice=material==='lattice-wood'||material==='lattice-vinyl';
+  const setMaterial=(material:'kdat'|'composite'|'pvc'|'lattice-wood'|'lattice-vinyl')=>{
     const compatible=deckVisualProducts.filter(p=>p.family===material);
     const preferred=compatible.find(p=>p.label===values.deckingMaterial)??compatible[0];
-    change({skirtingMaterial:material,skirtingColor:material==='kdat'?'Natural / stain-ready':
-      preferred?.label??'',
-      skirtingFaceIn:material==='kdat'?4.5:5.5,skirtingGradeConfirmed:false});
+    const color=material==='lattice-wood'?'Natural wood lattice':
+      material==='lattice-vinyl'?'White vinyl lattice':material==='kdat'?'Natural / stain-ready':
+      preferred?.label??'';
+    change({skirtingMaterial:material,skirtingColor:color,
+      skirtingFaceIn:material==='kdat'?4.5:5.5,
+      ...(material.startsWith('lattice-')?{skirtingStairsEnabled:false}:{}),
+      ...(lowerEnabled?{lowerSkirtingMaterial:material,lowerSkirtingColor:color,
+        lowerSkirtingFaceIn:material==='kdat'?4.5:5.5,
+        ...(material.startsWith('lattice-')?{lowerSkirtingStairsEnabled:false}:{})}:{}),
+      skirtingGradeConfirmed:false});
   };
   const onSyntheticColor=(name:string)=>change({skirtingColor:name,skirtingGradeConfirmed:false});
   return <section className="consultation-option-card consultation-full-width" aria-label="Deck skirting design">
     <div className="consultation-option-head">
       <div><h4>Skirting · finish the space under the deck</h4>
-        <p className="muted">Choose the look, sides, access, and whether to close the stair stringers. The exact S&S 2×4 supports and stock cuts are automatically calculated.</p></div>
+        <p className="muted">Choose the finish, sides, access, and grade. Board skirting includes an exact 2×4 support and cut plan; lattice uses measured panel area pending supplier specifications.</p></div>
       <label className="consultation-checkbox"><input type="checkbox" checked={enabled} onChange={enable}/>Add skirting</label>
     </div>
     {enabled&&<RoomSettingsCarousel label="Skirting settings">
-      <RoomSettingsGroup title="Board profile" icon="sliders">
+      <RoomSettingsGroup title="Finish profile" icon="sliders">
       <div className="consultation-skirting-finish">
         <label>Finish material<select value={String(values.skirtingMaterial??'kdat')}
-          onChange={e=>setMaterial(e.target.value as 'kdat'|'composite'|'pvc')}>
+          onChange={e=>setMaterial(e.target.value as 'kdat'|'composite'|'pvc'|'lattice-wood'|'lattice-vinyl')}>
           <option value="kdat">Premium KDAT pressure-treated 1×5</option>
           <option value="composite">Composite · Trex and TimberTech</option>
           <option value="pvc">TimberTech advanced PVC</option>
+          <option value="lattice-wood">Wood lattice</option>
+          <option value="lattice-vinyl">Vinyl lattice</option>
         </select></label>
+        {!lattice&&<>
         <label>Board direction<select value={String(values.skirtingOrientation??'vertical')}
           onChange={e=>change({skirtingOrientation:e.target.value,skirtingGradeConfirmed:false})}>
           <option value="vertical">Vertical board skirting</option>
@@ -86,6 +97,8 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
           <option value={.25}>Classic shadow gap (¼″)</option>
           <option value={.5}>Open modern look (½″)</option>
         </select></label>
+        </>}
+        {lattice&&<small>Wood and vinyl lattice share the existing Estimator lattice service. The pattern is a design visual; panel size, supports and fastening require supplier review.</small>}
       </div>
       </RoomSettingsGroup>
       {products.length>0&&<RoomSettingsGroup title="Board finish" icon="palette">
@@ -119,14 +132,16 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
         </div>
       </div>
       <div className="consultation-skirting-finish">
-        <label className="consultation-checkbox"><input type="checkbox" checked={values.skirtingStairsEnabled!==false}
+        {!lattice&&<label className="consultation-checkbox"><input type="checkbox" checked={values.skirtingStairsEnabled!==false}
           onChange={e=>change({skirtingStairsEnabled:e.target.checked})}/>Match skirting along both stair sides</label>
+        }
         {values.multiTierEnabled===true&&<label className="consultation-checkbox"><input type="checkbox" checked={lowerEnabled}
           onChange={e=>change({lowerSkirtingEnabled:e.target.checked,
             lowerSkirtingEdges:e.target.checked?JSON.stringify(lower?.exposedSegments.map(s=>s.index)??[]):'[]',
             lowerSkirtingMaterial:String(values.skirtingMaterial??'kdat'),
             lowerSkirtingOrientation:String(values.skirtingOrientation??'vertical'),
             lowerSkirtingColor:String(values.skirtingColor??'Natural / stain-ready'),
+            lowerSkirtingStairsEnabled:lattice?false:values.lowerSkirtingStairsEnabled!==false,
             lowerSkirtingGradeConfirmed:false})}/>
           Also enclose the lower deck tier</label>}
       </div>
@@ -134,7 +149,7 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
       <RoomSettingsGroup title="Access" icon="door">
         <div className="consultation-cover-pills">
           <button type="button" onClick={()=>addAccess('opening')}>+ Add access opening</button>
-          <button type="button" onClick={()=>addAccess('hinged-gate')}>+ Hinged skirting gate</button>
+          {!lattice&&<button type="button" onClick={()=>addAccess('hinged-gate')}>+ Hinged skirting gate</button>}
         </div>
       {!!openings.length&&<div className="consultation-access-placement">
         <strong className="consultation-small-heading">Access openings & gates — exact location</strong>
@@ -155,7 +170,8 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
               onChange={e=>changeOpening({kind:e.target.value as SkirtOpening['kind']})}>
               <option value="opening">Uncovered opening</option>
               {opening.kind==='removable'&&<option value="removable">Legacy removable panel — choose replacement</option>}
-              <option value="hinged-gate">Hinged skirting gate</option>
+              {!lattice&&<option value="hinged-gate">Hinged skirting gate</option>}
+              {lattice&&opening.kind==='hinged-gate'&&<option value="hinged-gate">Legacy gate — choose open access</option>}
             </select></label>
             <label>Deck side<select value={opening.edgeIndex}
               onChange={e=>changeOpening({edgeIndex:Number(e.target.value),offset:0})}>
@@ -185,14 +201,15 @@ export function ConsultationSkirtingOptions({values,onValuesChange}:{
       <RoomSettingsGroup title="Measurements" icon="basics">
       <div className="consultation-skirt-summary">
         <span>{plan.sides.length} deck side(s)</span>
-        <span>{stairs.sides.length} stair side panels</span>
-        <span>{plan.finishStock.length+stairs.finishStock.length} purchased finish boards</span>
-        <span>{plan.frameStock.length+stairs.frameStock.length} 2×4 support stock</span>
+        {!lattice&&<span>{stairs.sides.length} stair side panels</span>}
+        {!lattice&&<span>{plan.finishStock.length+stairs.finishStock.length} purchased finish boards</span>}
+        {!lattice&&<span>{plan.frameStock.length+stairs.frameStock.length} 2×4 support stock</span>}
+        {lattice&&<span>Measured lattice panel area; supplier cuts pending</span>}
         <span>{openings.length} access item(s)</span>
       </div>
       {!!plan.issues.length&&<div className="consultation-visual-note" role="status">{plan.issues.join(' · ')}</div>}
       <details className="consultation-subsettings">
-        <summary>Exact side elevations, access opening positions & slope/grade verification</summary>
+        <summary>Measured side elevations, access opening positions & slope/grade verification</summary>
         <div className="consultation-subsettings-content">
           <p className="consultation-visual-note">Required before supplier order: verify grade at each end and whether ground contact, access panels, or drainage change the finish.</p>
           <DeckSkirtingEditor values={values} onValuesChange={onValuesChange}/>

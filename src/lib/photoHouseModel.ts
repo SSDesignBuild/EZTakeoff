@@ -9,7 +9,10 @@ export type PhotoHouse={
  version:1; photoDigest?:string; edge:number; quad:PhotoPoint[]; width:number; height:number; depth:number;
  peak:number; rise:number; roof:'gable-end'|'ridge-parallel'|'hip'|'flat'; siding:string;
  sidingStyle?:HouseSiding; roofColor?:string; roofMaterial?:'shingle'|'metal'; stonePlinthFt?:number; entrySteps?:number; exclusions:PhotoExclusion[];
- sections:{end:number;keep:boolean;depthFt?:number}[]; openings:{kind:'door'|'window';box:Box;keep:boolean}[];
+ /** Existing objects that remain in front of the new design in the source camera. */
+ foregroundObjects?:PhotoExclusion[];
+ trimColor?:string; eaveOverhangFt?:number; gutters?:boolean; downspouts?:number[];
+ sections:{end:number;keep:boolean;depthFt?:number;frontOffsetFt?:number}[]; openings:{kind:'door'|'window';box:Box;keep:boolean}[];
  sidePhoto?:SidePhoto; scaleSource?:import('./housePhotoScale').PhotoScaleSource; attachmentStation?:number; photoAspect?:number;
 };
 export function sidePhotoQuad(front:PhotoPoint[],side:SidePhoto){
@@ -41,12 +44,16 @@ export function readPhotoHouse(raw:unknown):PhotoHouse|null{
   if(h?.version!==1||!Number.isInteger(h.edge)||h.edge<0||!between(h.width,3,250)||!between(h.height,3,60)||!between(h.depth,1,160)||!between(h.peak,.02,.98)||!between(h.rise,0,40)||!/^#[0-9a-f]{6}$/i.test(h.siding))return null;
   if(!Array.isArray(h.sections)||!h.sections.length||h.sections.length>16||h.sections.at(-1)?.end!==1)return null;
   let prev=0;
-  for(const s of h.sections){if(typeof s?.keep!=='boolean'||!between(s.end,prev+.01999,1)||(s.depthFt!==undefined&&!between(s.depthFt,1,160)))return null;prev=s.end;}
+  for(const s of h.sections){if(typeof s?.keep!=='boolean'||!between(s.end,prev+.01999,1)||(s.depthFt!==undefined&&!between(s.depthFt,1,160))||(s.frontOffsetFt!==undefined&&!between(s.frontOffsetFt,0,40)))return null;prev=s.end;}
   if(!Array.isArray(h.openings)||h.openings.length>12||!h.openings.every((o:PhotoHouse['openings'][number])=>o&&['door','window'].includes(o.kind)&&typeof o.keep==='boolean'&&o.box&&between(o.box.left,0,1)&&between(o.box.right,o.box.left+.001,1)&&between(o.box.top,0,1)&&between(o.box.bottom,o.box.top+.001,1)))return null;
   if(!['gable-end','ridge-parallel','hip','flat'].includes(h.roof))return null;
   if(h.sidingStyle!==undefined&&!HOUSE_SIDINGS.includes(h.sidingStyle))return null;
   if(h.roofColor!==undefined&&!/^#[0-9a-f]{6}$/i.test(h.roofColor))return null;
+  if(h.trimColor!==undefined&&!/^#[0-9a-f]{6}$/i.test(h.trimColor))return null;
   if(h.roofMaterial!==undefined&&!['shingle','metal'].includes(h.roofMaterial))return null;
+  if(h.eaveOverhangFt!==undefined&&!between(h.eaveOverhangFt,0,4))return null;
+  if(h.gutters!==undefined&&typeof h.gutters!=='boolean')return null;
+  if(h.downspouts!==undefined&&(!Array.isArray(h.downspouts)||h.downspouts.length>12||!h.downspouts.every((v:unknown)=>between(v,0,1))))return null;
   if(h.stonePlinthFt!==undefined&&!between(h.stonePlinthFt,0,4))return null;
   if(h.entrySteps!==undefined&&(!Number.isInteger(h.entrySteps)||h.entrySteps<0||h.entrySteps>6))return null;
   if(h.photoDigest!==undefined&&!/^[a-f0-9]{64}$/.test(h.photoDigest))return null;
@@ -55,12 +62,14 @@ export function readPhotoHouse(raw:unknown):PhotoHouse|null{
   if(h.scaleSource!==undefined&&!['brick','door','windows','drawing','assumed','entered'].includes(h.scaleSource))return null;
   const exclusions=validatePhotoExclusions(h.exclusions);
   if(exclusions.length>12)return null;
+  const foregroundObjects=validatePhotoExclusions(h.foregroundObjects);
+  if(foregroundObjects.length>12||foregroundObjects.some(e=>e.kind==='Protected area'))return null;
   const quad=validatePhotoQuad(h.quad);
   if(h.sidePhoto!==undefined){
    const side=sidePhotoQuad(quad,h.sidePhoto),left=h.sidePhoto.end==='left';
-   return {...h,quad,exclusions,sidePhoto:{end:h.sidePhoto.end,farEave:side[left?0:1],farBase:side[left?3:2]}};
+   return {...h,quad,exclusions,...(h.foregroundObjects===undefined?{}:{foregroundObjects}),sidePhoto:{end:h.sidePhoto.end,farEave:side[left?0:1],farBase:side[left?3:2]}};
   }
-  return {...h,quad,exclusions};
+  return {...h,quad,exclusions,...(h.foregroundObjects===undefined?{}:{foregroundObjects})};
  }catch{return null;}
 }
 
@@ -279,7 +288,11 @@ export function photoHouseFromPixels(p:PhotoPixels,edge:number,width:number,manu
 
 export function retainedSections(h:PhotoHouse){
  let start=0;
- return h.sections.flatMap(s=>{const from=start;start=s.end;return s.keep?[{from,to:s.end,...(s.depthFt!==undefined?{depthFt:s.depthFt}:{})}]:[];});
+ return h.sections.flatMap(s=>{const from=start;start=s.end;return s.keep?[{from,to:s.end,...(s.depthFt!==undefined?{depthFt:s.depthFt}:{}),...(s.frontOffsetFt!==undefined?{frontOffsetFt:s.frontOffsetFt}:{})}]:[];});
+}
+export function frontOffsetAt(h:PhotoHouse,u:number){
+ const section=retainedSections(h).find(s=>u>=s.from-1e-7&&u<=s.to+1e-7);
+ return section?.frontOffsetFt??0;
 }
 export function roofHeight(h:PhotoHouse,u:number){
  return h.height+(['flat','hip'].includes(h.roof)?0:h.rise)*(u<=h.peak?u/h.peak:(1-u)/(1-h.peak));
@@ -312,6 +325,8 @@ export function retainedOpenings(h:PhotoHouse){
  for(const s of kept){const last=sections[sections.length-1];if(last&&last.to===s.from)last.to=s.to;else sections.push({from:s.from,to:s.to});}
  return h.openings.filter(o=>{
   if(!o.keep||!sections.some(s=>o.box.left>=s.from&&o.box.right<=s.to))return false;
+  const offsets=kept.filter(s=>o.box.left<s.to&&o.box.right>s.from).map(s=>s.frontOffsetFt??0);
+  if(offsets.some(offset=>Math.abs(offset-offsets[0])>.001))return false;
   // An outlined object that covers the opening suppresses its separate mesh.
   const b=o.box;for(const x of [.1,.5,.9])for(const y of [.1,.5,.9])
    if(isExcludedPhotoPoint(project(b.left+(b.right-b.left)*x,b.top+(b.bottom-b.top)*y),h.exclusions))return false;
@@ -326,7 +341,8 @@ export function housePlacement(h:PhotoHouse,model:DeckModel){
  const winding=model.points.reduce((sum,p,i)=>{const q=model.points[(i+1)%model.points.length];return sum+p.x*q.y-q.x*p.y;},0);
  const ux=dx/length,uy=dy/length,side=winding>=0?1:-1;
  const station=(h.attachmentStation??.5)*h.width;
- const x=(edge.start.x+edge.end.x)/2-ux*station,y=(edge.start.y+edge.end.y)/2-uy*station;
+ const anchorDepth=frontOffsetAt(h,h.attachmentStation??.5);
+ const x=(edge.start.x+edge.end.x)/2-ux*station-side*uy*anchorDepth,y=(edge.start.y+edge.end.y)/2-uy*station+side*ux*anchorDepth;
  const point=(u:number,depth:number)=>({x:x+ux*u*h.width+side*uy*depth,y:y+uy*u*h.width-side*ux*depth});
- return {x,y,angle:-Math.atan2(uy,ux),depthSign:-side,point,footprints:retainedSections(h).map(({from,to,depthFt=h.depth})=>[point(from,0),point(to,0),point(to,depthFt),point(from,depthFt)])};
+ return {x,y,angle:-Math.atan2(uy,ux),depthSign:-side,point,footprints:retainedSections(h).map(({from,to,depthFt=h.depth,frontOffsetFt=0})=>[point(from,frontOffsetFt),point(to,frontOffsetFt),point(to,frontOffsetFt+depthFt),point(from,frontOffsetFt+depthFt)])};
 }

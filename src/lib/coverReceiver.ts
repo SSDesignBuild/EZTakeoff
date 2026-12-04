@@ -13,7 +13,7 @@ export function receiverFaces(model:DeckModel,p:ConsultationProject):ReceiverFac
  };
  if(photo&&placement){
   const a=placement.point(0,0),b=placement.point(0,1);
-  for(const s of retainedSections(photo))add(photo.edge,placement.point(s.from,0),placement.point(s.to,0),photo.height,b.y-a.y);
+  for(const s of retainedSections(photo))add(photo.edge,placement.point(s.from,s.frontOffsetFt??0),placement.point(s.to,s.frontOffsetFt??0),photo.height,b.y-a.y);
  }
  for(const wall of planHouseWalls(model,p.values)){
   if(placement&&photo?.edge===wall.edgeIndex)continue;
@@ -22,7 +22,7 @@ export function receiverFaces(model:DeckModel,p:ConsultationProject):ReceiverFac
  const merged:ReceiverFace[]=[];
  for(const f of faces.sort((a,b)=>a.edge-b.edge||a.from-b.from)){
   const last=merged[merged.length-1];
-  if(last&&f.edge===last.edge&&Math.abs(f.from-last.to)<.001)last.to=f.to;else merged.push({...f});
+  if(last&&f.edge===last.edge&&Math.abs(f.from-last.to)<.001&&Math.abs(f.z-last.z)<.001&&Math.abs(f.eave-last.eave)<.001)last.to=f.to;else merged.push({...f});
  }
  return merged;
 }

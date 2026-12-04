@@ -4,6 +4,11 @@
 export const SIMPSON_CONNECTOR_CATALOG = 'https://www.strongtie.com/resources/literature/wood-construction-connectors-catalog';
 export const LUS_INSTALL = 'https://www.strongtie.com/resources/product-installers-guide/lus-installation';
 export const LRU_INSTALL = 'https://www.strongtie.com/facemounthangersssl_solidsawnlumberconnector/lruz_hanger/p/lruz';
+export const LSC_INSTALL = 'https://www.strongtie.com/decks_decksandfences/lsc_connect/p/lsc';
+export const LSC_SCREW_SCHEDULE = 'https://www.strongtie.com/products/fastening-systems/technical-notes/sd-connector-screw-approved-connectors';
+export const LSC_CONNECTOR_MODEL = 'LSCZ';
+export const LSC_SCREW_MODEL = 'SD9112R100';
+export const LSC_SCREWS_PER_CONNECTOR = 17;
 const lus = {
   '2x6': { sku: 'LUS26Z', heightIn: 4.75, headerNails: 4 },
   '2x8': { sku: 'LUS28Z', heightIn: 6.625, headerNails: 6 },

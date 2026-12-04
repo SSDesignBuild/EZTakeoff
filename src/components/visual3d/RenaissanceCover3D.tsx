@@ -2,7 +2,7 @@ import {planRenaissanceGableTrusses} from '../../lib/renaissanceGableGeometry';
 import { screenEndReceivers } from '../../lib/screenWallScope';
 import {studioRoofModules} from '../../lib/studioOverheadLayout';
 import { paintedMetalness } from './Primitives';
-import { wallTreatment,wallKickHeightFt,wallUprights,wallOpenView,wallChairRail,SCREEN_CORNER_WIDTH_FT,SCREEN_CORNER_DEPTH_FT } from '../../lib/enclosurePerimeter';
+import { wallTreatment,wallKickHeightFt,wallUprights,wallOpenView,wallChairRail,wallScreenFrameColor,wallKickPanelColor,wallScreenFabric,SCREEN_CORNER_WIDTH_FT,SCREEN_CORNER_DEPTH_FT } from '../../lib/enclosurePerimeter';
 import { offsetPrivacyWallRun,privacyWallExtent } from '../../lib/renaissancePrivacyWallGeometry';
 import { screenEntriesForRun,screenRunPieces,screenWallClearanceOffset } from '../../lib/screenWallScope';
 import type { DeckModel } from '../../lib/deckModel';
@@ -23,10 +23,10 @@ import { renaissanceVisiblePostTopFt } from '../../lib/renaissancePostClearance'
 import { planRenaissanceTrussEndFit, renaissancePostRoofFootprintFt } from '../../lib/renaissanceCoverFit';
 import { effectivePcaKickPlateIn, type PcaDoorModel,type PcaPetDoor,type ScreenDoorWall } from '../../lib/pcaScreenDoorGeometry';
 import { PcaScreenDoor3D } from './PcaScreenDoor3D';
-import { RenaissancePrivacyWall3D,WoodSlatPrivacy3D } from './RenaissancePrivacyWall3D';
+import { RenaissancePrivacyWall3D,TcAluminumSlatPrivacy3D,WoodSlatPrivacy3D } from './RenaissancePrivacyWall3D';
 
 import { EliteAddARoomWall3D } from './EliteAddARoomWall3D';
-import { currentEliteSunroomSettings,eliteWallSections } from '../../lib/eliteSunroomStudio';
+import { currentEliteSunroomSettings,eliteWallSettings,eliteWallSections } from '../../lib/eliteSunroomStudio';
 import { RenaissancePanelMaterials } from './RenaissanceRoofMaterials3D';
 import {
   ariaShadeTubeStations,inchToFoot,
@@ -64,10 +64,65 @@ function RenaissanceShingleOverlay({width,depth,xMid,eaveY,gableRise,roofBackEdg
   </group>;
 }
 
+function RenaissanceLeanToShingleOverlay({width,depth,xMid,roofBackEdge,roofRearY,roofFrontY,panelThickness,color}:{
+  width:number;depth:number;xMid:number;roofBackEdge:number;roofRearY:number;roofFrontY:number;panelThickness:number;color:string;
+}){
+  const slope=Math.atan2(roofRearY-roofFrontY,depth),slopedDepth=Math.hypot(depth,roofRearY-roofFrontY);
+  const map=useMemo(()=>{
+    const texture=houseSurfaceTexture('shingle',color);
+    texture.repeat.set(Math.max(1,width/4),Math.max(1,slopedDepth/4));texture.needsUpdate=true;
+    return texture;
+  },[color,width,slopedDepth]);
+  useEffect(()=>()=>map.dispose(),[map]);
+  return <mesh name="renaissance-lean-to-shingle-roof-overlay"
+    position={[xMid,(roofRearY+roofFrontY)/2+(panelThickness/2+.045)*Math.cos(slope),roofBackEdge+depth/2]}
+    rotation={[slope,0,0]} castShadow receiveShadow>
+    <boxGeometry args={[width,.06,slopedDepth]}/>
+    <meshStandardMaterial color="white" map={map} roughness={.96} side={THREE.DoubleSide}/>
+  </mesh>;
+}
+
+function RenaissanceMetalOverlay({width,depth,xMid,eaveY,gableRise,roofBackEdge,roofRearY,roofFrontY,panelThickness,color,style,gable}:{
+  width:number;depth:number;xMid:number;eaveY:number;gableRise:number;roofBackEdge:number;roofRearY:number;roofFrontY:number;panelThickness:number;
+  color:string;style:'standing-seam'|'ribbed';gable:boolean;
+}){
+  const ridgeSpacing=style==='ribbed'?.75:1.5,ridgeHeight=style==='ribbed'?.045:.09;
+  const ridgeCount=Math.max(1,Math.ceil((gable?depth:width)/ridgeSpacing));
+  if(gable){
+    const slope=Math.atan2(gableRise,width/2),slopedWidth=Math.hypot(width/2,gableRise);
+    return <group name="renaissance-metal-gable-roof-overlay">
+      {([-1,1] as const).map(sign=><group key={sign}
+        position={[xMid+sign*width/4,eaveY+gableRise/2+(panelThickness/2+.045)*Math.cos(slope),roofBackEdge+depth/2]}
+        rotation={[0,0,-sign*slope]}>
+        <mesh name={'renaissance-metal-roof-'+sign} castShadow receiveShadow>
+          <boxGeometry args={[slopedWidth,.045,depth]}/><meshStandardMaterial color={color} metalness={.68} roughness={.29}/>
+        </mesh>
+        {Array.from({length:ridgeCount-1},(_,i)=><mesh key={i} position={[0,.045,-depth/2+(i+1)*depth/ridgeCount]} castShadow>
+          <boxGeometry args={[slopedWidth,ridgeHeight,.035]}/><meshStandardMaterial color={color} metalness={.72} roughness={.3}/>
+        </mesh>)}
+      </group>)}
+      <mesh name="renaissance-metal-ridge-cap" position={[xMid,eaveY+gableRise+panelThickness/2+.095,roofBackEdge+depth/2]} castShadow>
+        <boxGeometry args={[.20,.07,depth]}/><meshStandardMaterial color={color} metalness={.68} roughness={.3}/>
+      </mesh>
+    </group>;
+  }
+  const slope=Math.atan2(roofRearY-roofFrontY,depth),slopedDepth=Math.hypot(depth,roofRearY-roofFrontY);
+  return <group name="renaissance-metal-lean-to-roof-overlay"
+    position={[xMid,(roofRearY+roofFrontY)/2+(panelThickness/2+.045)*Math.cos(slope),roofBackEdge+depth/2]}
+    rotation={[slope,0,0]}>
+    <mesh name="renaissance-metal-roof-field" castShadow receiveShadow>
+      <boxGeometry args={[width,.045,slopedDepth]}/><meshStandardMaterial color={color} metalness={.68} roughness={.29}/>
+    </mesh>
+    {Array.from({length:ridgeCount-1},(_,i)=><mesh key={i} position={[-width/2+(i+1)*width/ridgeCount,.045,0]} castShadow>
+      <boxGeometry args={[.035,ridgeHeight,slopedDepth]}/><meshStandardMaterial color={color} metalness={.72} roughness={.3}/>
+    </mesh>)}
+  </group>;
+}
+
 /** Roof-following Dolce screen wall with real triangular mesh at sloping eaves. */
-function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment='screens-only',uprights,chairRail,fabric='tuff',kickHeightFt=2}:{
+function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,kickFinish, minClearHeightFt,treatment='screens-only',uprights,chairRail,fabric='tuff',kickHeightFt=2}:{
   from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
-  openView:boolean;finish:string;uprights?:number;chairRail?:boolean;fabric?:'tuff'|'suntex-80'|'suntex-90';kickHeightFt?:number;
+  openView:boolean;finish:string;kickFinish?:string;minClearHeightFt?:number;uprights?:number;chairRail?:boolean;fabric?:'tuff'|'suntex-80'|'suntex-90';kickHeightFt?:number;
   treatment?:'integrated-kick'|'integrated-picket'|'inside'|'outside'|'screens-only';
 }){
   const dx=to[0]-from[0],dz=to[1]-from[1];
@@ -75,7 +130,7 @@ function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment=
   const profile=planDolceScreenProfile({
     from,to,bottomFt:bottom,topFromFt:topFrom,topToFt:topTo,openView,
     interiorUprights:uprights,
-    screenBottomOffsetFt:style.kickHeightFt,
+    screenBottomOffsetFt:style.kickHeightFt,minClearHeightFt,
   });
   if(!profile)return null;
   const actualKick=profile.screenBottomOffsetFt;
@@ -91,8 +146,8 @@ function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment=
       position={[from[0],bottom,from[1]]}
       rotation={[0,-Math.atan2(dz,dx),0]} receiveShadow>
       <shapeGeometry args={[shape]}/>
-      <meshPhysicalMaterial color="#819399" side={THREE.DoubleSide}
-        transparent opacity={fabric==='suntex-90'?.49:fabric==='suntex-80'?.39:.19} roughness={.88} metalness={0}
+      <meshPhysicalMaterial color="#27383d" side={THREE.DoubleSide}
+        transparent opacity={fabric==='suntex-90'?.82:fabric==='suntex-80'?.65:.35} roughness={.88} metalness={0}
         depthWrite={false}/>
     </mesh>
     <Beam start={from} end={to} height={bottom+.065}
@@ -112,7 +167,7 @@ function DolceScreenRun({from,to,bottom,topFrom,topTo,openView,finish,treatment=
       <mesh position={[(from[0]+to[0])/2,bottom+actualKick/2,(from[1]+to[1])/2]}
         rotation={[0,-Math.atan2(dz,dx),0]}>
         <planeGeometry args={[profile.lengthFt,actualKick]}/>
-        <meshStandardMaterial color={finish} metalness={paintedMetalness(finish,.38)} roughness={.34}
+        <meshStandardMaterial color={kickFinish??finish} metalness={paintedMetalness(kickFinish??finish,.38)} roughness={.34}
           side={THREE.DoubleSide}/>
       </mesh>
     </group>}
@@ -133,9 +188,9 @@ type ScreenDoorDetail={
   model:PcaDoorModel;pet:PcaPetDoor;finish:string;hinge:'left'|'right';
   swing:'in'|'out';kickPlateIn:number;
 };
-export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish,treatment,
+export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish,kickFinish,treatment,
   door,doors,center,uprights=0,chairRail,fabric='tuff',kickHeightFt=2}:{id:ScreenDoorWall;from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
-  openView:boolean;finish:string;treatment:DolceTreatment;
+  openView:boolean;finish:string;kickFinish?:string;treatment:DolceTreatment;
   door?:ScreenDoorDetail;doors?:ScreenDoorDetail[];center:P2;uprights?:number;chairRail?:boolean;fabric?:'tuff'|'suntex-80'|'suntex-90';kickHeightFt?:number;
 }){
   const dx=to[0]-from[0],dz=to[1]-from[1],length=Math.hypot(dx,dz);
@@ -147,7 +202,7 @@ export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish
   const choices=doors??(door?.enabled&&door.wall===id?[door]:[]);
   const layout=screenRunPieces({id,from:f,to:t,topFrom,topTo},bottom,openView,uprights,choices);
   const opening=layout.opening;
-  const common={bottom,openView,finish,treatment,chairRail,fabric,kickHeightFt};
+  const common={bottom,openView,finish,kickFinish,treatment,chairRail,fabric,kickHeightFt};
   const receivers=screenEndReceivers({id,from:f,to:t,topFrom,topTo},bottom).map(j=><group key={j.id} position={[j.point[0],bottom+j.height/2,j.point[1]]} rotation={[0,-Math.atan2(dz,dx),0]}><Block name="screen-side-receiver-1x2-7-8" position={[0,0,0]} size={[1/12,j.height,2.875/12]} color={finish}/></group>);
   if(!opening)return <group name={layout.doorBlocked?'PCA-door-height-blocked-by-cover-clearance':'screen-wall-'+id}>{receivers}{layout.pieces.map((piece,i)=><DolceScreenRun key={i} {...piece} {...common}/>)}</group>;
   const doorHeight=80/12;
@@ -166,7 +221,7 @@ export function DolceScreenWall({id,from,to,bottom,topFrom,topTo,openView,finish
         <PcaScreenDoor3D {...door} from={start} to={french?middle:end} bottom={bottom} hinge={french?'left':door.hinge} pet={french&&door.hinge==='right'?'none':door.pet}/>
         {french&&<PcaScreenDoor3D {...door} from={middle} to={end} bottom={bottom} hinge="right" pet={door.hinge==='right'?door.pet:'none'}/>}
         {(Math.min(atTop(a),atTop(b))-bottom-doorHeight)>.14&&<DolceScreenRun from={start} to={end}
-          bottom={bottom+doorHeight} topFrom={atTop(a)} topTo={atTop(b)} openView={true} finish={finish} treatment="screens-only" fabric={fabric}/>}
+          bottom={bottom+doorHeight} topFrom={atTop(a)} topTo={atTop(b)} openView={true} finish={finish} treatment="screens-only" fabric={fabric} minClearHeightFt={.14}/>}
       </group>;
     })}
   </group>;
@@ -233,6 +288,14 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
   const powder=getCoverFinish(project.coverColor);
   const screenPowder=getCoverFinish(project.coverScreenColor&&project.coverScreenColor!=='match'
     ?project.coverScreenColor:project.coverColor);
+  const screenWallPowder=(id:ScreenDoorWall)=>{
+    const color=wallScreenFrameColor(project,id);
+    return getCoverFinish(color==='match'?project.coverColor:color);
+  };
+  const kickWallPowder=(id:ScreenDoorWall)=>{
+    const color=wallKickPanelColor(project,id);
+    return getCoverFinish(color==='match'?project.coverColor:color);
+  };
   const shadowColor=powder;
   const shape=plan.gable?'gable':'studio';
   const attached=plan.attached;
@@ -426,6 +489,15 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
       <RenaissanceShingleOverlay width={width} depth={depth} xMid={xMid}
         eaveY={eaveY} gableRise={gableRise} roofBackEdge={roofBackEdge}
         panelThickness={roofPanelThicknessFt} color={project.coverShingleColor??'#4c4b49'}/>}
+    {isSolid&&shape==='studio'&&project.coverRoofFinish==='shingles'&&
+      <RenaissanceLeanToShingleOverlay width={width} depth={depth} xMid={xMid}
+        roofBackEdge={roofBackEdge} roofRearY={roofRearY} roofFrontY={roofFrontY}
+        panelThickness={roofPanelThicknessFt} color={project.coverShingleColor??'#4c4b49'}/>}
+    {isSolid&&project.coverRoofFinish==='metal'&&
+      <RenaissanceMetalOverlay width={width} depth={depth} xMid={xMid}
+        eaveY={eaveY} gableRise={gableRise} roofBackEdge={roofBackEdge}
+        roofRearY={roofRearY} roofFrontY={roofFrontY} panelThickness={roofPanelThicknessFt}
+        color={project.coverMetalColor??'#57595b'} style={project.coverMetalStyle??'standing-seam'} gable={shape==='gable'}/>}
     {/* A connected 3-sided visible Renaissance gutter follows the left,
         front and right eaves, with true 45-degree outside miters. No rear
         gutter on wall-attached studio roofs: the C channel is at the wall. */}
@@ -581,11 +653,11 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         return <DolceScreenWall key={'Dolce-wall-'+wall.id} {...wall}
           bottom={deckHeight}
           openView={wallOpenView(project,wall.id)}
-          finish={screenPowder} center={[xMid,zMid]} fabric={project.coverScreenFabric??'tuff'}
+          finish={screenWallPowder(wall.id)} kickFinish={kickWallPowder(wall.id)} center={[xMid,zMid]} fabric={wallScreenFabric(project,wall.id)}
           treatment={wallTreatment(project,wall.id)}
           kickHeightFt={wallKickHeightFt(project,wall.id)}
           chairRail={wallChairRail(project,wall.id)} uprights={wallUprights(project,wall.id)}
-          doors={entries.map(entry=>({...entry,enabled:true,finish:entry.finish==='match'?screenPowder:getCoverFinish(entry.finish==='Clay'?'Sandstone':entry.finish),kickPlateIn:effectivePcaKickPlateIn(entry.pet,entry.kickPlateIn)}))}/>
+          doors={entries.map(entry=>({...entry,enabled:true,finish:entry.finish==='match'?screenWallPowder(wall.id):getCoverFinish(entry.finish==='Clay'?'Sandstone':entry.finish),kickPlateIn:effectivePcaKickPlateIn(entry.pet,entry.kickPlateIn)}))}/>
       })}
     </group>}
 
@@ -596,15 +668,20 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
       wallAnchors.eliteRuns.map(wall=>
         <EliteAddARoomWall3D key={'elite-sunroom-'+wall.id}
           run={wall} sections={eliteWallSections(project,wall)}
-          settings={currentEliteSunroomSettings(project)}/>)}
+          settings={eliteWallSettings(currentEliteSunroomSettings(project),wall.id)}/>)}
     {wallAnchors.corners.map(c=><group key={c.id} name={'enclosure-corner-'+c.id} position={[c.center[0],(c.bottomY+c.topY)/2,c.center[1]]} rotation={[0,-c.angle,0]}>
-      <Block position={[0,0,0]} size={[c.widthFt??SCREEN_CORNER_WIDTH_FT,c.topY-c.bottomY,c.depthFt??SCREEN_CORNER_DEPTH_FT]} color={c.kind==='screen'?screenPowder:powder} metalness={.35}/>
+      <Block position={[0,0,0]} size={[c.widthFt??SCREEN_CORNER_WIDTH_FT,c.topY-c.bottomY,c.depthFt??SCREEN_CORNER_DEPTH_FT]}
+        color={c.kind==='screen'&&c.wallId?screenWallPowder(c.wallId):c.kind==='sunroom'&&c.wallId
+          ?({bronze:'#574b40',wheat:'#c6b59a',clay:'#aa998d',white:'#e7e9e7'}[eliteWallSettings(currentEliteSunroomSettings(project),c.wallId).framingColor])
+          :c.kind==='screen'?screenPowder:powder} metalness={.35}/>
     </group>)}
     {/* Privacy wall physically REPLACES screen mesh on the same edge. */}
     {coverWallRuns.filter(wall=>privacyGap(wall.id)>0).map(wall=>{
       const mounted=offsetPrivacyWallRun(wall,[xMid,zMid],project.coverPrivacyMount?.[wall.id]??'center',model);
       if(project.coverPrivacyMaterial?.[wall.id]==='wood-1x6')return <WoodSlatPrivacy3D key={'wood-privacy-'+wall.id} run={mounted} deckY={deckHeight} gapIn={privacyGap(wall.id)} extent={project.coverPrivacyWallExtents?.[wall.id]} postSize={project.coverPrivacyWoodPostSize?.[wall.id]} bayFt={project.coverPrivacyWoodBayFt?.[wall.id]}/>;
       const extent=privacyWallExtent(mounted,deckHeight,project.coverPrivacyWallExtents?.[wall.id]);
+      if(project.coverPrivacyMaterial?.[wall.id]==='tc-1x5')return extent&&<TcAluminumSlatPrivacy3D key={'tc-privacy-'+wall.id}
+        id={wall.id} {...extent} gapIn={privacyGap(wall.id) as 2|4|6} color={powder}/>;
       return extent&&<RenaissancePrivacyWall3D key={'privacy-wall-'+wall.id}
         id={wall.id} {...extent} gapIn={privacyGap(wall.id)} color={powder}/>;
     })}

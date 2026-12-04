@@ -8,7 +8,7 @@ export function renaissanceShingleRoof(project:ConsultationProject,plan:Renaissa
   const halfRoofWidthFt=plan?plan.roofWidthFt/2:0;
   const actualPitch=halfRoofWidthFt>0?12*ridgeRiseFt/halfRoofWidthFt:0;
   if(!['Moderno','Contempo','Classico'].includes(project.coverFamily) || !plan || !plan.gable || actualPitch<2){
-    return {areaSqFt:0,squares:0,issue:'Asphalt shingles require a Moderno, Contempo or Classico gable roof at 2:12 pitch or greater. Select the gable roof before pricing shingles.'};
+    return {areaSqFt:0,squares:0,issue:'Asphalt shingles require at least 2:12 pitch. The current Renaissance Studio lean-to is 0.5:12 and is a visual preview only; use an approved steeper assembly before pricing shingles.'};
   }
   const slopeFactor=Math.hypot(halfRoofWidthFt,ridgeRiseFt)/halfRoofWidthFt;
   const areaSqFt=plan.roofWidthFt*plan.roofProjectionFt*slopeFactor;

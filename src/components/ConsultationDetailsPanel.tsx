@@ -4,7 +4,8 @@ import { hasSunroomWalls } from '../lib/enclosurePerimeter';
 import { useMemo } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
 import { buildDeckModel,buildLowerTierDeckModel } from '../lib/deckModel';
-import { ManufacturerBoardPicker, ManufacturerRailPicker, ManufacturerCoverPicker } from './ConsultationVisualPickers';
+import { ManufacturerBoardPicker, ManufacturerRailPicker, ManufacturerCoverPicker,
+  LowerTierBoardPicker,LowerTierRailPicker } from './ConsultationVisualPickers';
 import { ConsultationDeckFinishes, StairFasciaFinishSelect } from './ConsultationDeckFinishes';
 import { ConsultationSkirtingOptions } from './ConsultationSkirtingOptions';
 import { EliteSunroomStudioOptions } from './EliteSunroomStudioOptions';
@@ -45,9 +46,11 @@ export function ConsultationDetailsPanel({project,onChange,section,onEditLayout,
           onChange={event=>setValue('jobNotes',event.target.value)} rows={5}/></label>
       </article>}
       {section==='deck'&&<><ManufacturerBoardPicker values={project.values} onValues={values=>onChange({values})}/>
+        <LowerTierBoardPicker values={project.values} onValues={values=>onChange({values})}/>
         <ConsultationDeckFinishes values={project.values} onValues={values=>onChange({values})}/></>}
       {section==='railing'&&<><button type="button" className="studio-draw-link" onClick={()=>onEditLayout('railing')}>Edit railing sides on the plan →</button>
-        <ManufacturerRailPicker values={project.values} onValues={values=>onChange({values})}/></>}
+        <ManufacturerRailPicker values={project.values} onValues={values=>onChange({values})}/>
+        <LowerTierRailPicker values={project.values} onValues={values=>onChange({values})}/></>}
       {section==='stairs'&&<><button type="button" className="studio-draw-link" onClick={()=>onEditLayout('stairs')}>Edit stair locations & railing sides →</button>
         <div className="room-config room-config--reference"><RoomSettingsCarousel label="Stair settings">
           <RoomSettingsGroup title="Basics" icon="basics" summary={number(project.values.stairWidth,4)+' ft wide'}>

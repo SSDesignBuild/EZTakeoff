@@ -20,6 +20,7 @@ import { LightingAddons3D } from './visual3d/LightingAddons3D';
 import { StudioCameraFit } from './visual3d/StudioCameraFit';
 import { planSiteConcrete, siteConcreteSceneBounds } from '../lib/siteConcrete';
 import {sceneLightingAt} from '../lib/solarLighting';
+import {captureConstructionRenderPasses,type ClientRenderPassCapture} from '../lib/clientRenderPasses';
 
 function PresentationSky({darkness}:{darkness:number}){
  const {gl,scene,invalidate}=useThree();
@@ -42,15 +43,22 @@ function PresentationSky({darkness}:{darkness:number}){
  },[darkness,gl,scene,invalidate]);
  return null;
 }
-function Scene({project,photoMode,presentation,focusHeight,fitRequest,onFirstFrame,onRenderedTime,timeOfDay,photoUrl,depth,matched,repairUrl}:{repairUrl:string|null;matched:PhotoHouse|null;depth:HouseDepth|null;project:ConsultationProject;photoMode:boolean;presentation:boolean;focusHeight:number;fitRequest:number;onFirstFrame?:()=>void;onRenderedTime?:(hour:number)=>void;timeOfDay:number;photoUrl:string|null}){
+function Scene({project,photoMode,presentation,focusHeight,fitRequest,onFirstFrame,onRenderedTime,onPassCaptureReady,timeOfDay,photoUrl,depth,matched,repairUrl}:{repairUrl:string|null;matched:PhotoHouse|null;depth:HouseDepth|null;project:ConsultationProject;photoMode:boolean;presentation:boolean;focusHeight:number;fitRequest:number;onFirstFrame?:()=>void;onRenderedTime?:(hour:number,photoMatched:boolean)=>void;onPassCaptureReady?:(capture:ClientRenderPassCapture|null)=>void;timeOfDay:number;photoUrl:string|null}){
+ const {gl,scene,camera}=useThree();
  const reported=useRef(false),photoReady=useRef(!matched);
  useLayoutEffect(()=>{photoReady.current=!matched;reported.current=false;},[matched,photoUrl]);
  useFrame(()=>{
   if(document.visibilityState!=='visible'||!photoReady.current)return;
   if(onFirstFrame&&!reported.current){reported.current=true;queueMicrotask(onFirstFrame);}
-  if(onRenderedTime)queueMicrotask(()=>onRenderedTime(timeOfDay));
+  if(onRenderedTime)queueMicrotask(()=>onRenderedTime(timeOfDay,!!matched));
  });
   const content=useRef<THREE.Group>(null);
+  useEffect(()=>{
+    if(!presentation||!onPassCaptureReady||!content.current)return;
+    const group=content.current;
+    onPassCaptureReady(frame=>captureConstructionRenderPasses(gl,scene,camera,group,frame));
+    return ()=>onPassCaptureReady(null);
+  },[camera,gl,onPassCaptureReady,presentation,scene]);
   const initialTarget=useRef<[number,number,number]>([0,focusHeight,0]);
   const model=useMemo(()=>buildDeckModel(project.values),[project.values]);
   const lower=useMemo(()=>buildLowerTierDeckModel(project.values),[project.values]);
@@ -104,7 +112,7 @@ function Scene({project,photoMode,presentation,focusHeight,fitRequest,onFirstFra
     <StudioCameraFit content={content} geometryKey={geometryKey} request={fitRequest}/></>}
   </>;
 }
-export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=740,lightingPreview=false,timeOfDay,presentation=false,fitRequest=0,onFirstFrame,onRenderedTime}:{
+export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=740,lightingPreview=false,timeOfDay,presentation=false,fitRequest=0,onFirstFrame,onRenderedTime,onPassCaptureReady}:{
   project:ConsultationProject;photoUrl:string|null;photoMode?:boolean;
   viewportHeight?:number;
   lightingPreview?:boolean;
@@ -112,7 +120,8 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
   presentation?:boolean;
   fitRequest?:number;
   onFirstFrame?:()=>void;
-  onRenderedTime?:(hour:number)=>void;
+  onRenderedTime?:(hour:number,photoMatched:boolean)=>void;
+  onPassCaptureReady?:(capture:ClientRenderPassCapture|null)=>void;
 }){
   const bounds=useMemo(()=>siteConcreteSceneBounds(project.values),[project.values]);
   const house=useMemo(()=>readPhotoHouse(project.values.housePhotoModel),[project.values.housePhotoModel]);
@@ -151,7 +160,8 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
           gl={{antialias:true,alpha:true,preserveDrawingBuffer:true,
             toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:1.25}}>
           <Scene project={project} repairUrl={repairUrl} matched={matched} depth={depth} photoMode={photoMode} presentation={presentation}
-            focusHeight={focusHeight} fitRequest={fitRequest} onFirstFrame={onFirstFrame} onRenderedTime={onRenderedTime} timeOfDay={light.hour} photoUrl={photoUrl}/>
+            focusHeight={focusHeight} fitRequest={fitRequest} onFirstFrame={onFirstFrame} onRenderedTime={onRenderedTime}
+            onPassCaptureReady={onPassCaptureReady} timeOfDay={light.hour} photoUrl={photoUrl}/>
         </Canvas>
       </Suspense>
     </div>
@@ -164,7 +174,8 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
       <span>{rail.label}</span>
       {project.coverFamily!=='none'&&<span>Renaissance {cover.name} · Frame: {project.coverColor}
         {['solid-studio','solid-truss-ends','full-trusses'].includes(cover.family)
-          ?project.coverRoofFinish==='shingles'?' · Roof: shingles (concept)'
+          ?project.coverRoofFinish==='shingles'?' · Roof: shingles (assembly review)'
+            :project.coverRoofFinish==='metal'?' · Roof: '+(project.coverMetalStyle==='ribbed'?'ribbed metal':'standing seam')+' (assembly review)'
             :` · Roof: ${project.coverRoofColor??'White'}`:''}</span>}
     </div>
   </div>;

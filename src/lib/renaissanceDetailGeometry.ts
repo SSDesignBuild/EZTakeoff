@@ -25,6 +25,8 @@ export function planDolceScreenProfile(input:{
   interiorUprights?:number;
   /** Rise above bottom flange where the actual mesh screen starts. */
   screenBottomOffsetFt?:number;
+  /** Short glazed/screened transoms above a door remain physical infill. */
+  minClearHeightFt?:number;
 }):DolceScreenProfile|null{
   const [x0,z0]=input.from,[x1,z1]=input.to;
   const vals=[x0,z0,x1,z1,input.bottomFt,input.topFromFt,input.topToFt];
@@ -32,7 +34,8 @@ export function planDolceScreenProfile(input:{
   const lengthFt=Math.hypot(x1-x0,z1-z0);
   const clearFrom=input.topFromFt-input.bottomFt;
   const clearTo=input.topToFt-input.bottomFt;
-  if(lengthFt<.3||clearFrom<1||clearTo<1)return null;
+  const minClearHeightFt=Math.max(.1,input.minClearHeightFt??1);
+  if(lengthFt<.3||clearFrom<minClearHeightFt||clearTo<minClearHeightFt)return null;
   // Open-view is a single uninterrupted screen field irrespective of run length.
   // Standard screens take an explicit count; when omitted, retain legacy ~5ft bays.
   if(input.interiorUprights!==undefined&&!Number.isFinite(input.interiorUprights))return null;

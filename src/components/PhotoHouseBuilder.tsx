@@ -7,10 +7,10 @@ import { outlineExclusion, photoHomography, PHOTO_EXCLUSION_KINDS, type PhotoExc
 import { readPhotoPixels, type PhotoPixels } from '../lib/housePhotoSuggestions';
 import { localPhotoDigest } from '../lib/consultationPhoto';
 import {HOUSE_SIDINGS,type HouseSiding} from '../lib/houseContext';
-import { facadeStation,photoHouseFromPixels, readPhotoHouse, setMeasuredSide, sidePhotoQuad, splitHouseSection, type PhotoHouse, type SidePhoto } from '../lib/photoHouseModel';
+import { facadeStation,photoHouseFromPixels, readPhotoHouse, retainedSections, setMeasuredSide, sidePhotoQuad, splitHouseSection, type PhotoHouse, type SidePhoto } from '../lib/photoHouseModel';
 
 const Preview=lazy(()=>import('./visual3d/PhotoHousePreview'));
-type Mode='select'|'corners'|'split'|'outline'|'window'|'door'|'side'|'anchor'|'protect';
+type Mode='select'|'corners'|'split'|'outline'|'foreground'|'window'|'door'|'side'|'anchor'|'protect'|'downspout';
 const points=(p:PhotoPoint[])=>p.map(q=>q.x*100+','+q.y*100).join(' ');
 const corners=['top left','top right','bottom right','bottom left'];
 export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDepthReady}:{url:string;projectId:string;model:DeckModel;stored:unknown;onSave:(h:PhotoHouse)=>void;onView:(detail?:string)=>void;onDepthReady:(field:HouseDepth)=>void}){
@@ -24,7 +24,7 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
  const digest=useRef('');
  const [mode,setMode]=useState<Mode>('select'),[marks,setMarks]=useState<PhotoPoint[]>([]);
  const [sideEnd,setSideEnd]=useState<SidePhoto['end']>('right'),[sideDepth,setSideDepth]=useState('');
- const [kind,setKind]=useState<PhotoExclusionKind>('Patio cover'),[message,setMessage]=useState('Reading the property photo…');
+ const [kind,setKind]=useState<PhotoExclusionKind>('Patio cover'),[foregroundKind,setForegroundKind]=useState<PhotoExclusionKind>('AC unit'),[message,setMessage]=useState('Reading the property photo…');
  const [ready,setReady]=useState(false);
  const preferred=model.edgeSegments.find(e=>model.houseEdgeIndices.includes(e.index))??model.edgeSegments[0];
  const edge=house?.edge??preferred?.index??0;
@@ -75,7 +75,11 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
    details.push('The removal model was unavailable. Nearby photo colors approximate the selected area.');
   }
   if(controller.signal.aborted)return;
-  task.current=null;setBuilding(false);latest.current.onSave(house);latest.current.onView(details.join(' '));
+  task.current=null;setBuilding(false);latest.current.onSave(house);
+  if(depthRequested){
+   setEditing(true);
+   setMessage([...details,'House ready. Review the shape and openings, then use it in the drawing.'].join(' '));
+  }else latest.current.onView(details.join(' '));
  }
  const start=(next:Mode)=>{setMode(next);setMarks([]);setMessage('');};
  const update=(change:Partial<PhotoHouse>)=>{if(house){setHouse({...house,...change});setMessage('');}};
@@ -88,18 +92,28 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
     const geometry=photoHouseFromPixels(pixels.current,edge,width,next);
     if(!geometry)throw Error('Could not build this facade. Trace its four corners again.');
     geometry.photoDigest=digest.current;
-    if(house){geometry.exclusions=house.exclusions;geometry.attachmentStation=house.attachmentStation;geometry.scaleSource=house.scaleSource;geometry.sidingStyle=house.sidingStyle;geometry.roofColor=house.roofColor;geometry.roofMaterial=house.roofMaterial;geometry.stonePlinthFt=house.stonePlinthFt;geometry.entrySteps=house.entrySteps;}
+    if(house){geometry.exclusions=house.exclusions;geometry.foregroundObjects=house.foregroundObjects;geometry.attachmentStation=house.attachmentStation;geometry.scaleSource=house.scaleSource;geometry.sidingStyle=house.sidingStyle;geometry.roofColor=house.roofColor;geometry.roofMaterial=house.roofMaterial;geometry.stonePlinthFt=house.stonePlinthFt;geometry.entrySteps=house.entrySteps;geometry.trimColor=house.trimColor;geometry.eaveOverhangFt=house.eaveOverhangFt;geometry.gutters=house.gutters;geometry.downspouts=house.downspouts;}
     setHouse(geometry);start('select');setMessage('Wall outline updated. Review the detected openings and section boundaries.');return;
    }
-   if(mode==='outline'||mode==='protect'){if(marks.length<48)setMarks([...marks,p]);return;}
+   if(mode==='outline'||mode==='protect'||mode==='foreground'){if(marks.length<48)setMarks([...marks,p]);return;}
    if(!house||mode==='select')return;
-   if(mode==='anchor'){setHouse({...house,attachmentStation:facadeStation(house,p).x});start('select');setMessage('Deck center placed on the photographed wall.');return;}
+   if(mode==='anchor'){
+    const station=facadeStation(house,p).x;
+    if(!retainedSections(house).some(s=>station>=s.from&&station<=s.to))throw Error('Choose a retained wall section to place the deck.');
+    setHouse({...house,attachmentStation:station});start('select');setMessage('Deck center placed on the photographed wall.');return;
+   }
    if(mode==='side'){
     if(!marks.length){setMarks([p]);return;}
     setHouse(setMeasuredSide(house,{end:sideEnd,farEave:marks[0],farBase:p},Number(sideDepth)));
     start('select');setMessage('Side wall added. Rotate the preview to check both faces.');return;
    }
    const station=facadeStation(house,p);
+   if(mode==='downspout'){
+    if(!retainedSections(house).some(s=>station.x>=s.from&&station.x<=s.to))throw Error('Mark a downspout on a retained wall section.');
+    const next=[...(house.downspouts??[]),Math.round(station.x*1000)/1000].filter((u,i,all)=>all.findIndex(v=>Math.abs(v-u)<.015)===i).sort((a,b)=>a-b);
+    if(next.length>12)throw Error('Mark at most 12 visible downspouts.');
+    setHouse({...house,downspouts:next});start('select');setMessage('Downspout marked on the photographed wall.');return;
+   }
    if(mode==='window'||mode==='door'){
     if(!marks.length){setMarks([p]);return;}
     const a=facadeStation(house,marks[0]);
@@ -115,7 +129,9 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
  const instructions=mode==='corners'?'Tap the '+corners[marks.length]+' wall corner, starting at the eave.':
   mode==='anchor'?'Tap the spot on the wall where the center of the deck meets the house.':
   mode==='side'?'The outlined front wall supplies the near corners. Tap the '+(marks.length?'base':'eave')+' at the far end of the visible side wall.':
+  mode==='downspout'?'Tap the visible downspout where it runs along the outlined wall.':
   mode==='protect'?'Outline the deck or other area to keep exactly as photographed.':
+  mode==='foreground'?'Outline an existing object that must stay in front of the proposed design in this photo. Trace its visible edge closely.':
   mode==='outline'?'Tap around the item on the photo. Close the outline to leave it out.':
   mode==='split'?'Tap the wall where two sections meet, then choose which section to keep.':
   mode==='door'||mode==='window'?'Tap '+(marks.length?'the opposite corner':'one corner')+' of the '+mode+'. An overlapping suggestion will be replaced.':'';
@@ -152,8 +168,10 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
      {house&&f&&<><polygon className="house-boundary" points={points(house.quad)}/>
       {house.sidePhoto&&<polygon className="house-boundary" points={points(sidePhotoQuad(house.quad,house.sidePhoto))}/>}
       {house.sections.map((s,i)=>{const l=i?house.sections[i-1].end:0;return <polygon key={i} className={s.keep?'kept-section':'omitted-section'} points={points([f(l,0),f(s.end,0),f(s.end,1),f(l,1)])}/>;})}
+      {(house.downspouts??[]).map((u,i)=><polyline key={'downspout'+i} className="house-boundary" points={points([f(u,0),f(u,1)])}><title>Downspout {i+1}</title></polyline>)}
       {house.openings.map((o,i)=>{const b=o.box;return <polygon key={i} className={o.keep?'kept-opening':'omitted-section'} points={points([f(b.left,b.top),f(b.right,b.top),f(b.right,b.bottom),f(b.left,b.bottom)])}/>;})}
-      {house.exclusions.map((e,i)=><polygon key={i} className={e.kind==='Protected area'?'kept-section':'omitted-section'} points={points(e.outline??[{x:e.left,y:e.top},{x:e.right,y:e.top},{x:e.right,y:e.bottom},{x:e.left,y:e.bottom}])}/>)}</>}
+      {house.exclusions.map((e,i)=><polygon key={i} className={e.kind==='Protected area'?'kept-section':'omitted-section'} points={points(e.outline??[{x:e.left,y:e.top},{x:e.right,y:e.top},{x:e.right,y:e.bottom},{x:e.left,y:e.bottom}])}/>)}
+      {(house.foregroundObjects??[]).map((e,i)=><polygon key={'foreground'+i} className="foreground-object" points={points(e.outline??[{x:e.left,y:e.top},{x:e.right,y:e.top},{x:e.right,y:e.bottom},{x:e.left,y:e.bottom}])}/>)}</>}
      {house&&f&&<circle cx={f(house.attachmentStation??.5,1).x*100} cy={f(house.attachmentStation??.5,1).y*100} r="1.4" fill="#0c6475" stroke="white"><title>Deck center</title></circle>}
      {marks.length>0&&<polyline className="house-boundary" points={points(marks)}/>}
      {marks.map((p,i)=><circle key={i} cx={p.x*100} cy={p.y*100} r=".75" fill="white"/>)}
@@ -168,7 +186,9 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
     <button type="button" className="ghost-btn" onClick={()=>{setSideDepth('');start('side');}}>Trace a visible side wall</button>
     <button type="button" className="ghost-btn" disabled={house.openings.length>=12} onClick={()=>start('window')}>Mark a window</button>
     <button type="button" className="ghost-btn" disabled={house.openings.length>=12} onClick={()=>start('door')}>Mark a door</button>
+    <button type="button" className="ghost-btn" disabled={!house.gutters||(house.downspouts?.length??0)>=12} onClick={()=>start('downspout')}>Mark a downspout</button>
     <button type="button" className="secondary-btn" disabled={house.exclusions.length>=12} onClick={()=>start('outline')}>Outline an item to leave out</button>
+    <button type="button" className="ghost-btn" disabled={(house.foregroundObjects?.length??0)>=12} onClick={()=>start('foreground')}>Keep an object in front</button>
     {house.exclusions.length>0&&<button type="button" className="ghost-btn" disabled={house.exclusions.length>=12} onClick={()=>start('protect')}>Protect part of the photo</button>}</>}
   </div>
   {mode==='side'&&<div className="consultation-quick-inputs">
@@ -181,12 +201,16 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
   }catch(e){setMessage(e instanceof Error?e.message:'Invalid protected outline.');}}}>Keep outlined area</button>}
   {mode==='outline'&&house&&<div className="photo-house-actions"><label>Item to leave out<select value={kind} onChange={e=>setKind(e.target.value as PhotoExclusionKind)}>{PHOTO_EXCLUSION_KINDS.map(k=><option key={k}>{k}</option>)}</select></label>
    <button type="button" disabled={marks.length<3} onClick={()=>{try{update({exclusions:[...house.exclusions,outlineExclusion(marks,kind)]});start('select');}catch(e){setMessage(e instanceof Error?e.message:'Invalid outline.');}}}>Close outline and leave out</button></div>}
+  {mode==='foreground'&&house&&<div className="photo-house-actions"><label>Existing foreground item<select value={foregroundKind} onChange={e=>setForegroundKind(e.target.value as PhotoExclusionKind)}>{PHOTO_EXCLUSION_KINDS.map(k=><option key={k}>{k}</option>)}</select></label>
+   <button type="button" disabled={marks.length<3} onClick={()=>{try{update({foregroundObjects:[...(house.foregroundObjects??[]),outlineExclusion(marks,foregroundKind)]});start('select');}catch(e){setMessage(e instanceof Error?e.message:'Invalid foreground outline.');}}}>Keep outlined object in front</button></div>}
   {mode!=='select'&&<div className="photo-house-actions">{marks.length>0&&<button type="button" onClick={()=>setMarks(marks.slice(0,-1))}>Undo last point</button>}<button type="button" onClick={()=>start('select')}>Cancel selection</button></div>}
   {house&&<><fieldset className="photo-house-parts"><legend>Keep in the 3D house</legend>
    {house.sidePhoto&&<button type="button" className="ghost-btn small-btn" onClick={()=>update({sidePhoto:undefined})}>Remove side-wall photo</button>}
    {house.sections.map((s,i)=><label key={'s'+i}><input type="checkbox" checked={s.keep} onChange={e=>update({sections:house.sections.map((other,j)=>i===j?{...other,keep:e.target.checked}:other)})}/>Wall section {i+1}</label>)}
    {house.openings.map((o,i)=><label key={'o'+i}><input type="checkbox" checked={o.keep} onChange={e=>update({openings:house.openings.map((other,j)=>i===j?{...other,keep:e.target.checked}:other)})}/>{o.kind==='door'?'Door':'Window'} {i+1}</label>)}
    {house.exclusions.map((e,i)=><button key={i} className="ghost-btn small-btn" type="button" onClick={()=>update({exclusions:house.exclusions.filter((_,j)=>i!==j)})}>{e.kind==='Protected area'?'Clear protected area':'Restore '+e.kind.toLowerCase()} {i+1}</button>)}
+   {(house.foregroundObjects??[]).map((e,i)=><button key={'foreground'+i} className="ghost-btn small-btn" type="button" onClick={()=>update({foregroundObjects:house.foregroundObjects?.filter((_,j)=>i!==j)})}>Remove foreground {e.kind.toLowerCase()} {i+1}</button>)}
+   {(house.downspouts??[]).map((station,i)=><button key={'downspout'+i} className="ghost-btn small-btn" type="button" onClick={()=>update({downspouts:house.downspouts?.filter((_,j)=>i!==j)})}>Remove downspout {i+1} at {(station*house.width).toFixed(1)} ft</button>)}
   </fieldset>
   <details><summary>Scale, roof and placement</summary><div className="consultation-quick-inputs">
    {dimension('width','Wall width (ft)',3,250)}{dimension('height','Eave height (ft)',3,60)}{dimension('depth','House depth (ft)',1,160)}
@@ -199,15 +223,27 @@ export function PhotoHouseBuilder({url,projectId,model,stored,onSave,onView,onDe
       }
       update({sections:house.sections.map((section,j)=>i===j?{...section,depthFt}:section)});
      }}/></label>)}
+   {house.sections.length>1&&house.sections.map((s,i)=>s.keep&&<label key={'setback'+i}>Section {i+1} measured front setback (ft)
+    <input type="number" key={s.frontOffsetFt??'flush'} min={0} max={40} step="any" placeholder="0 = flush"
+     defaultValue={s.frontOffsetFt??''} onBlur={e=>{
+      const input=e.currentTarget,frontOffsetFt=input.value===''?undefined:input.valueAsNumber;
+      if(frontOffsetFt!==undefined&&(!Number.isFinite(frontOffsetFt)||frontOffsetFt<0||frontOffsetFt>40)){
+       input.value=String(s.frontOffsetFt??'');setMessage('Enter a measured setback from 0 to 40 feet.');return;
+      }
+      update({sections:house.sections.map((section,j)=>i===j?{...section,frontOffsetFt}:section)});
+     }}/></label>)}
    <label>Roof profile<select value={house.roof} onChange={e=>update({roof:e.target.value as PhotoHouse['roof']})}><option value="flat">Flat or unconfirmed</option><option value="gable-end">Gable facing the photo</option><option value="ridge-parallel">Gable ends, ridge parallel to the photographed wall</option><option value="hip">Hip roof, ridge parallel to the photographed wall</option></select></label>
    <label>Roof material<select value={house.roofMaterial??'shingle'} onChange={e=>update({roofMaterial:e.target.value as NonNullable<PhotoHouse['roofMaterial']>})}><option value="shingle">Shingle</option><option value="metal">Standing-seam metal</option></select></label>
    <label>Unseen wall material<select value={house.sidingStyle??'lap-fiber-cement'} onChange={e=>update({sidingStyle:e.target.value as HouseSiding})}>{HOUSE_SIDINGS.map(style=><option key={style} value={style}>{style.replace(/-/g,' ')}</option>)}</select></label>
    <label>Roof color<input type="color" value={house.roofColor??'#535657'} onChange={e=>update({roofColor:e.target.value})}/></label>
+   <label>Trim, fascia and gutter color<input type="color" value={house.trimColor??'#e8e6df'} onChange={e=>update({trimColor:e.target.value})}/></label>
+   <label>Eave/soffit projection (ft)<input type="number" min="0" max="4" step="0.1" value={house.eaveOverhangFt??.55} onChange={e=>update({eaveOverhangFt:Number(e.target.value)})}/></label>
+   <label><input type="checkbox" checked={house.gutters??false} onChange={e=>update({gutters:e.target.checked})}/>Gutter on visible front eave</label>
    <label>Stone base height (ft)<input type="number" min="0" max="4" step="0.1" value={house.stonePlinthFt??0} onChange={e=>update({stonePlinthFt:Number(e.target.value)})}/></label>
    <label>Entry steps<select value={house.entrySteps??0} onChange={e=>update({entrySteps:Number(e.target.value)})}>{Array.from({length:7},(_,i)=><option key={i} value={i}>{i===0?'None':i}</option>)}</select></label>
    {house.roof!=='flat'&&<>{dimension('rise','Ridge rise above eave (ft)',0,40)}{dimension('peak','Ridge position (0.02–0.98)',.02,.98)}</>}
    <label>Place along drawing edge<select value={edge} onChange={e=>update({edge:Number(e.target.value)})}>{model.edgeSegments.map(s=><option key={s.index} value={s.index}>Edge {s.index+1} · {s.length.toFixed(1)} ft</option>)}</select></label>
-  </div><small>{{door:'Estimated from an 80-inch door.',brick:'Estimated from 2⅔-inch modular brick courses.',windows:'Estimated from matching windows assumed 4 ft tall.',assumed:'No dependable scale cue. Eave height assumed 9 ft.',entered:'Dimensions entered by the salesperson.',drawing:'Width starts at the selected drawing edge.'}[house.scaleSource??'drawing']} Confirm dimensions and unseen depth on site.</small></details>
+  </div><small>{{door:'Estimated from an 80-inch door.',brick:'Estimated from 2⅔-inch modular brick courses.',windows:'Estimated from matching windows assumed 4 ft tall.',assumed:'No dependable scale cue. Eave height assumed 9 ft.',entered:'Dimensions entered by the salesperson.',drawing:'Width starts at the selected drawing edge.'}[house.scaleSource??'drawing']} Trace actual recesses and downspouts in the photo. Confirm all setbacks, overhangs and unseen depth on site.</small></details>
   <button type="button" className="primary-btn" disabled={!house.sections.some(s=>s.keep)||mode!=='select'||!model.edgeSegments.some(e=>e.index===edge)} onClick={()=>build(false)}>Use house in Studio</button>
   </>}
   {!building&&message&&<p role="status">{message}</p>}

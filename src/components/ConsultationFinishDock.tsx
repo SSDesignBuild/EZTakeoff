@@ -336,9 +336,12 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     }
   }else if(active.category==='railing'){
     const rail=finishDockRailProduct(values);
-    const railMode=['color','infill'].includes(mode)?mode:'style';
+    if((values.drinkRail===true||values.drinkRail==='true')&&!rail.geometry.includes('drink'))
+      note='Your saved drink rail is kept. Choose a Drink Rail style to edit its board finish.';
+    const railMode=['color','infill'].includes(mode)||mode==='drink'&&rail.geometry.includes('drink')?mode:'style';
     controls=<ModeButtons value={railMode} onChange={setMode} label="Railing selection"
-      items={[{id:'style',label:'Style'},{id:'color',label:'Color'},{id:'infill',label:'Infill'}]}/>;
+      items={[{id:'style',label:'Style'},{id:'color',label:'Color'},{id:'infill',label:'Infill'},
+        ...(rail.geometry.includes('drink')?[{id:'drink',label:'Drink rail board'}]:[])]}/>;
     if(railMode==='style'){
       choices=(selectableRailProducts.some(p=>p.id===rail.id)?selectableRailProducts:[rail,...selectableRailProducts]).map(item=>({id:item.id,label:item.label,detail:human(item.family),
         disabled:!selectableRailProducts.some(p=>p.id===item.id),reason:!selectableRailProducts.some(p=>p.id===item.id)?'Retired · saved design only; choose an active style to replace.':undefined,
@@ -352,19 +355,52 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
       choices=rail.colors.map(color=>({id:color,label:human(color),color:railingFinishSwatch(color)}));
       selected=String(values.railingColor??rail.colors[0]);selectedTitle=human(selected);selectedDetail=rail.label;
       selectChoice=id=>updateValues({railingColor:id},'Railing finish updated to '+human(id));
-    }else{
+    }else if(railMode==='infill'){
       choices=rail.infills.map(infill=>({id:infill,label:human(infill),visual:'label'}));
       selected=String(values.railingInfill??rail.infills[0]);selectedTitle=human(selected);selectedDetail=rail.label;
-      selectChoice=id=>updateValues({railingInfill:id},'Railing infill updated to '+human(id));
+      selectChoice=id=>updateValues({railingInfill:id,
+        ...(rail.family==='wood'?{spindleType:id==='round-black'?'black-round':'wood'}:{})},
+        'Railing infill updated to '+human(id));
+    }else{
+      const board=getBoardFinishState(values,'drink-rail');
+      choices=[...board.matchOptions.map(item=>({id:item.value,label:item.label,
+        detail:boardName(item.resolved),image:getDeckVisualProduct(item.resolved)?.swatch,grain:true})),
+        ...drinkRailBoardProducts.map(item=>({id:item.label,label:item.color,
+          detail:item.collection,image:item.swatch,grain:true,sourceUrl:item.sourcePage}))];
+      selected=board.value;selectedTitle=board.value==='match'?'Match deck board':boardName(board.resolved);
+      selectedDetail='Compatible full-profile, square-shouldered board';
+      selectChoice=id=>{const next=changeBoardFinish(values,'drink-rail',id);if(next!==values)onChange({values:next});};
     }
-    extra=<label className="finish-dock-inline-setting">Height <select aria-label="Railing height"
-      value={String(values.railingHeightIn??36)} onChange={event=>updateValues({railingHeightIn:event.target.value},'Railing height updated')}>
-      <option value="36">36″</option><option value="42">42″</option></select></label>;
+    extra=<>
+      <label className="finish-dock-inline-setting">Height <select aria-label="Railing height"
+        value={String(values.railingHeightIn??36)} onChange={event=>updateValues({railingHeightIn:event.target.value},'Railing height updated')}>
+        <option value="36">36″</option><option value="42">42″</option></select></label>
+      {rail.family!=='wood'&&<label className="finish-dock-inline-setting">Max panel <select aria-label="Maximum railing panel length"
+        value={String(Math.min(Number(values.railingMaxPanelFt??8),rail.maxPanelFt??6))}
+        onChange={event=>updateValues({railingMaxPanelFt:event.target.value},'Railing panel limit updated')}>
+        <option value="6">6 ft</option>{rail.maxPanelFt===8&&<option value="8">8 ft</option>}
+      </select></label>}
+      <label className="finish-dock-inline-setting">Graspable stair handrail <input type="checkbox"
+        checked={values.graspableHandrailEnabled===true||values.graspableHandrailEnabled==='true'}
+        onChange={event=>updateValues({graspableHandrailEnabled:event.target.checked},'Stair handrail updated')}/></label>
+      {(values.graspableHandrailEnabled===true||values.graspableHandrailEnabled==='true')&&<>
+        <label className="finish-dock-inline-setting">Side <select aria-label="Graspable handrail side"
+          value={String(values.graspableHandrailSide??'left')}
+          onChange={event=>updateValues({graspableHandrailSide:event.target.value},'Stair handrail side updated')}>
+          <option value="left">Left</option><option value="right">Right</option><option value="both">Both</option>
+        </select></label>
+        <label className="finish-dock-inline-setting">Handrail color <select aria-label="Graspable handrail color"
+          value={String(values.graspableHandrailColor??'black')}
+          onChange={event=>updateValues({graspableHandrailColor:event.target.value},'Stair handrail color updated')}>
+          <option value="black">Black</option><option value="white">White</option><option value="bronze">Bronze</option>
+        </select></label>
+      </>}
+    </>;
   }else if(active.category==='cover'){
     const cover=getCoverVisualProduct(project.coverFamily);
     const solid=project.coverFamily!=='none'&&['solid-studio','solid-truss-ends','full-trusses'].includes(cover.family);
     const coverModes=[{id:'style',label:'Style'},...(project.coverFamily==='none'?[]:[{id:'color',label:'Frame color'}]),
-      ...(solid&&project.coverRoofFinish!=='shingles'?[{id:'roof',label:'Roof color'}]:[]),
+      ...(solid&&(project.coverRoofFinish??'panel')==='panel'?[{id:'roof',label:'Roof color'}]:[]),
       ...(solid?[{id:'ceiling',label:'Ceiling'}]:[])];
     const coverMode=coverModes.some(item=>item.id===mode)?mode:'style';
     controls=<ModeButtons items={coverModes} value={coverMode} onChange={setMode} label="Patio cover selection"/>;
@@ -563,31 +599,32 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
     }
   }
   const selectedChoice=choices.find(choice=>choice.id===selected);
+  const installed=(category:FinishDockCategory)=>installedTabs.some(tab=>tab.category===category);
   const featureItems=[
     ...(onEditLayout?[{label:'Draw the design',action:()=>{setMenuOpen(false);onEditLayout();}}]:[]),
-    {label:'Picture frame',action:()=>{
+    ...(!installed('picture-frame')?[{label:'Add picture frame',action:()=>{
       onShowFinishes?.();
-      if(!installedTabs.some(tab=>tab.category==='picture-frame'))onChange({values:changeFinishCourseCount(values,'picture-frame',1)});
+      onChange({values:changeFinishCourseCount(values,'picture-frame',1)});
       setActiveId('picture-frame-1');setRevealed(null);setMenuOpen(false);
-    }},
-    {label:'Breaker boards',action:()=>{
+    }}]:[]),
+    ...(!installed('breaker')?[{label:'Add breaker boards',action:()=>{
       onShowFinishes?.();
-      if(!installedTabs.some(tab=>tab.category==='breaker'))onChange({values:changeFinishCourseCount(values,'breaker',1)});
+      onChange({values:changeFinishCourseCount(values,'breaker',1)});
       setActiveId('breaker-1');setRevealed(null);setMenuOpen(false);
-    }},
-    {label:'Deck & trim settings',action:()=>requestDetails('deck')},
-    {label:'Skirting',action:()=>requestDetails('skirting')},
-    {label:'Gates',action:()=>requestDetails('gates')},
-    {label:'Stairs',action:()=>requestDetails('stairs')},
-    {label:'Railing',action:()=>installedTabs.some(tab=>tab.category==='railing')?openCategory('railing'):requestDetails('railing')},
-    {label:'Patio cover',action:()=>openCategory('cover')},
-    ...(project.coverFamily!=='none'?[{label:'Cover settings',action:()=>requestDetails('cover')},{label:'Privacy wall',action:()=>requestDetails('privacy')}]:[]),
-    {label:'Wood roof',action:()=>requestDetails('wood')},
-    {label:'House context',action:()=>requestDetails('house')},
-    {label:'Screen room',action:()=>requestDetails('screen')},
-    {label:'Sunroom',action:()=>requestDetails('sunroom')},
-    {label:'Concrete area',action:()=>areas.length?openCategory('concrete'):requestDetails('concrete')},
-    {label:'Lighting & add-ons',action:()=>openCategory('add-ons')},
+    }}]:[]),
+    ...(!installed('skirting')?[{label:'Add skirting',action:()=>requestDetails('skirting')}]:[]),
+    ...(!installed('gates')?[{label:'Add gate',action:()=>requestDetails('gates')}]:[]),
+    ...(!installed('stairs')?[{label:'Add stairs',action:()=>requestDetails('stairs')}]:[]),
+    ...(!installed('railing')?[{label:'Add railing',action:()=>requestDetails('railing')}]:[]),
+    ...(project.coverFamily==='none'?[{label:'Add patio cover',action:()=>openCategory('cover')}]:[]),
+    ...(project.coverFamily!=='none'&&!installed('privacy')?[{label:'Add privacy wall',action:()=>requestDetails('privacy')}]:[]),
+    ...(!installed('wood')?[{label:project.coverFamily==='none'?'Add wood roof':'Switch to wood roof',
+      action:()=>requestDetails('wood')}]:[]),
+    ...(!installed('house')?[{label:'Add house context',action:()=>requestDetails('house')}]:[]),
+    ...(!installed('screen')?[{label:'Add screen room',action:()=>requestDetails('screen')}]:[]),
+    ...(!installed('sunroom')?[{label:'Add sunroom',action:()=>requestDetails('sunroom')}]:[]),
+    {label:'Draw concrete area',action:()=>requestDetails('concrete')},
+    ...(!installed('add-ons')?[{label:'Add lighting & fans',action:()=>openCategory('add-ons')}]:[]),
   ];
   return <section className="consultation-finish-dock" aria-label="Live design finish catalog">
     <div className={'finish-dock-navigation workspace-tabs'+(roomView?' studio-room-navigation':'')}>
@@ -601,10 +638,10 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
       </div>
       <div className="finish-dock-add">
         <button type="button" className="finish-dock-add-button" ref={addButton}
-          aria-label="Add or edit a feature" title="Add or edit a feature" aria-expanded={menuOpen}
+          aria-label="Add a feature" title="Add a feature" aria-expanded={menuOpen}
           aria-controls={uid+'-add-menu'} aria-haspopup="menu"
           onClick={()=>setMenuOpen(previous=>!previous)}><WorkspaceIcon name="plus"/></button>
-        {menuOpen&&<div ref={addMenu} className="finish-dock-add-menu" id={uid+'-add-menu'} role="menu" aria-label="Add or edit a feature"
+        {menuOpen&&<div ref={addMenu} className="finish-dock-add-menu" id={uid+'-add-menu'} role="menu" aria-label="Add a feature"
           onKeyDown={event=>{
             if(event.key==='Escape'){setMenuOpen(false);addButton.current?.focus();return;}
             if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
@@ -644,9 +681,10 @@ export function ConsultationFinishDock({project,onChange,onRequestDetails,detail
           {selectedChoice?.sourceUrl&&<> <a href={selectedChoice.sourceUrl} target="_blank" rel="noreferrer">Product reference <ExternalLinkIcon/></a></>}
         </div>
         {extra}
-        {onRequestDetails&&active.category!=='add-ons'&&<button type="button" className="finish-dock-text-button" onClick={()=>requestDetails(
+        {onRequestDetails&&!['add-ons','wood','privacy','skirting','gates','house','screen','sunroom'].includes(active.category)&&
+          <button type="button" className="finish-dock-text-button" onClick={()=>requestDetails(
           active.category==='breaker'?'breaker-boards':active.category==='deck'?'materials':active.category
-        )}>Details <ExternalLinkIcon/></button>}
+        )}>{active.category==='concrete'?'Edit concrete drawing':'Configure '+active.label.toLowerCase()} <ExternalLinkIcon/></button>}
       </div>
     </div>}
     <span className="finish-dock-sr-only" role="status" aria-live="polite">{announcement}</span>

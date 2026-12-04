@@ -20,6 +20,8 @@ export const reviewDeckChoices:Record<string,readonly string[]>={
  spindleType:[...publicValues('spindleType'),'wood-pickets'],railingVisualId:railVisualProducts.map(r=>r.id),
  railingColor:[...new Set([...publicValues('railingColor'),...railVisualProducts.flatMap(r=>r.colors)])],
  railingInfill:[...new Set([...publicValues('railingInfill'),...railVisualProducts.flatMap(r=>r.infills)])],
+ graspableHandrailSide:publicValues('graspableHandrailSide'),
+ graspableHandrailColor:publicValues('graspableHandrailColor'),
  stairProposalBeamSize:['2x8','2x10','2x12'],stairProposalPostSize:['6x6','8x8'],stairFasciaStyle:['profiled','straight'],
  stairLandingSurface:['unknown','existing','bare-ground','site-plan'],lightingPostPattern:['all','alternating'],
  lightingPostCapPattern:['all','alternating'],lightingStairPattern:['all','alternating'],lightingTier:['all','main','lower'],
@@ -57,7 +59,7 @@ export function omittedReviewScope(project:ConsultationProject,estimator=false):
   'stairOffset','stairWidth','stairRise','stairTreadFaceIn','stairTreadThicknessIn','stairRiserFaceIn','stairRiserThicknessIn','stairLandingWidthFt',
   'stairLandingDepthFt','stairLandingThicknessIn','stairLandingAllowancePercent','stairProposalGradeFt','stairProposalFootingDiaIn','stairProposalFootingDepthIn',
   'lightingDeckSpacingFt','lightingStairPerRiser'];
- const switches=['pictureFrameHouseSide','borderSameBoard','fasciaHouseSide','coverGuardReuse','stairRailingLeft','stairRailingRight','stairProposalVisible'];
+ const switches=['pictureFrameHouseSide','borderSameBoard','fasciaHouseSide','coverGuardReuse','stairRailingLeft','stairRailingRight','stairProposalVisible','graspableHandrailEnabled'];
  if(estimator&&(measured.some(k=>v[k]!==undefined&&!/^-?[0-9]{1,5}([.][0-9]{1,14})?$/.test(String(v[k])))||
   switches.some(k=>v[k]!==undefined&&!['true','false'].includes(String(v[k])))))labels.push('Invalid deck measurement or setting');
  const polygonEdges=(key:string,optional:boolean)=>{

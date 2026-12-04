@@ -32,7 +32,7 @@ export function planConstructionFasciaPurchase(tiers:readonly Tier[]){
       const flight=`ST${(placement.sourceIndex??index)+1}`;
       if(hasDecorativeStairFascia(values)){
         const material=resolveStairSideFasciaMaterial(values),d=resolveFasciaDimensions(material,stairFasciaDimensionOverrides(values));
-        const coverage=planStairFasciaCoverage({treadDepthFt:stair.treadDepthFt,treads:stair.treads,riseFt:stair.riseFt,heightFt:height,
+        const coverage=planStairFasciaCoverage({treadDepthFt:stair.treadDepthFt,treads:stair.treads,riseFt:stair.riseFt,heightFt:height,destinationFt:stair.destinationFt,
           style:values.stairFasciaStyle==='straight'?'straight':'profiled',nosingFt:stair.nosingFt,treadThicknessFt:stair.treadThicknessFt,boardFaceFt:d.faceIn/12,boardThicknessIn:d.thicknessIn});
         for(const side of ['L','R'])for(const piece of planStairFasciaStockPieces(coverage,stair.riseFt,stair.treadDepthFt))add(material,d,'Stair side fascia board','Stairs',{
           id:`${id}-${flight}-SF${side}-${piece.index+1}`,edgeIndex:placement.edgeIndex??-1,material:'finish',lengthFt:piece.cutLengthFt,

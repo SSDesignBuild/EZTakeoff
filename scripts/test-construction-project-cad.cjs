@@ -14,6 +14,7 @@ const { buildPatioPanelLayout } = load('src/lib/patioLayout');
 const initial = makeConsultationProject('cad-private-synthetic-fixture');
 const values = { ...initial.values, deckShape: JSON.stringify([{x:0,y:0},{x:16,y:0},{x:16,y:12},{x:0,y:12}]),
   deckHeight: 5, pictureFrameCount: 1, stairCount: 1, stairEdgeIndex: 2, stairOffset: 6, stairWidth: 4,
+  stairLandingSurface: 'bare-ground-pad',
   stairRailingLeft: true, stairRailingRight: true,
   deckingMaterial: 'TimberTech Legacy - Ashwood', poJobName: 'S&S CAD verification example', jobAddress: 'Synthetic demonstration',
   patioCanLightCount: 4, patioFanCount: 1, patioFanLight: true };
@@ -62,10 +63,10 @@ for(const inset of panelOverview.entities.filter(e=>e.type==='dimension'&&e.labe
 assert.ok(panelOverview.entities.some(e => e.type === 'text' && e.text.includes('PANEL MODULE SCHEDULE')), 'E101 includes a readable panel module schedule');
 assert.equal(panelOverview.entities.filter(e => e.type === 'line' && String(e.sourcePartId).startsWith('E-GUTTER-')).length, 3, 'Renaissance plan identifies the front and two side gutters');
 for(const scenario of [
- {fixtureCount:0,spare:'left',expected:'left'},
- {fixtureCount:0,spare:'right',expected:'right'},
- {fixtureCount:0,spare:'unassigned',expected:null},
- {fixtureCount:1,spare:'unassigned',expected:'fixture'},
+ {fixtureCount:0,spare:'left'},
+ {fixtureCount:0,spare:'right'},
+ {fixtureCount:0,spare:'unassigned'},
+ {fixtureCount:1,spare:'unassigned'},
 ]){
  const v={...panelValues,fanBeamCount:1,patioFanCount:scenario.fixtureCount,gableSpareFanPlane:scenario.spare};
  const p={...panelProject,values:v,coverRoofStyle:'gable',coverHeightFt:11};
@@ -77,12 +78,17 @@ for(const scenario of [
  assert.ok(stock.every(row=>Math.abs(row.lengthFt-len)<1e-8));
  const rows=h.materials.filter(r=>r.category==='Renaissance roof panel setout');
  assert.equal(rows.reduce((n,r)=>n+r.quantity,0),stock.length);
- assert.equal(rows.filter(r=>r.name==='Fan-beam insulated roof panel').length,1);
+ assert.equal(rows.filter(r=>r.name==='Fan-beam insulated roof panel').reduce((sum,row)=>sum+row.quantity,0),
+   scenario.fixtureCount,'Fan-beam panel count follows actual placed fans');
  assert.ok(!h.materials.some(r=>r.category==='Roof system - fan-beam allowance'),'no duplicate fixture panel');
  const e=d.sheets.find(s=>s.id==='E101');
  const axes=e.entities.filter(a=>a.type==='line'&&a.sourcePartId?.startsWith('E-FAN-BEAM'));
- if(!scenario.expected){assert.equal(axes.length,0);assert.ok(d.issues.some(i=>i.includes('unassigned gable')));continue;}
- const plane=scenario.expected==='fixture'?h.addOns.fixtures.find(f=>f.category==='fan').panelSupport.plane:scenario.expected;
+ if(!scenario.fixtureCount){
+  assert.equal(axes.length,0,'No fan produces no selected beam axis');
+  assert.equal(stock.filter(row=>row.fan).length,0,'No fan produces no fan-beam panel');
+  continue;
+ }
+ const plane=h.addOns.fixtures.find(f=>f.category==='fan').panelSupport.plane;
  assert.equal(stock.find(row=>row.fan).plane,plane);assert.equal(axes.length,1);
  assert.ok(axes[0].sourcePartId.endsWith(plane.toUpperCase()));
  assert.ok(Math.abs(Math.abs(axes[0].b.x-axes[0].a.x)*e.scale/72-measured.roofWidthFt*6)<.0001,'axis terminates at ridge');

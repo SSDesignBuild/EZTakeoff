@@ -18,11 +18,12 @@ for(const size of ['2x8','2x10','2x12']){
  const deck=buildDeckModel(v),estimate=calculateEstimate('decks',v),assembly=buildConstructionAssembly(v);
  const hanger=straightHanger(size),row=estimate.materials.find(r=>r.name==='Joist hangers');
  assert.ok(row.stockRecommendation.includes(hanger.sku));assert.equal(row.quantity,deck.joistHangers);
- for(const [face,n] of [['header',hanger.headerNails],['double-shear joist',hanger.joistNails]]){
-   const name='0.148 × 3 in connector nails — '+face;
-   assert.equal(estimate.materials.find(r=>r.name===name).quantity,deck.joistHangers*n);
-   assert.equal(assembly.connections.flatMap(c=>c.hardware).filter(h=>h.name===name).reduce((s,h)=>s+h.quantity,0),deck.joistHangers*n);
- }
+ const name='10d common 0.148 × 3 in connector nails';
+ assert.equal(estimate.materials.filter(r=>r.name===name).length,1,'Identical header/joist nails share one order row');
+ assert.equal(estimate.materials.find(r=>r.name===name).quantity,
+   deck.joistHangers*(hanger.headerNails+hanger.joistNails));
+ assert.equal(assembly.connections.flatMap(c=>c.hardware).filter(h=>h.name===name).reduce((s,h)=>s+h.quantity,0),
+   deck.joistHangers*(hanger.headerNails+hanger.joistNails));
 }
 const partial={...values,joistSizeChoice:'2x8',straightHangerSize:'2x8',straightHangerModel:'Custom incomplete'};
 const pending=calculateEstimate('decks',partial).materials.find(r=>r.name==='Joist hangers');

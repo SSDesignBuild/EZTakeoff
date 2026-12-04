@@ -1,13 +1,15 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RoomActions, RoomHeader, RoomSectionPicker, RoomSettingsCarousel, RoomSettingsGroup, RoomTargetPicker, roomWallSections, type RoomAddTargets, type RoomSaveState } from './RoomConfiguration';
 import type { ConsultationProject, ScreenWallDoorChoice } from '../lib/consultationProject';
 import type { RenaissanceWallMeasure, RenaissanceWallRun } from '../lib/renaissanceCoverWallLayout';
 import { effectivePcaKickPlateIn, type ScreenDoorWall } from '../lib/pcaScreenDoorGeometry';
 import {
   wallBaseId, wallSystem, wallTreatment, wallKickHeightFt, wallUprights, wallChairRail, wallOpenView,
+  wallScreenFrameColor, wallKickPanelColor, wallScreenFabric,
   isSolidEnclosureRoof, type WallSectionChoice,
 } from '../lib/enclosurePerimeter';
 import { screenDoorChoicesForEditing, screenEntriesForRun, screenRunPieces, nextScreenEntryStation } from '../lib/screenWallScope';
+import { DraftNumberInput } from './DraftNumberInput';
 
 const treatments = [
   { value: 'screens-only', label: 'Full-height screen' },
@@ -16,6 +18,29 @@ const treatments = [
   { value: 'inside', label: 'Screen inside independent guard' },
   { value: 'outside', label: 'Screen outside independent guard' },
 ] as const;
+
+function ScreenDoorCenterInput({value,min,max,disabled,onCommit}:{
+  value:number;min:number;max:number;disabled:boolean;onCommit:(inches:number)=>void;
+}){
+  const input=useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    if(input.current&&document.activeElement!==input.current)
+      input.current.value=String(Number(value.toFixed(2)));
+  },[value]);
+  return <input ref={input} type="text" inputMode="decimal" disabled={disabled}
+    defaultValue={Number(value.toFixed(2))}
+    onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}
+    onBlur={event=>{
+      const raw=event.currentTarget.value.trim(),number=Number(raw);
+      if(raw===''){
+        event.currentTarget.value=String(Number(value.toFixed(2)));
+        return;
+      }
+      const committed=Math.min(max,Math.max(min,Number.isFinite(number)?number:value));
+      event.currentTarget.value=String(Number(committed.toFixed(2)));
+      onCommit(committed);
+    }}/>
+}
 
 export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, displayWall, onChange, wood = false, projectGroups, settingsCards, roomSave, roomSwitch, addWalls, onRemoveWall }: {
   project: ConsultationProject;
@@ -43,6 +68,7 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
     (largest,item)=>!largest||item.widthFt>largest.widthFt?item:largest,undefined);
   const run = bay ?? wall;
   const id = run.id;
+  const insetKey=wall.id==='left'?'roomLeftInsetFt':wall.id==='right'?'roomRightInsetFt':wall.id==='front'?'roomFrontInsetFt':undefined;
   const screen = wood || wallSystem(project, wall.id) === 'screen';
   const width = Math.hypot(run.to[0] - run.from[0], run.to[1] - run.from[1]);
   const height = Math.max(0, Math.max(run.topFrom, run.topTo) - bottom);
@@ -53,14 +79,18 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
   const integrated = treatment === 'integrated-kick' || treatment === 'integrated-picket';
   const chairRail = wallChairRail(project, id) ?? !wallOpenView(project, id);
   const choice = screenDoorChoicesForEditing(project, screenRuns)[id];
-  const finish = project.coverScreenColor ?? 'match';
+  const finish = wallScreenFrameColor(project,id);
+  const kickFinish = wallKickPanelColor(project,id);
+  const fabric = wallScreenFabric(project,id);
+  const openView=wallOpenView(project,id);
   const furnishings = bay?.receiverSurfaces;
   const doorLabel = choice?.enabled ? choice.kind === 'french' ? 'French pair' : 'Single entry' : 'No door';
   const dimensionLabel = `${Number(width.toFixed(2))} × ${Number(height.toFixed(2))} ft`;
   const setWall = (key: ScreenDoorWall, patch: WallSectionChoice) => onChange({
     coverWallSections: { ...project.coverWallSections, [key]: { ...project.coverWallSections?.[key], ...patch } },
   });
-  const screenStyle: WallSectionChoice = { treatment, uprights, chairRail,
+  const screenStyle: WallSectionChoice = { treatment, uprights, chairRail,openView,
+    frameColor:finish,kickColor:kickFinish,fabric,
     kickHeightFt:treatment==='integrated-kick'?kickHeightFt:undefined };
   const duplicateTargets = roomWallSections(screenRuns.filter(item=>item.id!==id), displayWall);
   const availableWalls = addWalls?.targets ?? (wood ? [] : wallOptions.filter(item=>wallSystem(project,item.id)==='open'&&
@@ -100,8 +130,10 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
             sections={bays.map((item,index)=>({id:item.id,label:'Bay '+(index+1)}))}/>}
           <label>Width<output>{Number(width.toFixed(2))} ft</output></label>
           <label>Height<output>{Number(height.toFixed(2))} ft</output></label>
-          {screen && <label>Uprights<input type="number" min={0} max={24} value={uprights}
-            onChange={e => setWall(id, { uprights: Math.max(0, Math.min(24, Math.round(Number(e.target.value) || 0))) })} /></label>}
+          {!wood&&insetKey&&<label>Open space before this wall (ft)<DraftNumberInput min={0} step={.25}
+            value={Number(project[insetKey]??0)} onValueChange={value=>onChange({[insetKey]:Math.max(0,value)})}/></label>}
+          {screen && <label>Uprights<DraftNumberInput min={0} max={24} value={uprights}
+            onValueChange={value => setWall(id, { uprights: Math.max(0, Math.min(24, Math.round(value))) })} /></label>}
           {!wood && <label>Wall system<select value={project.coverWallSections?.[wall.id]?.system ?? 'inherit'}
             onChange={e => setWall(wall.id, { system: e.target.value as WallSectionChoice['system'] })}>
             <option value="inherit">Default</option>
@@ -122,16 +154,22 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
               <output>{furnishings[key]}</output></label>)}</> : <small>Confirm the floor, head and jamb surfaces.</small>}
         </RoomSettingsGroup>}
         {screen && <RoomSettingsGroup title="Wall infill & rail" summary={treatment==='integrated-kick'?`${Number((kickHeightFt*12).toFixed(1))} in kick panel`:treatments.find(option => option.value === treatment)?.label} wide>
+          <label>Screen layout<select value={openView?'open-view':'standard'} onChange={e=>setWall(id,{openView:e.target.value==='open-view'})}>
+            <option value="standard">Dolce standard</option><option value="open-view">Dolce open view</option>
+          </select></label>
           <label>Screen / railing arrangement<select value={treatment}
             onChange={e => setWall(id, { treatment: e.target.value as WallSectionChoice['treatment'] })}>
             {treatments.filter(option => !wood || !['inside', 'outside'].includes(option.value))
               .map(option => <option value={option.value} key={option.value}>{option.label}</option>)}
           </select></label>
           {treatment==='integrated-kick'&&<>
-            <label>Kick panel height (in)<input type="number" min={6} max={maxKickIn} step={1}
+            <label>Kick panel height (in)<DraftNumberInput min={6} max={maxKickIn} step={1}
               value={Number((kickHeightFt*12).toFixed(1))}
-              onChange={e=>{const inches=Number(e.target.value);if(Number.isFinite(inches))setWall(id,{kickHeightFt:Math.max(6,Math.min(maxKickIn,inches))/12});}}/></label>
-            <label>Kick panel color<output>{finish==='match'?'Match cover frame':finish}</output></label>
+              onValueChange={inches=>setWall(id,{kickHeightFt:Math.max(6,Math.min(maxKickIn,inches))/12})}/></label>
+            <label>Kick panel color<select value={kickFinish} onChange={e=>setWall(id,{kickColor:e.target.value as WallSectionChoice['kickColor']})}>
+              <option value="match">Match cover frame</option>
+              {['White','Bronze','Black','Sandstone'].map(color=><option key={color} value={color}>{color}</option>)}
+            </select></label>
             {kickHeightFt*12>maxKickIn+.01&&<small role="alert">This saved panel height exceeds the clear wall. Lower it before quoting.</small>}
             <small>Estimator counts panel width × selected height ÷ 24 in against the 24 in kick-panel service. Confirm taller panels with the supplier before ordering.</small>
           </>}
@@ -139,11 +177,17 @@ export function StudioScreenRoomEditor({ project, rawRuns, screenRuns, bottom, d
             onChange={e => setWall(id, { chairRail: e.target.checked })} /> Intermediate chair rail</label>
           {wood && <small>Retain required deck guards until the project’s connection and replacement are approved.</small>}
         </RoomSettingsGroup>}
-        <RoomSettingsGroup title="Advanced" summary="Colors and wall defaults" advanced>
-          <label>Screen frame color<select value={finish}
-            onChange={e => onChange({ coverScreenColor: e.target.value as NonNullable<ConsultationProject['coverScreenColor']> })}>
+        <RoomSettingsGroup title="Advanced" summary="Selected wall finish and fabric" advanced>
+          <label>Selected wall frame color<select value={finish}
+            onChange={e => setWall(id,{frameColor:e.target.value as WallSectionChoice['frameColor']})}>
             {!wood && <option value="match">Match cover frame</option>}
             {['White', 'Bronze', 'Black', 'Sandstone'].map(color => <option key={color} value={color}>{color}</option>)}
+          </select></label>
+          <label>Selected wall screen fabric<select value={fabric}
+            onChange={e=>setWall(id,{fabric:e.target.value as WallSectionChoice['fabric']})}>
+            <option value="tuff">Tuff screen · included</option>
+            <option value="suntex-80">SunTex 80 · Estimator upgrade</option>
+            <option value="suntex-90">SunTex 90 · Estimator upgrade</option>
           </select></label>
           {!wood&&
           <label>Default screen / railing arrangement<select value={project.coverScreenRailTreatment ?? 'integrated-kick'}
@@ -216,14 +260,10 @@ function ScreenWallEntryControls({project,runs,active,bottom,onChange}:{
                     return <fieldset key={entryIndex} className="renaissance-door-config"><legend>Entry {entryIndex+1}</legend>
                   {stair!==undefined
                     ?<p className="consultation-visual-note">Entry center follows the measured stair station at {(stair*12).toFixed(1)} in from this wall's start. Review clear-width and column warnings.</p>
-                    :<label>Door center from wall start (in)<input type="text" inputMode="decimal"
-                      key={stationIn} defaultValue={Number(stationIn.toFixed(2))} disabled={length*12<doorHalfIn*2+4.2}
-                      onFocus={e=>e.currentTarget.select()}
-                      onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
-                      onBlur={e=>{const raw=e.currentTarget.value.trim(),n=Number(raw);
-                        const committed=Math.min(max,Math.max(min,raw!==''&&Number.isFinite(n)?n:stationIn));
-                        e.currentTarget.value=String(Number(committed.toFixed(2)));
-                        update({positionInches:committed});}}/>
+                    :<label>Door center from wall start (in)<ScreenDoorCenterInput
+                      key={run.id+':'+entryIndex} value={stationIn} min={min} max={max}
+                      disabled={length*12<doorHalfIn*2+4.2}
+                      onCommit={positionInches=>update({positionInches})}/>
                     </label>}
                   <label>Door type<select value={choice.kind??'single'} onChange={e=>update({kind:e.target.value as 'single'|'french'})}>
                     <option value="single">Single · 36″ × 80″</option><option value="french">French pair · 72″ × 80″</option>
@@ -253,6 +293,8 @@ function ScreenWallEntryControls({project,runs,active,bottom,onChange}:{
                       {entryIndex>0&&<button type="button" className="ghost-btn small-btn" onClick={()=>updateScreenDoor(run.id,{additionalEntries:extraEntries.filter((_,i)=>i!==entryIndex-1)})}>Remove entry {entryIndex+1}</button>}
                     </fieldset>;
                   })}
+                  {planned.doorBlocked&&Math.min(run.topFrom,run.topTo)-bottom<80/12+.08&&
+                    <p role="alert">This wall is only {((Math.min(run.topFrom,run.topTo)-bottom)*12).toFixed(1)} in clear at its low end. An 80 in PCA door needs at least 81 in clearance. Raise the cover or remove this door; the wall stays visible while you adjust it.</p>}
                   {planned.doorBlocked&&<p role="alert">An entry overlaps another opening or exceeds the wall clearance. Adjust its type or center.</p>}
                   <button type="button" className="ghost-btn small-btn" disabled={nextStation===null||planned.doorBlocked}
                     onClick={()=>{if(nextStation!==null)updateScreenDoor(run.id,{additionalEntries:[...extraEntries,{enabled:true,kind:'single',positionInches:nextStation*12}]});}}>Add another entry</button>

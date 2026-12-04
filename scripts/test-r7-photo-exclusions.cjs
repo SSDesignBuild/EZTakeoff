@@ -51,6 +51,13 @@ const part=photoHouse.splitHouseSection(generated,.60);part.sections[1].keep=fal
 assert.deepEqual(photoHouse.retainedSections(part),[{from:0,to:.6}]);
 const triangle=outlineExclusion([{x:.2,y:.2},{x:.7,y:.2},{x:.2,y:.7}],'Vegetation');
 assert.ok(isExcludedPhotoPoint({x:.25,y:.25},[triangle]));assert.ok(!isExcludedPhotoPoint({x:.65,y:.65},[triangle]));
+const acForeground=outlineExclusion([{x:.73,y:.58},{x:.92,y:.58},{x:.92,y:.87},{x:.73,y:.87}],'AC unit');
+const foregroundHouse={...generated,foregroundObjects:[acForeground]};
+assert.deepEqual(photoHouse.readPhotoHouse(JSON.stringify(foregroundHouse)),foregroundHouse);
+assert.equal(photoHouse.readPhotoHouse({...generated,foregroundObjects:[{...acForeground,kind:'Protected area'}]}),null);
+assert.equal(photoHouse.readPhotoHouse({...generated,foregroundObjects:Array(13).fill(acForeground)}),null);
+const foregroundMask=load('src/lib/housePhotoFacade').photoRemovalMask(100,100,[acForeground]);
+assert.equal(foregroundMask[70*100+80],1);assert.equal(foregroundMask[20*100+80],0);
 const cut=photoHouse.openingMask(generated,generated.openings[0].box);
 assert.equal(photoHouse.retainedOpenings({...generated,exclusions:[cut]}).length,generated.openings.length-1);
 assert.throws(()=>photoHouse.splitHouseSection(part,.601));
@@ -61,9 +68,52 @@ const priced=createEstimateHandoff({...p,values:photoValues});assert.deepEqual(p
 assert.equal(photoHouse.readPhotoHouse({...part,sections:[{end:.4,keep:true}]}),null);
 console.log('PASS photo-derived gable, facade openings, exterior footprint, selective geometry removal, polygon masks, private handoff and unchanged material quantities.');
 
-const {houseMeshes,roofTrimSegments}=load('src/components/visual3d/PhotoHouse3D');
+const {houseMeshes,roofTrimSegments,gutterSegments,downspoutSegments}=load('src/components/visual3d/PhotoHouse3D');
 const front=[{x:.25,y:.2},{x:.75,y:.2},{x:.75,y:.8},{x:.25,y:.8}];
 const model={...generated,quad:front,sections:[{end:.5,keep:true},{end:1,keep:true}]};
+{
+ const inset={...model,roof:'hip',roofMaterial:'metal',rise:3,openings:[],gutters:true,downspouts:[.2,.8],eaveOverhangFt:1.2,trimColor:'#e6e4de',sections:[{end:.5,keep:true},{end:1,keep:true,frontOffsetFt:3.5,depthFt:18}]};
+ assert.deepEqual(photoHouse.readPhotoHouse(JSON.stringify(inset)),inset);
+ const placed=photoHouse.housePlacement(inset,makeModel(p.values));
+ assert.ok(Math.hypot(placed.footprints[1][0].x-placed.point(.5,3.5).x,placed.footprints[1][0].y-placed.point(.5,3.5).y)<1e-8);
+ assert.ok(Math.hypot(placed.footprints[1][2].x-placed.point(1,21.5).x,placed.footprints[1][2].y-placed.point(1,21.5).y)<1e-8);
+ const selected={...inset,attachmentStation:.75},aligned=photoHouse.housePlacement(selected,makeModel(p.values)),deckEdge=makeModel(p.values).edgeSegments.find(e=>e.index===inset.edge);
+ const contact=aligned.point(.75,3.5);
+ assert.ok(Math.hypot(contact.x-(deckEdge.start.x+deckEdge.end.x)/2,contact.y-(deckEdge.start.y+deckEdge.end.y)/2)<1e-8,
+  'The selected recessed facade, not its hidden reference plane, must touch the deck attachment edge');
+ assert.equal(photoHouse.retainedOpenings({...inset,openings:[{kind:'window',keep:true,box:{left:.45,right:.55,top:.2,bottom:.6}}]}).length,0,
+  'An opening cannot cross two facade planes with different setbacks');
+ for(const sign of [-1,1]){
+  const mesh=houseMeshes(inset,sign),fronts=mesh.front.getAttribute('position'),roofs=mesh.roof.getAttribute('position');
+  for(let i=0;i<fronts.count;i++){
+   const x=fronts.getX(i),z=fronts.getZ(i)*sign;
+   assert.ok(Math.abs(z)<1e-5||Math.abs(z-3.5)<1e-5);
+   if(x<inset.width*.5-1e-5)assert.ok(Math.abs(z)<1e-5);
+   if(x>inset.width*.5+1e-5)assert.ok(Math.abs(z-3.5)<1e-5);
+  }
+  const leftRoof=[],rightRoof=[];
+  for(let i=0;i<roofs.count;i++)(roofs.getX(i)<inset.width*.5-1e-5?leftRoof:rightRoof).push(roofs.getZ(i)*sign);
+  assert.ok(Math.min(...leftRoof)<-1&&Math.max(...leftRoof)>inset.depth+1,
+   'Overhead roof covers the original front-to-back section');
+  assert.ok(Math.min(...rightRoof)<3.5&&Math.max(...rightRoof)>21.5,
+   'Overhead roof covers the recessed front and measured rear of the second section');
+  const sideWalls=mesh.walls.getAttribute('position'),rightEnd=[];
+  for(let i=0;i<sideWalls.count;i++)if(Math.abs(sideWalls.getX(i)-inset.width)<1e-5)rightEnd.push(sideWalls.getZ(i)*sign);
+  assert.ok(rightEnd.some(z=>Math.abs(z-3.5)<1e-5)&&rightEnd.some(z=>Math.abs(z-21.5)<1e-5),
+   'Right elevation spans the recessed front to the measured back wall');
+  assert.ok(mesh.soffit.getAttribute('position').count>=12,'Real soffits must span both retained eaves');
+  const gutters=gutterSegments(inset,sign),pipes=downspoutSegments(inset,sign);
+  assert.equal(gutters.length,2);assert.equal(pipes.length,4);
+  assert.ok(Math.abs(gutters[1][0][2]-sign*(3.5-1.2))<1e-6);
+  assert.ok(pipes.every(([a,b])=>a.every(Number.isFinite)&&b.every(Number.isFinite)));
+  assert.ok(roofTrimSegments(inset,sign).some(([a])=>a[2]*sign>20));
+  Object.values(mesh).forEach(geometry=>geometry.dispose());
+ }
+ assert.equal(gutterSegments({...inset,roof:'gable-end'},-1).length,0,'A front gable rake is not a gutter eave');
+ for(const invalid of [{sections:[{end:1,keep:true,frontOffsetFt:-1}]},{sections:[{end:1,keep:true,frontOffsetFt:41}]},{downspouts:[-0.1]},{eaveOverhangFt:5},{trimColor:'white'}])
+  assert.equal(photoHouse.readPhotoHouse({...inset,...invalid}),null);
+ console.log('PASS measured inset sections change 3D shell, soffit, drainage, plan footprint and opening eligibility on both house orientations.');
+}
 for(const end of ['left','right']){
  const farX=end==='left'?.08:.92;
  const side={end,farEave:{x:farX,y:.28},farBase:{x:farX,y:.73}};

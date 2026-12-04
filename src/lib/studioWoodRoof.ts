@@ -90,7 +90,7 @@ export function planStudioWoodRoof(project:Pick<ConsultationProject,'values'|'co
  if(c.base==='deck'){
   const tier=values.woodDeckTier==='lower'?'lower':'main',deck=tier==='lower'?buildLowerTierDeckModel(values):buildDeckModel(values);
   if(!deck)return {values,model:null,issues:['Selected lower deck tier does not exist. Select an actual support surface.']};
-  stairs=deck.stairPlacements;polygon=deck.points;values.woodBaseY=Math.max(.35,Math.min(26,Number(tier==='lower'?values.lowerDeckHeight||values.deckHeight||5:values.deckHeight??5)));values.woodSurfaceSignature=JSON.stringify(['deck',tier,polygon,values.woodBaseY]);
+  stairs=deck.stairPlacements;polygon=deck.points;values.woodBaseY=Math.max(.35,Math.min(26,Number(tier==='lower'?(values.lowerDeckHeight??values.deckHeight??5):(values.deckHeight??5))));values.woodSurfaceSignature=JSON.stringify(['deck',tier,polygon,values.woodBaseY]);
  }else if(c.base==='concrete'){
   const plan=planSiteConcrete(values),area=plan.areas.find(a=>a.id===values.woodConcreteId);
   if(!area||!plan.canQuantify)return {values,model:null,issues:['Select a valid drawn concrete area for the wood structure. Existing slab bearing must be independently checked.']};

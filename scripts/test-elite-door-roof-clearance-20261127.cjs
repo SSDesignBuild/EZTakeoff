@@ -131,6 +131,14 @@ for(const hinge of ['left','right']){
 const low={id:'front',from:[0,0],to:[12,0],widthFt:12,bottomY:0,topFrom:6.5,topTo:6.5};
 assert.equal(makeDefaultEliteWallSections(low)[0].doorType,'none','Low roof must not auto-add an impossible door');
 assert.ok(eliteWallBlockingIssues(low,[createSunroomSection(0,{width:12,height:6.5,doorType:'single',transomType:'none'})])
- .some(issue=>issue.includes('door head exceeds')),'Explicit impossible door retains settings and blocks its invalid render');
+ .some(issue=>issue.includes('door head exceeds')),'Explicit impossible door retains settings and blocks its invalid quote');
+const impossibleSection=createSunroomSection(0,{width:12,height:6.5,doorType:'single',transomType:'none'});
+const lowMeshes=renderedMeshes(React.createElement(EliteAddARoomWall3D,{run:low,sections:[impossibleSection],
+ settings:defaultEliteSunroomSettings()}));
+assert.ok(lowMeshes.some(mesh=>mesh.name.includes('glazed')||mesh.name.includes('window')||mesh.name.includes('panel')),
+ 'An invalid door head preserves the measured sunroom wall instead of hiding its whole front face');
+assert.equal(lowMeshes.some(mesh=>mesh.name.includes('full-view-door-leaf')),false,
+ 'Do not draw an 80 in door into a 6.5 ft opening');
+dispose(lowMeshes);
 console.log(`PASS ${cases} actual solid-cover mesh configurations, ${vertices} roof-checked vertices, ${receivers} clear receivers and ${doors} joined Prime door variants`);
 module.exports={load,renderedMeshes};

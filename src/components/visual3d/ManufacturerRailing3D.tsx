@@ -25,6 +25,7 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
     levelBays:railBays,stairs,drinkPieces}=planConstructionRailing(model,values,deckHeight,{center,enclosureWalls,omitLevel:screenIntegrated});
   const finish=String(values.railingColor??style.colors[0]);
   const color=colors[style.colors.includes(finish)?finish:style.colors[0]]??'#292c30';
+  const railMetal=metallic?.12:0,railRoughness=.84;
   const yTop=deckHeight+height,yBottom=deckHeight+.28;
   const hideCap=drink||['flush-top','flush-drink'].includes(String(values.railingPostTermination));
   const edgeMap=new Map(model.edgeSegments.map((edge)=>[edge.index,edge]));
@@ -42,13 +43,13 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
       const at=(t:number):P2=>[from[0]+(to[0]-from[0])*t,from[1]+(to[1]-from[1])*t];
       const isGlass=infill==='glass';
       return <group key={'railing-'+index}>
-        <Beam start={railFrom} end={railTo} height={yBottom} thickness={wooden ? 1.5/12 : .11} depth={wooden ? 3.5/12 : .13} color={color} metalness={metallic ? .64 : 0}/>
-        <Beam start={railFrom} end={railTo} height={drink?yTop+.0285-topThick/2:yTop-.13} thickness={topThick} depth={topWidth} color={color} metalness={metallic ? .68 : 0}/>
+        <Beam start={railFrom} end={railTo} height={yBottom} thickness={wooden ? 1.5/12 : .11} depth={wooden ? 3.5/12 : .13} color={color} metalness={railMetal} roughness={railRoughness}/>
+        <Beam start={railFrom} end={railTo} height={drink?yTop+.0285-topThick/2:yTop-.13} thickness={topThick} depth={topWidth} color={color} metalness={railMetal} roughness={railRoughness}/>
         {style.geometry==='ire-classic'&&<>
-          <Beam start={railFrom} end={railTo} height={yTop+.025} thickness={.055} depth={topWidth+.045} color={color} metalness={.7}/>
-          <Beam start={railFrom} end={railTo} height={yTop-.26} thickness={.045} depth={topWidth*.72} color={color} metalness={.7}/>
+          <Beam start={railFrom} end={railTo} height={yTop+.025} thickness={.055} depth={topWidth+.045} color={color} metalness={railMetal} roughness={railRoughness}/>
+          <Beam start={railFrom} end={railTo} height={yTop-.26} thickness={.045} depth={topWidth*.72} color={color} metalness={railMetal} roughness={railRoughness}/>
         </>}
-        {style.geometry==='ire-modern'&&<Beam start={railFrom} end={railTo} height={yTop+.045} thickness={.055} depth={topWidth+.018} color={color} metalness={.7}/>}
+        {style.geometry==='ire-modern'&&<Beam start={railFrom} end={railTo} height={yTop+.045} thickness={.055} depth={topWidth+.018} color={color} metalness={railMetal} roughness={railRoughness}/>}
 
         {!drink&&(style.family==='pvc'||style.family==='composite'||style.family==='vinyl')&&<>
           <Beam start={railFrom} end={railTo} height={yTop+.065} thickness={.055} depth={topWidth+.07} color={color}/>
@@ -61,12 +62,12 @@ export function ManufacturerRailing3D({model,values,center,deckHeight,screenInte
           if(run.supports[i]||postKeys.has(key))return null;postKeys.add(key);
           return <group key={'railing-post-'+i}>
             <Block position={[p[0],deckHeight+(height+.0285)/2,p[1]]}
-              size={[postWidth,height+.0285,postWidth]} color={color} metalness={metallic ? .65 : .025}/>
+              size={[postWidth,height+.0285,postWidth]} color={color} metalness={railMetal} roughness={railRoughness}/>
             {structuralScrewAllowancePerRailPost(values)>0&&[.055,.12].map(y=><mesh key={y} name="rail-post-VersaLOK-allowance-symbol" position={[p[0]+postWidth/2+.006,deckHeight+y,p[1]]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[.028,.028,.012,12]}/><meshStandardMaterial color="#686d70" metalness={.7}/></mesh>)}
             {!hideCap&&!lightCapPostKeys?.has(key)&&<Block position={[p[0],yTop+.06,p[1]]}
-              size={[postWidth+.045,.085,postWidth+.045]} color={color} metalness={metallic ? .66 : 0}/>}
+              size={[postWidth+.045,.085,postWidth+.045]} color={color} metalness={railMetal} roughness={railRoughness}/>}
             {!wooden&&<Block position={[p[0],deckHeight+.13,p[1]]}
-              size={[postWidth+.06,.135,postWidth+.06]} color={color} metalness={metallic ? .6 : 0}/>}
+              size={[postWidth+.06,.135,postWidth+.06]} color={color} metalness={railMetal} roughness={railRoughness}/>}
           </group>;
         })}
         {isGlass&&<mesh position={[(railFrom[0]+railTo[0])/2,deckHeight+height/2+.04,(railFrom[1]+railTo[1])/2]}

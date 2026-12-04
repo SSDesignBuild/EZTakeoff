@@ -64,7 +64,7 @@ const text=(value:unknown,fallback='')=>String(value??fallback);
 export function finishDockRailProduct(values:FinishDockValues){
   if(typeof values.railingVisualId==='string')return getRailVisualProduct(values.railingVisualId);
   const type=text(values.railingType,'aluminum');
-  if(type==='wood')return getRailVisualProduct(values.spindleType==='black-round'?'sns-wood-round':'sns-wood-pickets');
+  if(type==='wood')return getRailVisualProduct('sns-wood-pickets');
   if(type.includes('vinyl')||type==='vinyl-composite')return getRailVisualProduct('tt-statement');
   return getRailVisualProduct(values.railingTopProfile==='modern'?'tt-ire-modern':
     values.railingTopProfile==='drink'?'tt-ire-drink':'tt-ire-classic');
@@ -79,11 +79,7 @@ export function finishDockCategoryTabs(category:FinishDockCategory):FinishDockTa
   if(category==='cover')return [
     {id:'cover-style',label:'Patio cover',category,mode:'style'},
   ];
-  if(category==='concrete')return [
-    {id:'concrete-style',label:'Concrete style',category,mode:'style'},
-    {id:'concrete-color',label:'Concrete color',category,mode:'color'},
-    {id:'concrete-border',label:'Concrete borders',category,mode:'border'},
-  ];
+  if(category==='concrete')return [{id:'concrete',label:'Concrete',category,mode:'style'}];
   return [tab(category)];
 }
 
@@ -106,9 +102,6 @@ export function getFinishDockTabs(project:ConsultationProject):FinishDockTab[] {
   if(stairs)result.push(tab('stairs'));
   if(tiers.some(model=>model.fasciaLf>0))result.push(tab('fascia'));
   if(stairs)result.push(tab('risers'));
-  const rail=finishDockRailProduct(project.values);
-  if(railing&&(rail.geometry.includes('drink')||flag(project.values.drinkRail)))
-    result.push(tab('drink-rail'));
   if(railing)result.push(...finishDockCategoryTabs('railing'));
   if(project.coverFamily!=='none'){
     result.push(...finishDockCategoryTabs('cover'));
@@ -225,11 +218,11 @@ export function changeRailingFinishStyle(values:FinishDockValues,id:string):Fini
     railingTopProfile:style.geometry==='ire-modern'?'modern':style.geometry==='ire-drink'?'drink':'classic',
     railingColor:style.colors.includes(selectedColor)?selectedColor:style.colors[0],
     railingInfill:style.infills.includes(selectedInfill)?selectedInfill:style.infills[0],
+    railingMaxPanelFt:String(Math.min(Number(values.railingMaxPanelFt??8),style.maxPanelFt??6)),
     drinkRail:drink,
     ...(drink?{railingPostTermination:'flush-drink',railingPostCap:'none'}:
       values.railingPostTermination==='flush-drink'?{railingPostTermination:'at-top',railingPostCap:'standard'}:{}),
-    spindleType:style.geometry==='wood-round-aluminum'?'black-round':
-      style.geometry==='wood-picket'?'wood-pickets':values.spindleType,
+    spindleType:style.family==='wood'?(style.infills.includes(selectedInfill)&&selectedInfill==='round-black'?'black-round':'wood'):values.spindleType,
   };
 }
 

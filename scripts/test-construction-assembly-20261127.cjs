@@ -168,9 +168,17 @@ for(const [mainRail,lowerRail,custom] of [['wood','wood',true],['aluminum','wood
  const topConnections=assembly.connections.filter(c=>c.kind==='stringer-to-rim');
  assert.ok(topConnections.some(c=>c.tierId==='M')&&topConnections.some(c=>c.tierId==='L'),'Fixture exercises actual stair tops on both tiers');
  assert.equal(topConnections.length,assembly.parts.filter(p=>p.kind==='stair-stringer').length);
- assert.ok(topConnections.every(c=>c.hardware.length===1&&c.hardware[0].name==='Stringer top connection allowance'&&c.hardware[0].quantity===1&&c.holePattern===null));
- assert.equal(order.materials.find(m=>m.name==='Stringer top connection allowance').quantity,topConnections.length,'One purchased connection allowance per installed stringer');
- assert.ok(assembly.notes.some(n=>n.includes('Order-only hardware allowances without individual coordinates')));
+ const supportedTops=topConnections.filter(c=>c.partIds.length===2);
+ assert.ok(supportedTops.length>0&&supportedTops.length<topConnections.length,'Fixture exercises both approved header contact and unsupported top');
+ assert.ok(supportedTops.every(c=>c.hardware.length===2&&c.hardware[0].name.includes('LSCZ')&&
+   c.hardware[0].quantity===1&&c.hardware[1].name.includes('SD9112R100')&&
+   c.hardware[1].quantity===17&&c.holePattern===null));
+ assert.ok(topConnections.filter(c=>c.partIds.length===1).every(c=>c.hardware.length===0),
+   'A top with no modeled carrying header does not create an invented connector purchase');
+ assert.equal(order.materials.find(m=>m.name.includes('LSCZ adjustable stair-stringer connector')).quantity,supportedTops.length,
+   'One named manufacturer connector per installed stringer with modeled header contact');
+ assert.equal(order.materials.find(m=>m.name.includes('SD9112R100')).quantity,supportedTops.length*17);
+ assert.ok(assembly.notes.some(n=>n.includes('Order-only hardware without individual coordinates')));
  cases++;
 }
 const mixedFastenerValues={...ptMatch,pictureFrameCount:1,breakerBoardCount:1,borderSameBoard:false,

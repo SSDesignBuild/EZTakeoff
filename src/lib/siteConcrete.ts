@@ -9,27 +9,9 @@ import { clipDeckFace,subtractDeckFace,deckFaceArea,type DeckFacePoint } from '.
 type SiteValues=Record<string,string|number|boolean>;
 /** Existing drawn-slab allowance stays independent of S&S stair-pad ordering. */
 const SITE_CONCRETE_WASTE_FACTOR=1.05;
-export interface SlabCorner extends DeckPoint {
-  /** Signed distance in feet from the straight edge to its curved midpoint. */
-  bowFt?:number;
-}
-export function slabEdgePoint(a:SlabCorner,b:DeckPoint,t:number):DeckPoint {
-  const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
-  const offset=length?4*t*(1-t)*(a.bowFt??0)/length:0;
-  return {x:a.x+t*dx-offset*dy,y:a.y+t*dy+offset*dx};
-}
-export function slabOutline(corners:SlabCorner[]):DeckPoint[] {
-  return corners.flatMap((a,i)=>{
-    const b=corners[(i+1)%corners.length];
-    if(!a.bowFt||!Number.isFinite(a.bowFt))return [{x:a.x,y:a.y}];
-    const segments=Math.min(128,Math.max(8,Math.ceil(Math.sqrt(Math.abs(a.bowFt)*1024))));
-    return Array.from({length:segments},(_,j)=>slabEdgePoint(a,b,j/segments));
-  });
-}
-export function translateSlabCorners(corners:readonly SlabCorner[],axis:'x'|'y',originFt:number):SlabCorner[] {
-  const delta=originFt-Math.min(...corners.map(point=>point[axis]));
-  return corners.map(point=>({...point,[axis]:point[axis]+delta}));
-}
+import { slabOutline, slabEdgeLength, maxSlabCornerRoundFt, type SlabCorner } from './siteConcreteOutline';
+export * from './siteConcreteOutline';
+
 export interface SiteConcreteArea extends ConcreteAppearanceSelection {
   id:string;
   name:string;
@@ -38,8 +20,21 @@ export interface SiteConcreteArea extends ConcreteAppearanceSelection {
   thicknessIn:number;
   /** Top of slab relative to the scene's grade datum. */
   elevationFt:number;
+  wireMesh?:boolean;
+  fiberMesh?:boolean;
+  gravelBaseIn?:number;
+  mixPsi?:4000|4500|5000;
 }
 export interface SiteConcreteAreaPlan extends SiteConcreteArea {
+  /** Editable stations; points below remain the shared sampled surface. */
+  setoutCorners:SlabCorner[];
+  wireMesh:boolean;
+  fiberMesh:boolean;
+  gravelBaseIn:number;
+  mixPsi:4000|4500|5000;
+  wireMeshSqFt:number;
+  fiberMeshCuYd:number;
+  gravelCuYd:number;
   areaSqFt:number;
   perimeterFt:number;
   volumeCuFt:number;
@@ -75,6 +70,8 @@ export interface SiteStairLanding extends StairLandingPlan {
 }
 export const DEFAULT_SITE_CONCRETE_THICKNESS_IN=4;
 export const DEFAULT_SITE_CONCRETE_ELEVATION_FT=.055;
+export const DEFAULT_SITE_CONCRETE_GRAVEL_BASE_IN=4;
+export const DEFAULT_SITE_CONCRETE_MIX_PSI:4000=4000;
 const EPS=1e-7;
 const cross=(a:DeckPoint,b:DeckPoint,c:DeckPoint)=>
   (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
@@ -110,12 +107,33 @@ export function validateSiteConcreteArea(area:SiteConcreteArea):string[]{
     return [name+': every corner must have finite feet coordinates within the site drawing range.'];
   if(area.points.some(p=>p.bowFt!==undefined&&(!Number.isFinite(p.bowFt)||Math.abs(p.bowFt)>1000)))
     return [name+': enter a finite curve offset within 1,000 feet.'];
+  if(area.points.some(p=>p.curveControl&&(!Number.isFinite(p.curveControl.x)||
+    !Number.isFinite(p.curveControl.y)||Math.abs(p.curveControl.x)>10000||Math.abs(p.curveControl.y)>10000)))
+    return [name+': every curve control must have finite feet coordinates within the site drawing range.'];
+  if(area.points.some(p=>p.roundFt!==undefined&&(!Number.isFinite(p.roundFt)||p.roundFt<0||p.roundFt>1000)))
+    return [name+': corner rounding must be a finite nonnegative distance within 1,000 feet.'];
   const points=slabOutline(openRing(area.points));
   const issues:string[]=[];
   if(!Number.isFinite(area.thicknessIn)||area.thicknessIn<=0||area.thicknessIn>60)
     issues.push(name+': slab thickness must be greater than zero and at most 60 inches.');
   if(!Number.isFinite(area.elevationFt)||Math.abs(area.elevationFt)>1000)
     issues.push(name+': top elevation must be finite and within 1,000 feet of grade.');
+  area.points.forEach((point,index)=>{
+    if((point.roundFt??0)>maxSlabCornerRoundFt(area.points,index)+EPS)
+      issues.push(name+': corner C'+(index+1)+' rounding must fit both neighboring edges.');
+    const next=area.points[(index+1)%area.points.length];
+    if((point.roundFt??0)+(next.roundFt??0)>.9*slabEdgeLength(point,next)+EPS)
+      issues.push(name+': corner rounding on edge '+(index+1)+' overlaps; shorten one or both trims.');
+  });
+  if(area.wireMesh!==undefined&&typeof area.wireMesh!=='boolean')
+    issues.push(name+': select whether wire mesh is included.');
+  if(area.fiberMesh!==undefined&&typeof area.fiberMesh!=='boolean')
+    issues.push(name+': select whether fiber mesh is included.');
+  if(area.gravelBaseIn!==undefined&&(!Number.isFinite(area.gravelBaseIn)||
+    area.gravelBaseIn<0||area.gravelBaseIn>24))
+    issues.push(name+': gravel base must be between 0 and 24 inches.');
+  if(area.mixPsi!==undefined&&![4000,4500,5000].includes(area.mixPsi))
+    issues.push(name+': select 4,000, 4,500 or 5,000 PSI concrete.');
   if(points.some((p,i)=>distance(p,points[(i+1)%points.length])<EPS))
     issues.push(name+': remove duplicate consecutive corners.');
   if(areaOf(points)<.01)issues.push(name+': the polygon must enclose at least 0.01 square feet.');
@@ -158,6 +176,10 @@ function readAreas(raw:unknown):{areas:SiteConcreteArea[];validAreas:SiteConcret
       points:record.points as DeckPoint[],
       thicknessIn:record.thicknessIn===undefined?DEFAULT_SITE_CONCRETE_THICKNESS_IN:record.thicknessIn as number,
       elevationFt:record.elevationFt===undefined?DEFAULT_SITE_CONCRETE_ELEVATION_FT:record.elevationFt as number,
+      ...(record.wireMesh!==undefined?{wireMesh:record.wireMesh as boolean}:{}),
+      ...(record.fiberMesh!==undefined?{fiberMesh:record.fiberMesh as boolean}:{}),
+      ...(record.gravelBaseIn!==undefined?{gravelBaseIn:record.gravelBaseIn as number}:{}),
+      ...(record.mixPsi!==undefined?{mixPsi:record.mixPsi as 4000|4500|5000}:{}),
       ...Object.fromEntries(['stampId','colorId','borderStampId','borderColorId']
         .filter(key=>typeof record[key]==='string').map(key=>[key,record[key]])),
       ...(record.borderWidthIn!==undefined?{borderWidthIn:record.borderWidthIn as number}:{}),
@@ -323,16 +345,17 @@ export function siteConcreteOverlapAreaSqFt(a:DeckPoint[],b:DeckPoint[]):number{
     subtotal+areaOf(clipConvex(first,second)),0),0);
 }
 
-function modelLandings(model:DeckModel,values:SiteValues,tier:'main'|'lower'):SiteStairLanding[]{
+function modelLandings(model:DeckModel,values:SiteValues,tier:'main'|'lower',surface:'bare-ground'|'site-plan'):SiteStairLanding[]{
   if(!model.stairCount)return [];
   return model.stairPlacements.flatMap((placement,index)=>{
     if(placement.edgeIndex===null)return [];
+    if(placement.destination?.kind!==(surface==='bare-ground'?'bare-ground-pad':'drawn-concrete'))return [];
     const frame=stairFlightFrame(model,placement,[0,0]);
     if(!frame)return [];
     const landing=planStairLandingForValues(frame.widthFt,values);
     if(!landing)return [];
-    const treads=Math.max(1,model.stairTreadsPerRun);
-    const run=treads*Math.max(.65,model.stairRunFt/treads);
+    const treads=Math.max(1,placement.destination?.treads??model.stairTreadsPerRun);
+    const run=treads*Math.max(.65,(placement.destination?.runFt??model.stairRunFt)/treads);
     const local=[[-landing.widthFt/2,run],[landing.widthFt/2,run],
       [landing.widthFt/2,run+landing.depthFt],[-landing.widthFt/2,run+landing.depthFt]];
     const points=local.map(([x,z])=>({
@@ -341,18 +364,22 @@ function modelLandings(model:DeckModel,values:SiteValues,tier:'main'|'lower'):Si
     }));
     return [{...landing,id:tier+'-stair-'+(index+1),
       name:(tier==='lower'?'Lower deck stair ':'Stair ')+(index+1),points,
-      elevationFt:DEFAULT_SITE_CONCRETE_ELEVATION_FT}];
+      elevationFt:placement.destination?.elevationFt??DEFAULT_SITE_CONCRETE_ELEVATION_FT}];
   });
 }
 /** Required landing footprints, whether supplied by auto pads or a drawn slab. */
-export function siteConcreteStairLandings(values:SiteValues):SiteStairLanding[]{
+export function siteConcreteStairLandings(values:SiteValues,surface:'bare-ground'|'site-plan'='bare-ground'):SiteStairLanding[]{
   const lower=buildLowerTierDeckModel(values);
-  return [...modelLandings(buildDeckModel(values),values,'main'),
-    ...(lower?modelLandings(lower,values,'lower'):[])];
+  return [...modelLandings(buildDeckModel(values),values,'main',surface),
+    ...(lower?modelLandings(lower,values,'lower',surface):[])];
 }
 export function planSiteConcrete(values:SiteValues):SiteConcretePlan{
   const parsed=readAreas(values.siteConcreteAreas),validationIssues=[...parsed.validationIssues],finishWarnings:string[]=[];
   const areas:SiteConcreteAreaPlan[]=parsed.validAreas.map(area=>{
+    const setoutCorners=parsed.areas.find(source=>source.id===area.id)?.points??area.points;
+    const wireMesh=area.wireMesh??true,fiberMesh=area.fiberMesh??true;
+    const gravelBaseIn=area.gravelBaseIn??DEFAULT_SITE_CONCRETE_GRAVEL_BASE_IN;
+    const mixPsi=area.mixPsi??DEFAULT_SITE_CONCRETE_MIX_PSI;
     const areaSqFt=areaOf(area.points),perimeterFt=area.points.reduce((sum,p,i)=>
       sum+distance(p,area.points[(i+1)%area.points.length]),0);
     const volumeCuFt=areaSqFt*area.thicknessIn/12,volumeCuYd=volumeCuFt/27;
@@ -366,7 +393,10 @@ export function planSiteConcrete(values:SiteValues):SiteConcretePlan{
       sourceUrls:Array.from(new Set([appearance.stamp.sourceUrl,appearance.color.sourceUrl,
         ...(appearance.borderWidthIn?[appearance.border.sourceUrl,appearance.borderColor.sourceUrl]:[])])),
       visualization:'Manufacturer-reference pattern illustration; approximate screen colors and surface relief.'};
-    return {...area,areaSqFt,perimeterFt,volumeCuFt,volumeCuYd,
+    return {...area,setoutCorners,wireMesh,fiberMesh,gravelBaseIn,mixPsi,
+      wireMeshSqFt:wireMesh?areaSqFt:0,fiberMeshCuYd:fiberMesh?volumeCuYd:0,
+      gravelCuYd:areaSqFt*gravelBaseIn/12/27,
+      areaSqFt,perimeterFt,volumeCuFt,volumeCuYd,
       wasteAdjustedCuYd:volumeCuYd*SITE_CONCRETE_WASTE_FACTOR,
       fieldFinishAreaSqFt:decorative.fieldAreaSqFt,borderFinishAreaSqFt:decorative.borderAreaSqFt,
       borderLengthFt:decorative.borderLengthFt,finish};
@@ -378,10 +408,16 @@ export function planSiteConcrete(values:SiteValues):SiteConcretePlan{
   }
   const surface=landingSurface(values.stairLandingSurface);
   if(surface==='bare-ground'||surface==='site-plan'){
-    const landings=siteConcreteStairLandings(values);
+    const landings=siteConcreteStairLandings(values,surface);
     const lower=buildLowerTierDeckModel(values);
+    if(surface==='site-plan')for(const [tierIndex,deck]of [buildDeckModel(values),...(lower?[lower]:[])].entries())
+      for(const [index,placement]of deck.stairPlacements.entries())
+        if(placement.destination?.kind==='unresolved')validationIssues.push(
+          (tierIndex?'Lower deck stair ':'Stair ')+(index+1)+
+          ' requires its full receiving landing footprint inside drawn concrete at the measured toe and top elevation. Move the stair or concrete area before exporting.');
     const drawnFlightCount=[buildDeckModel(values),...(lower?[lower]:[])].reduce((sum,deck)=>
-      sum+deck.stairPlacements.filter(placement=>placement.edgeIndex!==null&&placement.start&&placement.end).length,0);
+      sum+deck.stairPlacements.filter(placement=>placement.edgeIndex!==null&&placement.start&&placement.end&&
+        placement.destination?.kind===(surface==='bare-ground'?'bare-ground-pad':'drawn-concrete')).length,0);
     if(landings.length!==drawnFlightCount)
       validationIssues.push('One or more stair landing dimensions are invalid. Correct their width, depth or thickness before calculating concrete quantities.');
     if(surface==='bare-ground'){

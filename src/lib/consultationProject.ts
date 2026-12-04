@@ -49,10 +49,12 @@ export interface ConsultationProject {
   coverRoofColor?: CoverRoofColor;
   coverCeilingFinish?: CoverCeilingFinish;
   coverRoofStyle?: 'studio'|'gable';
-  /** Asphalt shingle overlay is permitted only on supported gable insulated roofs. */
-  coverRoofFinish?: 'panel'|'shingles';
+  /** Selected visual roof covering over Renaissance insulated panels. */
+  coverRoofFinish?: 'panel'|'shingles'|'metal';
   /** Approximate color for visualization; confirm the actual supplier shingle. */
   coverShingleColor?: string;
+  coverMetalStyle?: 'standing-seam'|'ribbed';
+  coverMetalColor?: string;
   coverShadePercent?: number;
   coverLouverAngle?: number;
   coverFraming?: 'standard'|'hd'|'wide'|'wide-insert';
@@ -71,7 +73,7 @@ export interface ConsultationProject {
   coverPrivacyWallGaps?: Partial<Record<ScreenDoorWall,0|2|4|6>>;
   /** Locate the selected privacy assembly on the deck-interior or exterior face. */
   coverPrivacyMount?: Partial<Record<ScreenDoorWall,'center'|'inside'|'outside'>>;
-  coverPrivacyMaterial?: Partial<Record<ScreenDoorWall,'aluminum'|'wood-1x6'>>;
+  coverPrivacyMaterial?: Partial<Record<ScreenDoorWall,'aluminum'|'wood-1x6'|'tc-1x5'>>;
   coverPrivacyWoodPostSize?: Partial<Record<ScreenDoorWall,'4x4'|'6x6'>>;
   coverPrivacyWoodBayFt?: Partial<Record<ScreenDoorWall,number>>;
   /** Candidate guard transition reference, bound to exact panel dimensions. */
@@ -144,7 +146,7 @@ export const makeConsultationProject = (id: string, preferences?:PreferenceValue
     railingVisualId:'tt-ire-modern',
     railingType:'aluminum',railingSystem:'timbertech-ire',
     railingTopProfile:'modern',railingColor:'black',railingInfill:'aluminum'},
-  coverFamily:'none',coverColor:'White',coverScreenColor:'match',coverRoofColor:'White',coverCeilingFinish:'White',coverRoofStyle:'studio',coverRoofFinish:'panel',coverShingleColor:'#4c4b49',coverShadePercent:65,coverLouverAngle:12,
+  coverFamily:'none',coverColor:'White',coverScreenColor:'match',coverRoofColor:'White',coverCeilingFinish:'White',coverRoofStyle:'studio',coverRoofFinish:'panel',coverShingleColor:'#4c4b49',coverMetalStyle:'standing-seam',coverMetalColor:'#57595b',coverShadePercent:65,coverLouverAngle:12,
   coverFraming:'standard',coverMount:'wall-attached',coverScreenStyle:'none',coverScreenFabric:'tuff',
   coverAccentEnd:'straight',coverTrussMount:'flush',coverScreenUprights:{front:2,left:1,right:1,rear:2},
   coverScreenRailTreatment:'integrated-kick',coverPrivacyWallGaps:{front:0,left:0,right:0,rear:0},
@@ -166,7 +168,8 @@ export const loadConsultations = (legacy=false): ConsultationProject[] => {
     if(!Array.isArray(stored))return [];
     return stored.filter(valid).map((p)=>({
       ...p,coverScreenColor:p.coverScreenColor??'match',coverRoofColor:p.coverRoofColor??'White',coverCeilingFinish:p.coverCeilingFinish??'White',
-      coverRoofStyle:p.coverRoofStyle??'studio',coverRoofFinish:p.coverRoofFinish==='shingles'?'shingles':'panel',coverShingleColor:p.coverShingleColor??'#4c4b49',coverShadePercent:p.coverShadePercent??65,
+      coverRoofStyle:p.coverRoofStyle??'studio',coverRoofFinish:p.coverRoofFinish==='shingles'||p.coverRoofFinish==='metal'?p.coverRoofFinish:'panel',coverShingleColor:p.coverShingleColor??'#4c4b49',
+      coverMetalStyle:p.coverMetalStyle==='ribbed'?'ribbed':'standing-seam',coverMetalColor:/^#[0-9a-f]{6}$/i.test(p.coverMetalColor??'')?p.coverMetalColor:'#57595b',coverShadePercent:p.coverShadePercent??65,
       coverLouverAngle:p.coverLouverAngle??12,
       coverFraming:p.coverFraming??'standard',coverMount:p.coverMount??'wall-attached',
       coverScreenStyle:p.coverScreenStyle==='lumino-sunroom'?'none':(p.coverScreenStyle??'none'),

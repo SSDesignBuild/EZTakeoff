@@ -7,24 +7,25 @@
 export interface StairSideFasciaPoint {runFt:number;riseFt:number;}
 export function planStraightStairFascia(input:{
   treadDepthFt:number;treads:number;riseFt:number;heightFt:number;
-  boardFaceFt?:number;
+  boardFaceFt?:number;destinationFt?:number;
 }):StairSideFasciaPoint[] {
   const {treadDepthFt,treads,riseFt,heightFt}=input;
   const faceFt=input.boardFaceFt??1; // 12-inch manufacturer fascia stock face
   if([treadDepthFt,treads,riseFt,heightFt,faceFt].some(n=>!Number.isFinite(n))||
     treadDepthFt<=0||treads<=0||riseFt<=0||heightFt<=0||faceFt<=0)return [];
   const run=treads*treadDepthFt;
+  const floorFt=input.destinationFt??0;
   // Continuous straight fascia edge sits above every tread nosing.
   // Previously it was one full rise below the corner at each step.
-  const upperStart=Math.max(.15,heightFt);
-  const upperEnd=Math.max(.15,heightFt-treads*riseFt);
+  const upperStart=Math.max(floorFt+.15,heightFt);
+  const upperEnd=Math.max(floorFt+.15,heightFt-treads*riseFt);
   // A 12-in face is measured PERPENDICULAR to a diagonal board, not as
   // a 12-in vertical world-space box. An extra ripped lower strip may be
   // necessary to hide the structural stringer's underside (computed below).
   const slope=(upperEnd-upperStart)/run;
   const verticalDrop=faceFt*Math.sqrt(1+slope*slope);
-  const lowerStart=Math.max(.025,upperStart-verticalDrop);
-  const lowerEnd=Math.max(.025,upperEnd-verticalDrop);
+  const lowerStart=Math.max(floorFt+.025,upperStart-verticalDrop);
+  const lowerEnd=Math.max(floorFt+.025,upperEnd-verticalDrop);
   return [
     {runFt:0,riseFt:upperStart},
     {runFt:run,riseFt:upperEnd},
@@ -44,13 +45,14 @@ export function planStraightStairFascia(input:{
  */
 export function planProfiledStairFascia(input:{
   treadDepthFt:number;treads:number;riseFt:number;heightFt:number;
-  nosingFt?:number;boardFaceFt?:number;
+  nosingFt?:number;boardFaceFt?:number;destinationFt?:number;
 }):StairSideFasciaPoint[]{
  const {treadDepthFt,riseFt,heightFt}=input;
  const count=Math.round(input.treads);
  if(![treadDepthFt,riseFt,heightFt,input.treads].every(Number.isFinite)||
    treadDepthFt<=0||riseFt<=0||heightFt<=0||count<1)return [];
  const nose=Math.max(0,Math.min(.125,Number(input.nosingFt??0)));
+ const floorFt=input.destinationFt??0;
  const outline:StairSideFasciaPoint[]=[];
  const upper=(step:number)=>heightFt-step*riseFt;
  outline.push({runFt:0,riseFt:upper(1)});
@@ -63,8 +65,8 @@ export function planProfiledStairFascia(input:{
  // to the toe, with both sides sharing the exact same cut coordinates.
  const slope=riseFt/treadDepthFt;
  const lower0=heightFt+slope*nose-(input.boardFaceFt??1)*Math.sqrt(1+slope*slope);
- const end=Math.max(0,lower0-slope*(count*treadDepthFt+nose));
- const start=Math.max(0,lower0);
+ const end=Math.max(floorFt,lower0-slope*(count*treadDepthFt+nose));
+ const start=Math.max(floorFt,lower0);
  outline.push({runFt:count*treadDepthFt+nose,riseFt:end});
  outline.push({runFt:0,riseFt:start});
  return outline;
@@ -72,7 +74,7 @@ export function planProfiledStairFascia(input:{
 
 export function planStairSideFascia(input:{
   treadDepthFt:number;treads:number;riseFt:number;heightFt:number;
-  style:'profiled'|'straight';nosingFt?:number;boardFaceFt?:number;treadThicknessFt?:number;boardThicknessIn?:number;
+  style:'profiled'|'straight';nosingFt?:number;boardFaceFt?:number;treadThicknessFt?:number;boardThicknessIn?:number;destinationFt?:number;
 }):StairSideFasciaPoint[]{
  return input.style==='straight'?planStraightStairFascia(input):
   planProfiledStairFascia(input);
@@ -119,7 +121,7 @@ export interface StairFasciaCoverage {
  */
 export function planStairFasciaCoverage(input:{
  treadDepthFt:number;treads:number;riseFt:number;heightFt:number;
- style:'profiled'|'straight';nosingFt?:number;boardFaceFt?:number;treadThicknessFt?:number;boardThicknessIn?:number;
+ style:'profiled'|'straight';nosingFt?:number;boardFaceFt?:number;treadThicknessFt?:number;boardThicknessIn?:number;destinationFt?:number;
 }):StairFasciaCoverage{
  const main=planStairSideFascia(input);
  const empty:StairFasciaCoverage={
@@ -128,6 +130,7 @@ export function planStairFasciaCoverage(input:{
  };
  if(!main.length)return empty;
  const {treadDepthFt,riseFt,heightFt}=input;
+ const floorFt=input.destinationFt??0;
  const slope=riseFt/treadDepthFt;
  const run=input.treads*treadDepthFt;
  const boardEnd=main[main.length-2].runFt;
@@ -139,9 +142,9 @@ export function planStairFasciaCoverage(input:{
  const structuralStart=heightFt-(input.treadThicknessFt??1/12)-(11.25/12)*Math.hypot(1,slope);
  const desiredStart=structuralStart-.03;
  const topAt=(x:number)=>boardLowerStart+(boardLowerEnd-boardLowerStart)*x/boardEnd;
- const bottomAt=(x:number)=>Math.max(0,desiredStart-slope*Math.min(x,run));
+ const bottomAt=(x:number)=>Math.max(floorFt,desiredStart-slope*Math.min(x,run));
  const diff=(x:number)=>topAt(x)-bottomAt(x);
- const stations=[0,Math.max(0,Math.min(boardEnd,desiredStart/slope)),Math.min(run,boardEnd),boardEnd]
+ const stations=[0,Math.max(0,Math.min(boardEnd,(desiredStart-floorFt)/slope)),Math.min(run,boardEnd),boardEnd]
   .sort((a,b)=>a-b).filter((x,i,all)=>i===0||x-all[i-1]>1e-9);
  const breaks:number[]=[stations[0]];
  for(let i=1;i<stations.length;i++){

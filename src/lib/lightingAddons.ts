@@ -1,6 +1,7 @@
 import {lightingOrder,TIMBERTECH_ORDER_GUIDE} from './timberTechOrder';
 import {fixtureCustomPosition,PATIO_FAN_DIAMETERS_IN,readPatioFanDiameterIn,studioRoofPanelLayout,type PatioFanDiameterIn} from './studioOverheadLayout';
 import {buildDeckModel,buildLowerTierDeckModel,type DeckModel} from './deckModel';
+import {lowerTierEffectiveValues,lowerTierSelectionIssues} from './lowerTierSelection';
 import type {ConsultationProject} from './consultationProject';
 import type {MaterialItem} from './types';
 import {getRailVisualProduct,getDeckVisualProduct,getCoverVisualProduct,type RailVisualProduct} from '../data/visualCatalog';
@@ -193,8 +194,21 @@ function compatibility(values:Values,product:LightingProduct):string|undefined {
   return undefined;
 }
 export function getLightingOptions(project:ConsultationProject,category:LightingCategory):LightingOption[] {
+  const values=project.values,settings=readLightingSettings(values);
+  const lower=buildLowerTierDeckModel(values),lowerValues=lower?lowerTierEffectiveValues(values):null;
+  const lowerIssues=lowerTierSelectionIssues(values);
+  const relevant:ReadonlyArray<{tier:LightingTier;values:Values}>=[
+    ...(settings.lightingTier!=='lower'?[{tier:'main' as const,values}]:[]),
+    ...(lowerValues&&settings.lightingTier!=='main'?[{tier:'lower' as const,values:lowerValues}]:[]),
+  ];
   return [{id:'none',label:'None',enabled:true},...lightingProducts.filter(p=>p.category===category)
-    .map(p=>{const reason=compatibility(project.values,p);return {id:p.id,label:p.label,enabled:!reason,...(reason?{reason}:{})};})];
+    .map(p=>{const reason=relevant.map(({tier,values:tierValues})=>{
+      const pending=tier==='lower'&&(category==='post'||category==='post-cap'
+        ?lowerIssues.some(issue=>issue.includes('railing type')):
+        lowerIssues.some(issue=>issue.includes('decking family')));
+      return pending?'Select the actual lower deck/rail finish before choosing its lights.':
+        compatibility(tierValues,p);
+    }).find(Boolean);return {id:p.id,label:p.label,enabled:!reason,...(reason?{reason}:{})};})];
 }
 export function getOverheadAddonAvailability(project:ConsultationProject){
   const available=project.coverFamily!=='none'&&['solid-studio','solid-truss-ends','full-trusses'].includes(getCoverVisualProduct(project.coverFamily).family);
@@ -447,38 +461,48 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
   const values=project.values,settings=readLightingSettings(values),fixtures:LightingFixture[]=[],issues:string[]=[],notes:string[]=[];
   const requestedCounts=blankCounts(),placedCounts=blankCounts();
   const main=buildDeckModel(values),lower=buildLowerTierDeckModel(values);
-  const tiers:Array<{model:DeckModel;tier:LightingTier;height:number;integrated:boolean}>=[
-    {model:visibleEnclosureRailModel(main,project,height(values)),tier:'main',height:height(values),integrated:false},
-    ...(lower?[{model:visibleEnclosureRailModel(lower,project,height(values,true),true),tier:'lower' as const,height:height(values,true),integrated:false}]:[]),
+  const lowerValues=lower?lowerTierEffectiveValues(values):null;
+  const lowerIssues=lowerTierSelectionIssues(values);
+  const tiers:Array<{model:DeckModel;tier:LightingTier;height:number;integrated:boolean;values:Values}>=[
+    {model:visibleEnclosureRailModel(main,project,height(values)),tier:'main',height:height(values),integrated:false,values},
+    ...(lower&&lowerValues?[{model:visibleEnclosureRailModel(lower,project,height(values,true),true),tier:'lower' as const,height:height(values,true),integrated:false,values:lowerValues}]:[]),
   ];
-  const selected=(id:string,category:LightingCategory):LightingProduct|null=>{
+  const selected=(id:string,category:LightingCategory,tierValues:Values,tier:LightingTier):LightingProduct|null=>{
     if(id==='none')return null;
+    if(tier==='lower'&&(category==='post'||category==='post-cap'
+      ?lowerIssues.some(issue=>issue.includes('railing type')):
+      lowerIssues.some(issue=>issue.includes('decking family')))){
+      issues.push('Lower '+category+' lighting cannot be placed until its actual lower deck/rail finish is selected.');
+      return null;
+    }
     const product=getLightingProduct(id);
     if(!product||product.category!==category){issues.push('Unrecognized '+category+' lighting choice is retained for review.');return null;}
-    const reason=compatibility(values,product);if(reason){issues.push(product.label+': '+reason);return null;}
+    const reason=compatibility(tierValues,product);if(reason){issues.push(tier+' '+product.label+': '+reason);return null;}
     return product;
-  };
-  const post=selected(settings.lightingPostFixture,'post'),cap=selected(settings.lightingPostCapFixture,'post-cap');
-  const riser=selected(settings.lightingStairFixture,'stair'),deck=selected(settings.lightingDeckFixture,'deck');
-  const add=(product:LightingProduct,tier:LightingTier,extra:Omit<LightingFixture,'category'|'productId'|'label'|'tier'|'finish'|'sourceUrl'|'geometryFidelity'>)=>{
-    const finish=fixtureFinish(product,values);
-    const orderSku=lightingOrder(product.id,finish,railStyle(values).postWidthIn)?.sku;
-    fixtures.push({...extra,category:product.category,productId:product.id,label:product.label,tier,finish,
-      ...(orderSku?{orderSku}:{}),sourceUrl:product.sourceUrl,geometryFidelity:product.geometryFidelity});
   };
   for(const entry of tiers){
     if(!tierSelected(settings,entry.tier))continue;
-    const {model,tier,height:deckY,integrated}=entry;
+    const {model,tier,height:deckY,integrated,values:tierValues}=entry;
+    const post=selected(settings.lightingPostFixture,'post',tierValues,tier);
+    const cap=selected(settings.lightingPostCapFixture,'post-cap',tierValues,tier);
+    const riser=selected(settings.lightingStairFixture,'stair',tierValues,tier);
+    const deck=selected(settings.lightingDeckFixture,'deck',tierValues,tier);
+    const add=(product:LightingProduct,extra:Omit<LightingFixture,'category'|'productId'|'label'|'tier'|'finish'|'sourceUrl'|'geometryFidelity'>)=>{
+      const finish=fixtureFinish(product,tierValues);
+      const orderSku=lightingOrder(product.id,finish,railStyle(tierValues).postWidthIn)?.sku;
+      fixtures.push({...extra,category:product.category,productId:product.id,label:product.label,tier,finish,
+        ...(orderSku?{orderSku}:{}),sourceUrl:product.sourceUrl,geometryFidelity:product.geometryFidelity});
+    };
     const enclosureWalls=tier==='main'?stairEnclosureClearanceWalls(model,project,center,deckY):[];
-    const stations=lightingRailStations(model,values,center,deckY,integrated,enclosureWalls);
-    const guardHeight=limit(values.railingHeightIn,36,36,42)/12;
+    const stations=lightingRailStations(model,tierValues,center,deckY,integrated,enclosureWalls);
+    const guardHeight=limit(tierValues.railingHeightIn,36,36,42)/12;
     const faceStations=patterned(stations,settings.lightingPostPattern),capStations=patterned(stations,settings.lightingPostCapPattern);
     if(settings.lightingPostFixture!=='none')requestedCounts.post+=faceStations.length;
     if(settings.lightingPostCapFixture!=='none')requestedCounts['post-cap']+=capStations.length;
     if(post)faceStations.forEach(station=>{
       const size=post.dimensionsIn!.map(n=>n/12) as LightingPoint;
       const projection=station.postWidthFt/2+size[2]/2;
-      add(post,tier,{id:tier+'-post-light-'+station.key,postKey:station.key,mounting:'post-face',sizeFt:size,
+      add(post,{id:tier+'-post-light-'+station.key,postKey:station.key,mounting:'post-face',sizeFt:size,
         position:[station.point[0]+station.normal[0]*projection,
           Math.max(station.baseY+size[1]/2+.2,station.point[1]+guardHeight-.65),station.point[2]+station.normal[1]*projection],
         rotation:[0,Math.atan2(station.normal[0],station.normal[1]),0]});
@@ -489,15 +513,17 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
       // Fit is published but total height is not; use a proportional mounting
       // symbol, never a factory dimension or a drilling envelope.
       const envelope:LightingPoint=size??[station.postWidthFt+.045,station.postWidthFt*.82,station.postWidthFt+.045];
-      add(cap,tier,{id:tier+'-cap-light-'+station.key,postKey:station.key,mounting:'post-top',sizeFt:envelope,
+      add(cap,{id:tier+'-cap-light-'+station.key,postKey:station.key,mounting:'post-top',sizeFt:envelope,
         position:[station.point[0],station.point[1]+guardHeight+.0285+envelope[1]/2,station.point[2]],rotation:[0,0,0]});
     });
-    if(settings.lightingStairFixture!=='none')requestedCounts.stair+=model.stairPlacements.length*
-      (settings.lightingStairPattern==='all'?model.stairTreadsPerRun:Math.ceil(model.stairTreadsPerRun/2))*settings.lightingStairPerRiser;
-    if(riser&&model.stairCount>0&&values.stairRiserStyle!=='open'){
+    if(settings.lightingStairFixture!=='none')requestedCounts.stair+=model.stairPlacements.reduce((count,placement)=>{
+      const treads=placement.destination?.treads??model.stairTreadsPerRun;
+      return count+(settings.lightingStairPattern==='all'?treads:Math.ceil(treads/2))*settings.lightingStairPerRiser;
+    },0);
+    if(riser&&model.stairCount>0&&tierValues.stairRiserStyle!=='open'){
       model.stairPlacements.forEach((placement,flightIndex)=>{
         const frame=stairFlightFrame(model,placement,center);if(!frame)return;
-        const physical=planConstructionStair(model,placement,deckY,values);if(!physical)return;
+        const physical=planConstructionStair(model,placement,deckY,tierValues);if(!physical)return;
         const dims=riser.dimensionsIn!.map(n=>n/12) as LightingPoint;
         const nPer=settings.lightingStairPerRiser,half=dims[0]/2;
         if(dims[0]*nPer>frame.widthFt-.2){issues.push(tier+' stair '+(flightIndex+1)+': the selected riser fixture does not fit the actual riser face.');return;}
@@ -521,7 +547,7 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
           if(!face){issues.push(tier+' stair '+(flightIndex+1)+', riser '+(i+1)+': fixture does not fit on one actual riser board without crossing a seam.');continue;}
           const projection=(riser.projectionIn??riser.dimensionsIn![2])/12;
           const along=face.stationFt+face.thicknessFt+projection-dims[2]/2;
-          crosses.forEach((cross,n)=>add(riser,tier,{id:tier+'-riser-'+flightIndex+'-'+i+'-'+n,flightIndex,riserIndex:i,mounting:'riser-face',sizeFt:dims,
+          crosses.forEach((cross,n)=>add(riser,{id:tier+'-riser-'+flightIndex+'-'+i+'-'+n,flightIndex,riserIndex:i,mounting:'riser-face',sizeFt:dims,
             position:[frame.originX+Math.cos(frame.yaw)*cross+frame.outwardX*along,
               (face.bottomFt+face.topFt)/2,
               frame.originZ-Math.sin(frame.yaw)*cross+frame.outwardZ*along],rotation:[0,frame.yaw,0]}));
@@ -535,12 +561,14 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
         issues.push('In-deck lighting is saved for the '+tier+' deck; no board positions fit the fixture clear of modeled edges, seams and joists. Adjust the deck or picture-frame layout.');
       if(deck)boardStations.forEach((p,i)=>{
         const dims=deck.dimensionsIn!.map(n=>n/12) as LightingPoint;
-        add(deck,tier,{id:tier+'-deck-light-'+i,mounting:'board-centerline',sizeFt:dims,
+        add(deck,{id:tier+'-deck-light-'+i,mounting:'board-centerline',sizeFt:dims,
           position:[p[0]-center[0],deckY-dims[1]/2+.002,p[1]-center[1]],rotation:[0,0,0]});
       });
     }
   }
-  if(settings.lightingTier==='lower'&&!lower&&[post,cap,riser,deck].some(Boolean))
+  if(settings.lightingTier==='lower'&&!lower&&[
+    settings.lightingPostFixture,settings.lightingPostCapFixture,
+    settings.lightingStairFixture,settings.lightingDeckFixture].some(id=>id!=='none'))
     issues.push('Lighting is assigned to the lower deck, which is not enabled.');
   if(settings.lightingStairFixture!=='none'&&requestedCounts.stair===0)
     issues.push('Riser lighting is saved; add a stair flight to place the fixtures.');
@@ -644,9 +672,10 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
   }
   fixtures.forEach(f=>placedCounts[f.category]++);
   const groups=new Map<string,{fixture:LightingFixture;count:number}>();
-  fixtures.forEach(f=>{const key=f.productId+'|'+f.finish;const group=groups.get(key);if(group)group.count++;else groups.set(key,{fixture:f,count:1});});
+  fixtures.forEach(f=>{const key=f.productId+'|'+f.finish+'|'+(f.orderSku??'');const group=groups.get(key);if(group)group.count++;else groups.set(key,{fixture:f,count:1});});
   const materials:MaterialItem[]=[...groups.values()].map(({fixture,count})=>{
-    const order=lightingOrder(fixture.productId,fixture.finish,railStyle(values).postWidthIn);
+    const tierValues=fixture.tier==='lower'&&lowerValues?lowerValues:values;
+    const order=lightingOrder(fixture.productId,fixture.finish,railStyle(tierValues).postWidthIn);
     return {
     name:fixture.label,category:fixture.category==='fan'?'Patio fans':'Outdoor lighting',quantity:count,unit:'ea',color:fixture.finish,
     stockRecommendation:order ? order.sku+(order.perPack>1 ? ' · '+Math.ceil(count/order.perPack)+' packs of '+order.perPack+' for '+count+' installed' : ' · '+count+' each') : fixture.sourceUrl?'Confirm current manufacturer order code and installation accessories':'Generic fixture allowance — final manufacturer/model to be selected',
@@ -658,6 +687,6 @@ export function planLightingAddons(project:ConsultationProject,center:V2=[0,0]):
   materials.push(...fanBeamMaterials);
   if(fixtures.some(f=>f.sourceUrl))notes.push('TimberTech fixtures use published compatibility and dimensions where available. Confirm exact current finish/order codes, wiring routes, accessible connections, transformer/circuit design and local installation requirements from the linked manufacturer guides; no wiring length, transformer capacity or electrical price is inferred.');
   if(settings.patioFanCount||settings.patioCanLightCount)notes.push('Patio fans and recessed can lights are generic selection allowances. Count and placement are saved; final outdoor rating, model, electrical load, fan-rated support, blade clearance and approved roof penetration/mounting details remain to be selected. General fan placement reference: '+GENERIC_FAN_PLACEMENT_REFERENCE);
-  if(deck)notes.push('In-deck lights are placed on visible board centerlines clear of modeled joist centers. Confirm actual blocking, under-deck access and low-foot-traffic locations before drilling.');
+  if(fixtures.some(f=>f.category==='deck'))notes.push('In-deck lights are placed on visible board centerlines clear of modeled joist centers. Confirm actual blocking, under-deck access and low-foot-traffic locations before drilling.');
   return {settings,fixtures,materials,requestedCounts,placedCounts,issues:[...new Set(issues)],notes};
 }

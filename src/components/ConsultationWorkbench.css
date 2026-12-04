@@ -9,9 +9,13 @@
 .studio-workspace.consultations-shell { max-width:1640px;gap:10px; }
 .studio-workspace-strip { display:flex;align-items:center;justify-content:space-between;gap:12px; }
 .studio-workspace .studio-save-sync { border-bottom:1px solid var(--border);padding:0 4px 9px; }
-.studio-save-sync>summary { cursor:pointer;font-size:12px;font-weight:700;color:var(--ink); }
+.studio-save-sync>summary { display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel);cursor:pointer;font-size:13px;font-weight:700;color:var(--ink);list-style:none; }
+.studio-save-sync>summary::-webkit-details-marker { display:none; }
+.studio-save-sync>summary::before { content:'▸';color:var(--accent); }
+.studio-save-sync[open]>summary::before { content:'▾'; }
 .studio-save-sync>summary span { color:var(--muted);font-size:11px;font-weight:400;margin-left:8px; }
 .studio-save-sync[open]>summary { margin-bottom:12px; }
+.studio-sync-recovery { display:flex;align-items:center;padding:12px 2px 2px;margin-top:12px;border-top:1px solid var(--border); }
 .studio-workspace .consultation-studio { gap:14px; }
 .studio-workspace .consultation-titlebar { background:transparent;padding:3px 1px;border:0;border-radius:0;box-shadow:none;gap:18px; }
 .studio-workspace .consultation-titlebar h2 { font-size:clamp(20px,2vw,28px);letter-spacing:-.035em;margin:2px 0 4px; }
@@ -228,6 +232,7 @@
 .kept-section { fill:transparent; stroke:#f4d069; }
 .kept-opening { fill:#22a77d33; stroke:#66edbd; }
 .omitted-section { fill:#dd592659; stroke:#ff946b; }
+.foreground-object { fill:#64d0ed3d; stroke:#35c0e7; }
 .photo-house-preview { height:clamp(220px,26vw,360px); background:#e0e5e2; border-radius:.6rem; overflow:hidden; }
 .photo-house-actions,.photo-house-parts { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem 1.1rem; }
 .photo-house-parts { padding:.65rem; border:1px solid #8b978d; border-radius:.4rem; }

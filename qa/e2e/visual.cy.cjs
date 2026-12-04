@@ -54,7 +54,21 @@ const setTime=(selector,hour)=>cy.get(selector).then($input=>{
  input.dispatchEvent(new win.Event('input',{bubbles:true}));
  input.dispatchEvent(new win.Event('change',{bubbles:true}));
 });
-const menuItem=label=>cy.get('.finish-dock-add-menu').contains('[role="menuitem"]',label).scrollIntoView().should('be.visible').click();
+const featureTab={
+ 'Screen room':'screen','Sunroom':'sunroom','Gates':'gates','Wood roof':'wood',
+ 'House context':'house','Privacy wall':'privacy','Lighting & add-ons':'add-ons',
+};
+const featureAction={
+ 'Screen room':'Add screen room','Sunroom':'Add sunroom','Gates':'Add gate',
+ 'Wood roof':'Add wood roof','House context':'Add house context',
+ 'Privacy wall':'Add privacy wall','Lighting & add-ons':'Add lighting & fans',
+};
+const menuItem=label=>cy.get('body').then($body=>{
+ const tab=$body.find(`.finish-dock-tabs [data-tab-id="${featureTab[label]}"]`);
+ if(tab.length)return cy.wrap(tab).scrollIntoView().should('be.visible').click();
+ return cy.get('.finish-dock-add-menu').contains('[role="menuitem"]',featureAction[label]??label)
+  .scrollIntoView().should('be.visible').click();
+});
 const openFeature=label=>{
  cy.get('.finish-dock-add-button').scrollIntoView().click();
  return menuItem(label);
@@ -190,7 +204,7 @@ describe('EZTakeoff browser release gate',()=>{
   setTime('input[aria-label="Time of day"]',19.5);
   cy.get('.consultation-3d-frame').should('have.class','studio-evening').and('have.attr','data-time-hour','19.5');
   render('lighting-evening-off','noLamps');
-  cy.get('.finish-dock-add-button').scrollIntoView().click();cy.contains('button[role="menuitem"]','Lighting & add-ons').click();
+  cy.get('.finish-dock-add-button').scrollIntoView().click();menuItem('Lighting & add-ons');
   exactButton('Post lights');chooseFinish('lightingPostFixture','TimberTech Small Accent Light','tt-small-accent');render('lighting-post','postLamps','noLamps');
   exactButton('Post caps');chooseFinish('lightingPostCapFixture','TimberTech 3″ IRE Post Cap Light','tt-ire-post-cap');render('lighting-cap','capLamps','postLamps');
   exactButton('Riser lights');chooseFinish('lightingStairFixture','TimberTech Recessed LED Riser Light','tt-recessed-riser');render('lighting-riser','riserLamps','capLamps');
@@ -204,6 +218,12 @@ describe('EZTakeoff browser release gate',()=>{
   open('layout',1440,950,'house');
   houseContext().contains('label','Show house in 3D').find('input').should('be.checked');
   houseContext().contains('label','Siding').find('select').scrollIntoView().select('vinyl');
+  houseContext().contains('label','Siding color').find('input').scrollIntoView().should('be.visible');
+  houseContext().contains('label','Soffit color').find('input').scrollIntoView().should('be.visible');
+  cy.get('.house-context-settings .room-carousel-track').should($track=>{
+   const following=$track.closest('.house-context-settings').find('.consultation-option-card')[0];
+   expect(following.getBoundingClientRect().top,'demolition controls follow the house cards').greaterThan($track[0].getBoundingClientRect().bottom);
+  });
   readSaved(p=>{expect(p.values.houseSiding).eq('vinyl');expect(JSON.parse(p.values.houseEdgeIndices)).deep.eq([0,5]);});
   studioStage(2);render('house-context');
   exactButton('Main deck');cy.get('select[aria-label="Decking collection"]').select('Trex Enhance Naturals');
@@ -389,7 +409,7 @@ describe('EZTakeoff browser release gate',()=>{
   cy.contains('label','Search Estimator leads').find('input').clear().type('Synthetic');
   cy.contains('.estimator-lead-results button',contact.name).click();
   cy.contains('label','Property address').find('input').should('have.value','1 Example Road, La Vergne, TN 37086');
-  cy.get('[aria-label="Save and sync"]').click();
+  cy.get('.studio-save-sync > summary').click();
   cy.contains('label','Estimator quote for this lead').find('select').select(quote);
   cy.contains('.stored-estimator-price','Cash price · $1,234.56').should('be.visible').scrollIntoView();
   cy.screenshot('estimator-quote-price',{capture:'viewport',overwrite:true});
@@ -408,10 +428,12 @@ describe('EZTakeoff browser release gate',()=>{
   cy.location('pathname').should('eq','/consultation/'+id);
   cy.window().should(w=>{const project=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id);expect(project.ghlContactId).eq(contact.id);expect(project.estimatingResponse.externalEstimateId).eq(quote);expect(project.estimatingResponse.tiers[0].price).eq(1234.56);});
   cy.window().then(w=>expect(JSON.parse(w.sessionStorage.getItem('sns-cloud-loaded-versions:'+fixtureRep))[id]).eq(1));
-  studioStage(3);cy.contains('section[aria-label="Current estimate"]','Synthetic deck installation').should('contain.text','$768.00');cy.get('.studio-estimator-exchange > summary').click();
+  studioStage(3);cy.contains('section[aria-label="Estimator estimate"]','Synthetic deck installation').should('contain.text','$768.00');cy.get('.studio-estimator-exchange > summary').click();
   cy.get('.consultation-pricing-tiers,.consultation-tier,.consultation-accepted-scope').should('not.exist');
-  cy.get('section[aria-label="Current estimate"]').should('contain.text','Financing total$1,391.82').and('not.contain.text','Cash total');
-  cy.get('section[aria-label="Current estimate"]').scrollIntoView();cy.screenshot('estimator-offered-tiers',{capture:'viewport',overwrite:true});
+  cy.get('section[aria-label="Estimator estimate"] .studio-estimate-total strong').should('have.length',2)
+   .first().should('have.text','Total');
+  cy.get('section[aria-label="Estimator estimate"] .studio-estimate-total strong').last().should('have.text','$1,391.82');
+  cy.get('section[aria-label="Estimator estimate"]').scrollIntoView();cy.screenshot('estimator-offered-tiers',{capture:'viewport',overwrite:true});
   cy.window().should(w=>{
    const pricing=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id).estimatingResponse;
    expect(pricing.selectedTierId).eq('tier5');expect(pricing.financingEnabled).eq(true);expect(pricing.tiers[1].financingPrice).eq(1473.68);
@@ -532,8 +554,10 @@ describe('EZTakeoff browser release gate',()=>{
   exactButton('Close outline and leave out');cy.contains('button','Restore existing deck 1').should('exist');
   cy.intercept('GET','https://huggingface.co/g-ronimo/lama/**',{statusCode:503,body:''}).as('offlineRemoval');
   exactButton('Use house in Studio');
+  cy.contains('.consultation-step-nav button[aria-current="step"]','Draw the design').should('be.visible');
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.rise).greaterThan(0);expect(h.sections.map(s=>s.keep)).deep.eq([true,false]);expect(h.exclusions[0].outline.length).eq(4);});
   cy.wait('@offlineRemoval');cy.contains('The removal model was unavailable.').should('exist');
+  studioStage(2);
   render('photo-house-edited');
   studioStage(1);cy.get('g[aria-label^="Existing house wall"]').should('exist');
   studioStage(0);adjust();cy.contains('label','Wall section 2').find('input').should('not.be.checked').check();
@@ -556,6 +580,7 @@ describe('EZTakeoff browser release gate',()=>{
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sidePhoto.end).eq('right');expect(h.sections.at(-1).depthFt).eq(16);});
   studioStage(0);adjust();exactButton('Remove side-wall photo');exactButton('Use house in Studio');
   readSaved(p=>{const h=JSON.parse(p.values.housePhotoModel);expect(h.sidePhoto).eq(undefined);expect(h.sections.at(-1).depthFt).eq(16);});
+  studioStage(2);
   checkMountedFacade(canvas,false);
   // Restore a small, known depth field for the synthetic fixture. Model inference is a separate check.
   cy.window().then(async win=>{
@@ -578,7 +603,12 @@ describe('EZTakeoff browser release gate',()=>{
   const surface='[aria-label="Interactive photo depth surface"] canvas';
   render('photo-depth-front','photoDepthFront',null,surface);
   exactButton('View from right');render('photo-depth-orbit',null,'photoDepthFront',surface);
-  exactButton('Build my house');checkMountedFacade(canvas,true);checkMountedArchitecture(canvas);
+  exactButton('Build my house');
+  cy.get('.photo-house-edit-fields').should('be.visible');
+  cy.contains('.consultation-step-nav button[aria-current="step"]','Property').should('be.visible');
+  exactButton('Use house in Studio');
+  cy.contains('.consultation-step-nav button[aria-current="step"]','Draw the design').should('be.visible');
+  studioStage(2);checkMountedFacade(canvas,true);checkMountedArchitecture(canvas);
   render('photo-depth-studio');
   studioStage(3);exactButton('Present design');
   cy.get('dialog [data-photo-view="calibrated"]').should('exist');
@@ -681,9 +711,7 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('[data-wall-id^="right"]').first().within(()=>{
    cy.contains('label','Include a screen door').find('input').scrollIntoView().check();
    const station=()=>cy.contains('label','Door center from wall start (in)').find('input').scrollIntoView();
-   station().clear();
-   station().should('have.value','').type('60');
-   station().should('have.value','60').blur();
+   station().click().clear().type('60').blur();
    station().should('have.value','60');
    cy.contains('label','PCA single-leaf door model').find('select').scrollIntoView().select('A-500');
    cy.contains('label','Door finish').find('select').scrollIntoView().select('Bronze');
@@ -800,7 +828,10 @@ describe('Client-ready workspace entry',()=>{
   cy.get('.workspace-choice.sales-choice').should('be.visible');
   cy.get('.workspace-choice').should('have.length',2);
   cy.screenshot('workspace-entry',{capture:'viewport',overwrite:true});
-  cy.viewport(390,844);cy.get('[aria-label="Workspace menu"]').click();cy.contains('button','Light view').click();
+  cy.viewport(390,844);cy.get('[aria-label="Workspace menu"]').click();
+  cy.get('.workspace-header-menu--workspace').should('be.visible');
+  cy.get('.workspace-chooser').click('topRight');cy.get('.workspace-header-menu').should('not.exist');
+  cy.get('[aria-label="Workspace menu"]').click();cy.contains('button','Light view').click();
   cy.get('html').should('have.attr','data-theme','light');
   cy.get('[aria-label="Workspace menu"]').click();cy.contains('button','Dark view').click();
   cy.get('html').should('have.attr','data-theme','dark');
@@ -809,6 +840,71 @@ describe('Client-ready workspace entry',()=>{
   cy.screenshot('mobile-library-dark',{capture:'viewport',overwrite:true});
   cy.get('a[aria-label="EZTakeoff home"]').click();
   cy.location('pathname').should('eq','/');
+ });
+});
+
+describe('Exact drawing and compact Studio controls',()=>{
+ it(cases[21],()=>{
+  const data=seed('room');data[0].values.deckShape='[]';
+  cy.viewport(1280,900);
+  cy.visit('/consultation/qa-L?stage=layout',{onBeforeLoad(win){observeContexts(win);win.localStorage.setItem(KEY,JSON.stringify(data));}});
+  cy.get(svg).scrollIntoView().then($svg=>{
+   const root=$svg[0],p=root.createSVGPoint();p.x=260;p.y=260;
+   const screen=p.matrixTransform(root.getScreenCTM());
+   dispatchTouch(root,'pointerdown',screen);dispatchTouch(root,'pointerup',screen);
+  });
+  readSaved(p=>expect(JSON.parse(p.values.deckShape)).length(1));
+  cy.get(svg).focus().trigger('keydown',{key:'Enter'});
+  cy.get('[aria-label="Exact deck start X"]').should('be.visible').clear().type('6 in');
+  cy.get('[aria-label="Exact deck start Y"]').clear().type('0');
+  exactButton('Set P1 location');
+  readSaved(p=>expect(JSON.parse(p.values.deckShape)[0]).deep.eq({x:.5,y:0}));
+  cy.get('[aria-label="Exact first side direction"]').select('east');
+  cy.get('[aria-label="Exact deck side length"]').type('10 ft 6 in{enter}');
+  readSaved(p=>expect(JSON.parse(p.values.deckShape)[1]).deep.eq({x:11,y:0}));
+  cy.get('[aria-label="Exact next side turn"]').select('right');
+  cy.get('[aria-label="Exact deck side length"]').type('8 ft{enter}');
+  readSaved(p=>expect(JSON.parse(p.values.deckShape)[2]).deep.eq({x:11,y:8}));
+  cy.get('[aria-label="Exact deck side length"]').should('have.value','').type('{enter}');
+  readSaved(p=>expect(JSON.parse(p.values.deckShape)).deep.eq([
+   {x:.5,y:0},{x:11,y:0},{x:11,y:8},{x:.5,y:8},
+  ]));
+  cy.get(svg+' polygon.deck-polygon').should('exist');
+  cy.contains('.deck-designer-card .tag','Mode: points').should('exist');
+  cy.get(svg).scrollIntoView();cy.screenshot('exact-deck-keyboard',{capture:'viewport',overwrite:true});
+ });
+ it(cases[22],()=>{
+  const data=seed('room');data[0].values.siteConcreteAreas=JSON.stringify([{
+   id:'qa-patio',name:'Synthetic patio',points:[{x:24,y:0},{x:30,y:0},{x:30,y:8},{x:24,y:8}],
+   thicknessIn:4,elevationFt:.055,wireMesh:true,fiberMesh:true,gravelBaseIn:4,mixPsi:4000,
+  }]);
+  cy.viewport(1280,900);
+  cy.visit('/consultation/qa-L?stage=options',{onBeforeLoad(win){observeContexts(win);win.localStorage.setItem(KEY,JSON.stringify(data));}});
+  cy.get('.studio-scene-time').should('be.visible').should($group=>{
+   expect($group[0].getBoundingClientRect().height,'one compact time row').lessThan(55);
+  });
+  const clickOutside=()=>cy.get('.studio-scene-time output').scrollIntoView().click();
+  cy.get('.studio-project-menu > summary').click();
+  cy.get('.studio-project-menu').should('have.attr','open');clickOutside();
+  cy.get('.studio-project-menu').should('not.have.attr','open');
+  cy.get('.studio-view-menu > summary').click();
+  cy.get('.studio-view-menu').should('have.attr','open');clickOutside();
+  cy.get('.studio-view-menu').should('not.have.attr','open');
+  cy.get('.finish-dock-add-button').click();
+  cy.get('.finish-dock-add-menu').should('be.visible');clickOutside();
+  cy.get('.finish-dock-add-menu').should('not.exist');
+  cy.get('.studio-save-sync > summary').scrollIntoView().click();
+  cy.get('.studio-save-sync').should('have.attr','open');clickOutside();
+  cy.get('.studio-save-sync').should('not.have.attr','open');
+  setTime('.studio-scene-time input[aria-label="Time of day"]',19.5);
+  cy.get('.studio-scene-time input').should('have.value','19.5');
+  cy.get('.studio-scene-time output').should('have.text','7:30 PM');
+  cy.get('.finish-dock-tabs [data-tab-id="concrete"]').should('have.length',1).scrollIntoView().click();
+  cy.get('.finish-dock-tabs [role="tab"]').filter((_,tab)=>tab.textContent.includes('Concrete')).should('have.length',1);
+  cy.get('[role="group"][aria-label="Concrete finish selection"] button').should('have.length',4);
+  cy.get('[role="group"][aria-label="Concrete finish selection"]').contains('button',/^Border$/).click().should('have.attr','aria-pressed','true');
+  cy.get('.finish-dock-tabs [data-tab-id="concrete"]').should('have.attr','aria-selected','true');
+  cy.screenshot('compact-time-concrete',{capture:'viewport',overwrite:true});
  });
 });
 
