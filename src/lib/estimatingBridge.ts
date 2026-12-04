@@ -113,6 +113,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
   const insulated=hasCover&&['solid-studio','solid-truss-ends','full-trusses'].includes(getCoverVisualProduct(project.coverFamily).family);
   const roofModules=insulated&&cover?studioRoofPanelLayout(project,cover.plan.gable?cover.plan.roofProjectionFt:cover.plan.roofWidthFt,0,cover):null;
   const roofRows:MaterialItem[]=[];
+  if(cover?.groundPosts.length)roofRows.push({name:'Independent cover post footings',category:'Patio cover foundations',quantity:cover.groundPosts.length,unit:'ea',stockRecommendation:'Ground-bearing support locations; size from project foundation detail'});
   const panelStock=roofModules&&cover?studioPanelStock(project,cover.plan,roofModules,lighting.fixtures):[];
   if(roofModules){
     for(const panel of panelStock){
@@ -174,7 +175,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       blockers.push('Elite Add-A-Room is selected without an approved insulated solid Renaissance roof. Select an appropriate solid cover or obtain engineering approval.');
     if(!eliteWalls.length)
       blockers.push('No usable Renaissance wall bays were found for the selected Elite Add-A-Room enclosure.');
-    if(cover?.corners.some(c=>c.kind==='sunroom'))blockers.push('Unposted Elite corners use a provisional framing envelope; confirm Elite corner profile and attachment before supplier ordering.');
+    if(cover?.corners.some(c=>c.kind==='sunroom'&&!c.sku))blockers.push('Unposted Elite corners use a provisional framing envelope; confirm Elite corner profile and attachment before supplier ordering.');
     blockers.push(...(elite?.dimensionWarnings??[]));
     blockers.push('The Elite Add-A-Room glass and panels are not independently certified as a code-required deck guard. Review enclosure/egress guard and entry-stair landing design.');
     if(eliteSettings.roomSystem==='2-nonthermal')
@@ -293,6 +294,7 @@ export function createEstimateHandoff(project:ConsultationProject):EstimateHando
       coverSpanLimitsJson:JSON.stringify(project.coverSpanLimits??null),
       coverWidthFt:project.coverWidthFt??0,coverProjectionFt:project.coverProjectionFt??0,
       coverHeightFt:cover?.plan.postHeightFt??project.coverHeightFt??9,coverSideOverhangFt:project.coverSideOverhangFt??1,
+      coverLeftOverhangFt:project.coverLeftOverhangFt??project.coverSideOverhangFt??1,coverRightOverhangFt:project.coverRightOverhangFt??project.coverSideOverhangFt??1,coverExtendLeftFt:project.coverExtendLeftFt??0,coverExtendRightFt:project.coverExtendRightFt??0,coverExtendFrontFt:project.coverExtendFrontFt??0,roomLeftInsetFt:project.roomLeftInsetFt??0,roomRightInsetFt:project.roomRightInsetFt??0,roomFrontInsetFt:project.roomFrontInsetFt??0,
       coverFrontOverhangFt:project.coverFrontOverhangFt??1},
     addOns:{settings:lighting.settings,fixtures:lighting.fixtures,requestedCounts:lighting.requestedCounts,placedCounts:lighting.placedCounts},
     materials:[...estimate.materials,...(elite?.estimate.materials??[]),...screens.materials,...woodPrivacyMaterials,...roofRows,...fixtureMaterials,...(wood?.model?.materials??[]),
@@ -352,9 +354,13 @@ export function parseEstimateResponse(raw:string,project:ConsultationProject):Es
   if(new Set(tiers.map((tier)=>tier.id)).size!==tiers.length)throw new Error('Pricing tier identifiers must be unique.');
   const externalEstimateId=String(data.externalEstimateId??'').trim();
   if(!externalEstimateId||externalEstimateId.length>128)throw new Error('Missing external estimating-app reference.');
+  const services=data.services;
+  if(services!==undefined&&(!Array.isArray(services)||services.length>4000||services.some(line=>!isRecord(line)||
+    typeof line.name!=='string'||typeof line.unit!=='string'||![line.quantity,line.unitPrice,line.total].every(n=>typeof n==='number'&&Number.isFinite(n)))))
+    throw Error('Invalid Estimator service lines.');
   return {schemaVersion:1,projectId:project.id,requestRevision:project.revision,
     externalEstimateId,quotedAt:String(data.quotedAt??new Date().toISOString()).slice(0,40),
-    tiers,selectedTierId:null};
+    tiers,selectedTierId:null,...(services?{services}: {})};
 }
 export function selectedPricedTier(project:ConsultationProject):EstimateTier|null{
   const response=project.estimatingResponse;

@@ -40,7 +40,11 @@ export async function countyParcelChoices(address:string,county:Exclude<PublicCo
     throw Error('Refine this address before selecting a parcel.');
   return data.features.filter((feature:any)=>{
     const found=normalizeParcelAddress(situs(feature.properties??{})).toUpperCase();
-    return found===street||found===reversed;
+    if(found!==street&&found!==reversed)return false;
+    const postal=address.match(/,\s*([^,]+),\s*(?:TN|Tennessee)\s*(\d{5})?/i);
+    const p=feature.properties??{};
+    if(postal&&p.CITY&&normalizeParcelAddress(p.CITY)!==normalizeParcelAddress(postal[1]))return false;
+    return !postal?.[2]||!p.ZIP||String(p.ZIP).slice(0,5)===postal[2];
   }).map((feature:any)=>{
     const p=feature.properties,id=String(p.GISLINK),streetAddress=situs(p);
     const updated=Number(info.editingInfo?.lastEditDate??p.MODIFYDATE);

@@ -194,7 +194,7 @@ const coverWalls=read('src/lib/renaissanceCoverWallLayout.ts');
 assert.ok(render.includes('PCA-door-side-upright-') &&
   render.includes('const coverWallRuns=wallAnchors.wallRuns') &&
   coverWalls.includes('topFrom:screenRearSoffit') &&
-  coverWalls.includes('topTo:screenFrontSoffit'),
+  coverWalls.includes('sideSoffitAt(roomRight,roomFront):screenFrontSoffit'),
   'PCA door opening must preserve independent jamb uprights and share measured pitched roof wall geometry');
 assert.ok(render.includes('headerLeft')&&render.includes('headerRight')&&
   render.includes('frontHeaderSpans.map')&&

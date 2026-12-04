@@ -8,6 +8,7 @@ create table sns_client_review_private.links (
  quote_id uuid not null references public.quotes(id) on delete cascade,
  issued_estimate jsonb not null,
  owner_id uuid not null,
+ issued_by uuid not null,
  revision integer not null check(revision>0),
  token_hash text not null unique check(token_hash ~ '^[0-9a-f]{64}$'),
  created_at timestamptz not null default clock_timestamp(),
@@ -280,6 +281,7 @@ declare
   "patioCanLightLayout":["grid","perimeter"],"gableSpareFanPlane":["left","right","unassigned"]}';
 begin
  if coalesce(p->>'coverFamily','none')='none' then return sns_client_review_private.safe_deck_snapshot(p); end if;
+ if coalesce((p->>'coverExtendLeftFt')::numeric,0)<>0 or coalesce((p->>'coverExtendRightFt')::numeric,0)<>0 or coalesce((p->>'coverExtendFrontFt')::numeric,0)<>0 then raise exception 'Unsupported review design scope'; end if;
  if coalesce(p->>'coverScreenStyle','none')<>'none' or coalesce(p->'coverWallSections','{}') not in ('{}','null') or
   coalesce(p->'coverPrivacyGuardProposal','{}') not in ('{}','null') or coalesce(p->'coverSpanLimits','null')<>'null' or coalesce(v->>'coverReceiverMode','design') not in ('','design') or
   coalesce(v->>'fanBeamSelections','[]') not in ('','[]') or coalesce(v->>'patioFanBeamSelections','[]') not in ('','[]')
@@ -293,7 +295,7 @@ begin
    cover:=cover||jsonb_build_object(name,p->name);
   end if;
  end loop;
- foreach name in array array['coverPostCount','coverWidthFt','coverProjectionFt','coverHeightFt','coverSideOverhangFt','coverFrontOverhangFt','coverLouverAngle','coverShadePercent'] loop
+ foreach name in array array['coverPostCount','coverWidthFt','coverProjectionFt','coverHeightFt','coverSideOverhangFt','coverLeftOverhangFt','coverRightOverhangFt','coverFrontOverhangFt','coverLouverAngle','coverShadePercent'] loop
   if p?name then
    val:=p->name;
    if jsonb_typeof(val) is distinct from 'number' or abs((val::text)::numeric)>1000 then raise exception 'Unsupported review design scope'; end if;
@@ -325,7 +327,7 @@ language plpgsql stable security definer set search_path=pg_catalog as $$
 declare design jsonb;
 begin
  select d.design_json into design from public.quote_designs d join public.quotes q on q.id=d.quote_id
- where d.id=p_design and d.owner_id=auth.uid() and d.current_revision=p_revision and q.sold_at is null
+ where d.id=p_design and d.current_revision=p_revision and q.sold_at is null
  and q.id=any(public.sns_my_quote_ids_v404());
  if not found then raise exception 'Design revision unavailable'; end if;
  return sns_client_review_private.safe_snapshot(design);
@@ -334,13 +336,13 @@ create function public.sns_review_preview_snapshot_v1(p_design uuid,p_revision i
 language sql stable security invoker set search_path=pg_catalog as $$ select sns_client_review_private.preview_snapshot(p_design,p_revision) $$;
 revoke all on function public.sns_review_preview_snapshot_v1(uuid,integer) from public,anon,authenticated;
 grant execute on function public.sns_review_preview_snapshot_v1(uuid,integer) to authenticated;
--- Owner-side creation is serialized by the current design row and cannot share another user's revision.
+-- Current quote team members issue the exact saved revision. The issuer and design owner are recorded separately.
 create function sns_client_review_private.create_link(p_design uuid,p_revision integer,p_token_hash text,p_days integer,p_editable boolean,p_options jsonb) returns jsonb
 language plpgsql security definer set search_path=pg_catalog as $$
 declare d public.quote_designs%rowtype; new_id uuid; expire timestamptz; snap jsonb; issued jsonb;
 begin
  if auth.uid() is null or p_revision is null or p_days is null or p_days not between 1 and 30 or p_editable is null or p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$' or not sns_client_review_private.allowed_options(p_options) then raise exception 'Invalid review settings'; end if;
- select * into d from public.quote_designs where id=p_design and owner_id=auth.uid() and current_revision=p_revision for update;
+ select * into d from public.quote_designs where id=p_design and quote_id=any(public.sns_my_quote_ids_v404()) and current_revision=p_revision for update;
  if not found then raise exception 'Design revision unavailable'; end if;
  if d.quote_id is null or not (d.quote_id=any(public.sns_my_quote_ids_v404())) then raise exception 'Quote unavailable'; end if;
  select jsonb_build_object('cash',q.cash_price,'financing',q.financing_price,'tier',q.tier,
@@ -352,21 +354,21 @@ begin
  if (select count(*) from sns_client_review_private.links where design_id=d.id and owner_id=d.owner_id and revoked_at is null and expires_at>clock_timestamp())>=10 then raise exception 'Revoke an active link first'; end if;
  snap:=sns_client_review_private.safe_snapshot(d.design_json);
  expire:=clock_timestamp()+make_interval(days=>p_days);
- insert into sns_client_review_private.links(design_id,quote_id,issued_estimate,owner_id,revision,token_hash,expires_at,snapshot,options,editable)
- values(d.id,d.quote_id,issued,d.owner_id,p_revision,p_token_hash,expire,snap,p_options,p_editable) returning id into new_id;
+ insert into sns_client_review_private.links(design_id,quote_id,issued_estimate,owner_id,issued_by,revision,token_hash,expires_at,snapshot,options,editable)
+ values(d.id,d.quote_id,issued,d.owner_id,auth.uid(),p_revision,p_token_hash,expire,snap,p_options,p_editable) returning id into new_id;
  return jsonb_build_object('id',new_id,'expires_at',expire);
 end $$;
 create function sns_client_review_private.list_links(p_design uuid) returns jsonb
 language sql stable security definer set search_path=pg_catalog as $$
  select coalesce(jsonb_agg(r order by r.created_at desc),'[]'::jsonb) from (
- select l.id,l.revision,l.created_at,l.expires_at,l.revoked_at,l.opened_at,l.viewed_at,l.submitted_at,l.proposal,l.proposal_version,l.editable
+ select l.id,l.revision,l.created_at,l.expires_at,l.revoked_at,l.opened_at,l.viewed_at,l.submitted_at,l.proposal,l.proposal_version,l.editable,(l.issued_by=auth.uid() or l.owner_id=auth.uid()) can_revoke
  from sns_client_review_private.links l join public.quote_designs d on d.id=l.design_id and d.owner_id=l.owner_id
- where auth.uid() is not null and l.owner_id=auth.uid() and l.design_id=p_design order by l.created_at desc limit 100) r
+ where auth.uid() is not null and d.quote_id=l.quote_id and l.quote_id=any(public.sns_my_quote_ids_v404()) and l.design_id=p_design order by l.created_at desc limit 100) r
 $$;
 create function sns_client_review_private.revoke_link(p_link uuid) returns jsonb
 language plpgsql security definer set search_path=pg_catalog as $$
 begin
- update sns_client_review_private.links l set revoked_at=coalesce(l.revoked_at,clock_timestamp()) where l.id=p_link and auth.uid() is not null and l.owner_id=auth.uid() and exists(select 1 from public.quote_designs d where d.id=l.design_id and d.owner_id=auth.uid());
+ update sns_client_review_private.links l set revoked_at=coalesce(l.revoked_at,clock_timestamp()) where l.id=p_link and auth.uid() is not null and (l.issued_by=auth.uid() or l.owner_id=auth.uid()) and exists(select 1 from public.quote_designs d where d.id=l.design_id and d.owner_id=l.owner_id and d.quote_id=l.quote_id and d.quote_id=any(public.sns_my_quote_ids_v404()));
  if not found then raise exception 'Review link unavailable'; end if;return jsonb_build_object('revoked',true);
 end $$;
 -- Shared validation and row locking make revocation, expiry and stale proposal races explicit.
@@ -424,13 +426,13 @@ create function sns_client_review_private.accept(p_link uuid,p_version integer,p
 language plpgsql security definer set search_path=pg_catalog as $$
 declare l sns_client_review_private.links%rowtype; d public.quote_designs%rowtype; k text; v jsonb; next_design jsonb; saved_revision integer;
 begin
- select * into l from sns_client_review_private.links where id=p_link and owner_id=auth.uid() for update;
+ select * into l from sns_client_review_private.links where id=p_link and quote_id=any(public.sns_my_quote_ids_v404()) for update;
  if not found or l.revoked_at is not null or l.expires_at<=clock_timestamp() or not l.editable or
    l.proposal_version is distinct from p_version or l.proposal='{}'::jsonb or not (l.quote_id=any(public.sns_my_quote_ids_v404()))
    then raise exception 'Proposal unavailable'; end if;
  perform 1 from public.quotes where id=l.quote_id and sold_at is null for share;
  if not found then raise exception 'Quote unavailable'; end if;
- select * into d from public.quote_designs where id=l.design_id and owner_id=auth.uid() and quote_id=l.quote_id
+ select * into d from public.quote_designs where id=l.design_id and owner_id=l.owner_id and quote_id=l.quote_id
   and current_revision=l.revision and accepted_revision is null for update;
  if not found then raise exception 'Design revision unavailable'; end if;
  next_design:=d.design_json-'estimateHandoff';
@@ -443,7 +445,7 @@ begin
  next_design:=next_design || jsonb_build_object('revision',coalesce((d.design_json->>'revision')::integer,0)+1,
   'updatedAt',clock_timestamp(),'estimatingResponse',null);
  if p_handoff is not null then
-  -- Only the owning rep can supply Studio's material calculation. The server chooses the design
+  -- The assigned quote team can supply Studio's material calculation. The server chooses the design
   -- and accepted proposal, and independently checks the revision, lead and submitted finishes.
   if jsonb_typeof(p_handoff) is distinct from 'object' or octet_length(p_handoff::text)>1048576
    or p_handoff->>'schemaVersion' is distinct from '1' or p_handoff->>'messageType' is distinct from 'sns.eztakeoff.estimate-request'

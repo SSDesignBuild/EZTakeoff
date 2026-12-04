@@ -1,3 +1,5 @@
+import {photoCanvasForExport} from '../lib/housePhotoCamera';
+import {StudioEstimate} from './StudioEstimate';
 import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
 import {EstimatorQuoteStart} from './EstimatorQuoteStart';
 import {currentCloudUser,type EstimatorQuoteStart as LinkedQuote} from '../lib/consultationCloud';
@@ -44,7 +46,10 @@ const STEPS:{id:Step;name:string;hint:string}[]=[
 function savePreview(photoUrl:string|null,calibration:PhotoCalibration){
   const webgl=document.querySelector<HTMLCanvasElement>('.consultation-3d-frame canvas');
   if(!webgl)throw new Error('3D scene is not available.');
-  const width=1600,height=1000,c=document.createElement('canvas');
+  const photoMatched=!!webgl.closest('[data-photo-view="calibrated"]');
+  if(photoMatched){photoUrl=null;calibration={scale:1,offsetX:0,offsetY:0,rotationDeg:0};}
+  const frame=photoMatched?photoCanvasForExport(webgl):webgl;
+  const width=1600,height=photoMatched?Math.round(width*frame.height/frame.width):1000,c=document.createElement('canvas');
   c.width=width;c.height=height;
   const context=c.getContext('2d');if(!context)throw new Error('Canvas export is unavailable.');
   context.fillStyle='#e7edf2';context.fillRect(0,0,width,height);
@@ -54,7 +59,7 @@ function savePreview(photoUrl:string|null,calibration:PhotoCalibration){
       context.translate(width/2+calibration.offsetX/100*width,height/2+calibration.offsetY/100*height);
       context.rotate(calibration.rotationDeg*Math.PI/180);
       context.scale(calibration.scale,calibration.scale);
-      context.drawImage(webgl,-width/2,-height/2,width,height);
+      context.drawImage(frame,-width/2,-height/2,width,height);
       context.restore();
       context.fillStyle='rgba(11,22,34,.80)';
       context.fillRect(0,height-56,width,56);
@@ -98,6 +103,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     return ()=>{active=false;};
   },[project.id,photoUrl]);
   const [photoVersion,setPhotoVersion]=useState(0);
+  const [showSourceDepth,setShowSourceDepth]=useState(false);
   const [photoError,setPhotoError]=useState('');
   const [notice,setNotice]=useState('');
   const [overlay,setOverlay]=useState(false);
@@ -259,16 +265,17 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
         <button type="button" className="ghost-btn small-btn" onClick={openPlans}>Plans & materials</button>
       </div>
     </div>{stageNav}</>}
+    <div hidden={step!=='photo'&&step!=='layout'}><AddressParcelLookup address={project.client.address} stored={project.values.propertySitePlan} onFound={site=>setValue('propertySitePlan',JSON.stringify(site))}/></div>
     {step==='photo'&&<section className="consultation-panel">
       <div className="consultation-panel-copy"><h3>Client & property</h3>
         <p>Add the customer's details and an optional property photo. You can start drawing at any time.</p></div>
       <div className="consultation-photo-grid">
         <div className="consultation-photo-drop">
           {photoUrl?<img src={photoUrl} alt="Client's house"/>:<div className="consultation-photo-placeholder">
-            <span aria-hidden="true">⌂</span><strong>Front or rear view of the home</strong>
-            <small>Take a photograph on-site or upload JPG, PNG or WebP</small>
+            <span aria-hidden="true">⌂</span><strong>Front or rear of the house</strong>
+            <small>Include the left and right corners of the wall.</small>
           </div>}
-          <label className="consultation-upload">Choose / replace property photo
+          <label className="consultation-upload">{photoUrl?'Replace house photo':'Choose house photo'}
             <input type="file" accept="image/png,image/jpeg,image/webp" onChange={onPhoto}/>
           </label>
           {!!photoUrl&&<button type="button" className="ghost-btn small-btn" onClick={async()=>{
@@ -280,7 +287,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           <EstimatorLeadPicker key={project.id} linked={!!project.ghlContactId} onSelect={({id,...client})=>onChange({ghlContactId:id,client})}/>
           <label>Customer name<input value={project.client.name} onChange={(e)=>setClient('name',e.target.value)} placeholder="Homeowner's name"/></label>
           <label>Property address<input value={project.client.address} onChange={(e)=>setClient('address',e.target.value)} placeholder="Project location"/></label>
-          <AddressParcelLookup address={project.client.address} stored={project.values.propertySitePlan} onFound={site=>setValue('propertySitePlan',JSON.stringify(site))}/>
+
           <div className="consultation-form-two">
             <label>Phone<input value={project.client.phone} onChange={(e)=>setClient('phone',e.target.value)} placeholder="Phone"/></label>
             <label>Email<input type="email" value={project.client.email} onChange={(e)=>setClient('email',e.target.value)} placeholder="Email"/></label>
@@ -293,13 +300,13 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           <p className="studio-field-help">Add screens, a sunroom, concrete areas and lighting as you develop the design. Photos are saved on this device; private cloud sync is available under Save & sync.</p>
         </div>
       </div>
-      {photoUrl&&<PhotoHouseBuilder key={photoUrl} url={photoUrl} model={model} stored={project.values.housePhotoModel}
-       onSave={house=>setValue('housePhotoModel',JSON.stringify(house))} onView={()=>{
+      {photoUrl&&<PhotoHouseBuilder key={photoUrl} projectId={project.id} onDepthReady={field=>setPrivateDepth({url:photoUrl,field})} url={photoUrl} model={model} stored={project.values.housePhotoModel}
+       onSave={house=>setValue('housePhotoModel',JSON.stringify(house))} onView={detail=>{
          setOverlay(false);setFitRequest(current=>current+1);changeStep('options');
-         setNotice('House added to the design and drawing.');
+         setNotice(detail||'House ready in the design and drawing.');
        }}/>}
 
-      {photoUrl&&<Suspense fallback={null}><HouseDepthPreview projectId={project.id} photoUrl={photoUrl} onDepthReady={field=>setPrivateDepth({url:photoUrl,field})}/></Suspense>}
+      {photoUrl&&<details className="photo-source-depth" onToggle={e=>setShowSourceDepth(e.currentTarget.open)}><summary>Explore original photo depth</summary>{showSourceDepth&&<Suspense fallback={null}><HouseDepthPreview projectId={project.id} photoUrl={photoUrl} onDepthReady={field=>setPrivateDepth({url:photoUrl,field})}/></Suspense>}</details>}
       {!!project.values.housePhotoModel&&<button type="button" className="ghost-btn small-btn" onClick={()=>{
        if(window.confirm('Remove the photo-built house from this design? Your property photo will be kept.')){
         setValue('housePhotoModel','');setPhotoVersion(n=>n+1);
@@ -404,29 +411,10 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <ul>{woodReview.issues.map(issue=><li key={issue}>{issue}</li>)}</ul>
           </details>}
         </details>}
-      {step==='render'&&<details className="studio-estimator-exchange">
-        <summary><span>Pricing & scope exchange</span><small>Consultant tools · external estimator</small></summary>
-      <div className="consultation-handoff">
-        <div>
-          <h4>Send the design to your estimating app</h4>
-          <p className="muted">Export the current dimensions, material quantities and selected options for pricing.</p>
-          {!!handoff.blockers.length&&<div className="consultation-handoff-warnings">
-            <strong>Review before pricing / ordering</strong>
-            {handoff.blockers.slice(0,8).map((note,i)=><p key={i}>{note}</p>)}
-          </div>}
-          <button type="button" className="secondary-btn" onClick={()=>
-            downloadJson('EZTakeoff-'+project.id+'-revision-'+project.revision+'-estimate-request.json',handoff)}>
-            Export dimensions & options (JSON)
-          </button>
-          <p className="muted">Import this design request into your estimating workflow.</p>
-        </div>
-        <div>
-          <h4>Import the estimating app's pricing tiers</h4>
-          <label className="consultation-upload">
-            Import validated pricing response JSON
-            <input type="file" accept=".json,application/json" onChange={onImport}/>
-          </label>
-          {bridgeError&&<p role="alert">{bridgeError}</p>}
+      {step==='render'&&<><StudioEstimate project={project} handoff={handoff}/>
+      <details className="studio-estimator-exchange">
+        <summary>Quote options and files</summary>
+        <div className="consultation-handoff"><div>
           {!!project.estimatingResponse&&isPricedRevision(project)&&<div className="consultation-pricing-tiers">
             {project.estimatingResponse.tiers.map((tier)=><label key={tier.id} className="consultation-tier">
               <input type="radio" name={'tier-'+project.id} checked={project.estimatingResponse?.selectedTierId===tier.id}
@@ -445,11 +433,13 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
               </button>
             </div>}
           </div>}
-          {!project.estimatingResponse&&<p className="muted">No external price imported. Return an estimate response with the exact project ID and revision. The selected pricing tier will produce the draft final scope.</p>}
-          <p className="muted">Pricing is salesperson-facing until the final scope is intentionally exported. Imported pricing becomes invalid after a design change.</p>
-        </div>
-      </div>
-      </details>}
+          <details><summary>Estimate files</summary>
+            <button className="secondary-btn" onClick={()=>downloadJson('EZTakeoff-'+project.id+'-revision-'+project.revision+'-estimate-request.json',handoff)}>Export dimensions &amp; options (JSON)</button>
+            <label className="consultation-upload">Import pricing file<input type="file" accept=".json,application/json" onChange={onImport}/></label>
+            {bridgeError&&<p role="alert">{bridgeError}</p>}
+          </details>
+        </div></div>
+      </details></>}
     </section>}
     {presenting&&<ClientPresentation project={liveProject} photoUrl={photoUrl}
       initialEvening={lightingPreview} onClose={()=>setPresenting(false)}/>}
@@ -468,6 +458,30 @@ export function ConsultationStudio(){
   const location=useLocation();
   const syncPanel=useRef<HTMLDetailsElement>(null);
   const [projects,setProjects]=useState<ConsultationProject[]>(loadConsultations);
+  const [recovering,setRecovering]=useState(false),[recovery,setRecovery]=useState('');
+  const recoverDevice=async()=>{
+    const user=currentCloudUser();
+    if(!user||recovering)return;
+    setRecovering(true);
+    try{
+      const {listEstimatorDesigns}=await import('../lib/consultationCloud');
+      const {recoverLegacyPhoto}=await import('../lib/consultationPhoto');
+      const recovered:ConsultationProject[]=[];
+      for(const old of loadConsultations(true)){
+        if(!/^[0-9a-f-]{36}$/i.test(old.id))continue;
+        const [authorized]=await listEstimatorDesigns(old.id);
+        if(currentCloudUser()?.id!==user.id)return;
+        if(authorized){
+          await recoverLegacyPhoto(old.id,user.id);
+          recovered.push(old);
+        }
+      }
+      if(currentCloudUser()?.id!==user.id)return;
+      setProjects(current=>[...current,...recovered.filter(old=>!current.some(p=>p.id===old.id))]);
+      setRecovery(recovered.length+' accessible device design'+(recovered.length===1?'':'s')+' recovered.');
+    }catch{setRecovery('Reconnect to Estimator to recover accessible device designs.');}
+    finally{setRecovering(false);}
+  };
   const [search,setSearch]=useState('');
   const [saveError,setSaveError]=useState('');
   useEffect(()=>{
@@ -544,7 +558,8 @@ export function ConsultationStudio(){
     {createError&&<p role="alert">{createError}</p>}
     <details className="studio-save-sync" id="studio-sync" ref={syncPanel}>
       <summary>Save & sync <span>Private cloud projects and property photos</span></summary>
-      <StaffLibrary project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
+      {location.pathname==='/staff/library'&&<StaffLibrary project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>}
+      {!project&&loadConsultations(true).length>0&&<div><button type="button" className="ghost-btn" disabled={recovering} onClick={()=>void recoverDevice()}>{recovering?'Recovering…':'Recover earlier cloud-linked designs on this device'}</button>{recovery&&<span role="status">{recovery}</span>}</div>}
       <ConsultationCloudPanel project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
     </details>
     {project?<ConsultationEditor key={project.id} project={project} onChange={update} saveError={saveError}/>:

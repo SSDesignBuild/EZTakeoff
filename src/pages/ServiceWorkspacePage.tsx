@@ -1,3 +1,4 @@
+import {accountStorageKey} from '../lib/workspaceAccount';
 import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
 import { lazy,Suspense,useEffect,useMemo,useState,type Dispatch,type SetStateAction } from 'react';
 import { Link,useParams,useSearchParams } from 'react-router-dom';
@@ -33,7 +34,7 @@ export function ServiceWorkspacePage() {
 }
 
 function LocalServiceWorkspace({service}:{service:ServiceDefinition}){
-  const [needsDefaults] = useState(() => ['decks','wooden-structures'].includes(service.slug) && !window.localStorage.getItem('sns-takeoff:'+service.slug));
+  const [needsDefaults] = useState(() => ['decks','wooden-structures'].includes(service.slug) && !window.localStorage.getItem(accountStorageKey('sns-takeoff:'+service.slug)));
   const [defaults,setDefaults]=useState<Values|null|undefined>(needsDefaults?undefined:null);
   const [error,setError]=useState(false);
   const [attempt,setAttempt]=useState(0);

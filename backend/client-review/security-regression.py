@@ -39,7 +39,7 @@ grant usage on schema {SCHEMA} to anon,authenticated;
 create table {SCHEMA}.quotes(id uuid primary key,owner_id uuid,cash_price numeric,financing_price numeric,tier text,sold_at timestamptz);
 insert into {SCHEMA}.quotes values ('bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb','11111111-1111-4111-8111-111111111111',2400,2600,'5%',null);
 create table {SCHEMA}.quote_lines(id uuid,quote_id uuid,category text,service_name text,service_key text,unit text,quantity numeric,unit_price numeric,line_total numeric,created_at timestamptz);
-create function {SCHEMA}.sns_my_quote_ids_v404() returns uuid[] language sql security definer set search_path='' as $$ select array(select q.id from {SCHEMA}.quotes q where q.owner_id=auth.uid()) $$;
+create function {SCHEMA}.sns_my_quote_ids_v404() returns uuid[] language sql security definer set search_path='' as $$ select array(select q.id from {SCHEMA}.quotes q where q.owner_id=auth.uid() or (q.id='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb' and auth.uid()='33333333-3333-4333-8333-333333333333')) $$;
 create table {SCHEMA}.quote_designs(id uuid primary key,owner_id uuid not null,current_revision integer not null,design_json jsonb not null,quote_id uuid default 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',accepted_revision integer);
 revoke all on {SCHEMA}.quote_designs from public,anon,authenticated;
 insert into {SCHEMA}.quote_designs values ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',2,'{{"schemaVersion":1,"id":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa","revision":7,"ghlContactId":"fixture-lead","kind":"deck","coverFamily":"none","client":{{"name":"PRIVATE_MARKER","address":"PRIVATE_MARKER"}},"title":"PRIVATE_MARKER","values":{{"quickWidth":16,"quickProjection":12,"deckHeight":4,"deckingMaterial":"TimberTech Vintage - Coastline","propertySitePlan":"PRIVATE_MARKER","housePhotoFacade":"PRIVATE_MARKER"}},"estimatingResponse":{{"private":"PRIVATE_MARKER"}}}}'::jsonb);
@@ -102,6 +102,10 @@ update {SCHEMA}.quotes set cash_price=9999;
 select {SCHEMA}.check_true((select design_json->'values'->>'deckingMaterial' from {SCHEMA}.quote_designs)='TimberTech Vintage - Coastline','original unchanged');
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 set local role authenticated;
+select set_config('request.jwt.claim.sub','33333333-3333-4333-8333-333333333333',true);
+select {SCHEMA}.check_true({SCHEMA}.sns_review_preview_snapshot_v1('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2)->>'kind'='deck','shared rep preflight');
+select {SCHEMA}.check_true(jsonb_array_length({SCHEMA}.sns_review_list('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'))=2,'shared rep sees both links');
+select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_revoke(current_setting('sns.qa.link')::uuid)$q$,'shared rep cannot revoke another issuer link');
 -- The same geometry can be reissued at a new price before an earlier proposal is reviewed.
 select {SCHEMA}.sns_review_create('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',2,encode(sha256(convert_to(repeat('c',64),'UTF8')),'hex'),14,false,'{{}}');
 select {SCHEMA}.check_true((r->>'view_count')::int=2 and jsonb_array_length(r->'view_times')=2 and (r->>'edit_count')::int=2
@@ -113,6 +117,7 @@ select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_accept_priced_v1(cu
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_accept_priced_v1(current_setting('sns.qa.link')::uuid,2,jsonb_set(current_setting('sns.qa.handoff')::jsonb,'{{selections,deckingMaterial}}','"TimberTech Vintage - Weathered Teak"'))$q$,'refuse takeoff from an earlier finish');
 select {SCHEMA}.check_true({SCHEMA}.sns_review_accept_priced_v1(current_setting('sns.qa.link')::uuid,2,current_setting('sns.qa.handoff')::jsonb)=3,'staff accepts exact proposal and takeoff in one revision');
 select {SCHEMA}.expect_failure($q$select {SCHEMA}.sns_review_accept(current_setting('sns.qa.link')::uuid,2)$q$,'duplicate approval');
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 select {SCHEMA}.check_true({SCHEMA}.sns_review_revoke(current_setting('sns.qa.link')::uuid)->>'revoked'='true','owner revoke');
 reset role;
 select {SCHEMA}.check_true((select current_revision=3 and design_json#>>'{{estimateHandoff,revision}}'='8'

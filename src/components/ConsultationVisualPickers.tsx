@@ -272,6 +272,9 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
     return <StudioScreenRoomEditor project={project} rawRuns={wallPlan.rawRuns} screenRuns={wallPlan.screenRuns}
       bottom={wallPlan.bottomY} displayWall={displayWall} onChange={onChange} roomSave={roomSave}
       projectGroups={<>{system}
+        <details><summary>Enclose part of the deck</summary>
+          {([['Left','roomLeftInsetFt'],['Right','roomRightInsetFt'],['Front','roomFrontInsetFt']] as const).map(([label,key])=><label key={key}>Open space on {label.toLowerCase()} (ft)<input type="number" min={0} step={.25} value={project[key]??0} onChange={e=>onChange({[key]:Math.max(0,Number(e.target.value))})}/></label>)}
+        </details>
         {!!wallPlan.issues.length&&<details className="renaissance-screen-options">
           <summary>Measured wall checks ({wallPlan.issues.length})</summary>
           {wallPlan.issues.map(issue=><p key={issue} className="consultation-visual-note" role="alert">{issue}</p>)}
@@ -394,6 +397,9 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
         <label>Frame projection (ft) · 0 = follow deck
           <input type="number" min={0} max={80} step={.5} value={project.coverProjectionFt??0}
             onChange={e=>onChange({coverProjectionFt:Number(e.target.value)})}/></label>
+        <details><summary>Extend the frame past the deck</summary>
+          {([['Left','coverExtendLeftFt'],['Right','coverExtendRightFt'],['Front','coverExtendFrontFt']] as const).map(([label,key])=><label key={key}>{label} extension (ft)<input type="number" min={0} max={40} step={.25} value={project[key]??0} onChange={e=>onChange({[key]:Math.max(0,Math.min(40,Number(e.target.value)))})}/></label>)}
+        </details>
         <label>Clear headroom above deck (ft)
           <input type="number" min={7} max={16} step={.25} value={project.coverHeightFt??9}
             onChange={e=>onChange({coverHeightFt:Number(e.target.value)})}/></label>
@@ -438,9 +444,11 @@ export function ManufacturerCoverPicker({project,onChange,section='cover',roomSa
               const choices=project.coverDownspoutPosts??(wallPlan.frontPosts.length>1?[0,wallPlan.frontPosts.length-1]:[0]);
               return <label key={index} className="consultation-checkbox"><input type="checkbox" checked={choices.includes(index)} onChange={e=>onChange({coverDownspoutPosts:e.target.checked?[...new Set([...choices,index])]:choices.filter(i=>i!==index)})}/>Post {index+1} of {wallPlan.frontPosts.length} (left to right)</label>;
             })}<small>Routes depend on actual support and fascia clearance; confirm field routing and connections.</small></div>}
-          <label>Side roof overhang (ft)
-            <input type="number" min={0} max={maxOverhang} step={.25} value={project.coverSideOverhangFt??1}
-              onChange={e=>onChange({coverSideOverhangFt:Math.max(0,Math.min(maxOverhang,Number(e.target.value)||0))})}/></label>
+          {(['Left','Right'] as const).map(side=>{
+            const key=side==='Left'?'coverLeftOverhangFt':'coverRightOverhangFt';
+            return <label key={key}>{side} roof overhang (ft)<input type="number" min={0} max={maxOverhang} step={.25} value={project[key]??project.coverSideOverhangFt??1}
+              onChange={e=>onChange({[key]:Math.max(0,Math.min(maxOverhang,Number(e.target.value)))})}/></label>;
+          })}
           <label>Front roof overhang (ft)
             <input type="number" min={0} max={maxOverhang} step={.25} value={project.coverFrontOverhangFt??1}
               onChange={e=>onChange({coverFrontOverhangFt:Math.max(0,Math.min(maxOverhang,Number(e.target.value)||0))})}/></label>

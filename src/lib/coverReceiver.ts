@@ -38,7 +38,8 @@ export function resolveCoverReceiver(model:DeckModel,p:ConsultationProject,deckY
   return {issue:'Enter a measured receiver elevation between 4 and 20 ft above the deck in Cover placement.'};
  if(mode!=='wall'&&(v.coverReceiverOffsetFt==null||v.coverReceiverOffsetFt===''||!Number.isFinite(offset)||offset<0||offset>20))
   return {issue:'Enter the measured horizontal distance from the house wall to the receiver in Cover placement.'};
- const half=Math.min(100,p.coverWidthFt&&p.coverWidthFt>0?p.coverWidthFt:model.width)/2+Math.max(0,p.coverSideOverhangFt??1);
+ const frameHalf=Math.min(100,p.coverWidthFt&&p.coverWidthFt>0?p.coverWidthFt:model.width)/2;
+ const half=frameHalf+Math.max((p.coverLeftOverhangFt??p.coverSideOverhangFt??1)+(p.coverExtendLeftFt??0),(p.coverRightOverhangFt??p.coverSideOverhangFt??1)+(p.coverExtendRightFt??0));
  if(face.to-face.from<half*2-.01)return {issue:'The receiving face is narrower than the roof. Review the cover width and side overhang in Cover placement.'};
  if(mode==='wall'&&height>face.eave+.01)return {issue:'The wall receiver is above the recorded eave. Correct the measured wall or receiver elevation.'};
  return {placement:{x:(face.from+face.to)/2,z:face.z+(mode==='roof'?-offset:offset),postHeight:height-deckY}};

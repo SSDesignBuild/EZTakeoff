@@ -440,7 +440,6 @@ export const SERVICES: ServiceDefinition[] = [
         { label: 'Perimeter-light caps', value: 'perimeter-light' },
         { label: 'Indirect down-light caps', value: 'indirect-light' },
       ] },
-      { key: 'railingManufacturerConfirmed', label: 'Manufacturer/distributor railing kit and span compatibility verified for ordering', type: 'boolean', showIf: { key: 'railingSystem', equals: 'timbertech-ire' }, helper: 'Required before exporting the supplier order. Review actual panel lengths, compatible caps/lighting, and post conditions.' },
       { key: 'drinkRail', label: 'Add drink rail (standard systems)', type: 'boolean', showIf: { key: 'railingSystem', equals: 'standard' } },
       { key: 'drinkRailMaterial', label: 'Drink rail board style', type: 'select', options: DECK_BOARD_STYLE_WITH_MATCH_OPTIONS },
       { key: 'woodDrinkRailSize', label: 'Pressure-treated wood drink rail board size', type: 'select', showIf: { key: 'railingType', equals: 'wood' }, helper: 'Applies when Add drink rail is enabled for standard wood railing. Uses 8/12/16/20 ft pressure-treated stock and computes actual individual cuts.', options: [

@@ -76,7 +76,7 @@ export interface RenaissancePlanInput {
   roofStyle:'studio'|'gable';
   frameWidthFt:number;frameProjectionFt:number;
   deckHeightFt:number;postHeightFt:number;
-  sideOverhangFt:number;frontOverhangFt:number;
+  sideOverhangFt:number;leftOverhangFt?:number;rightOverhangFt?:number;frontOverhangFt:number;
   requestedFrontPosts:number;
   approvedBeamBayFt?:number;
 }
@@ -85,7 +85,7 @@ export interface RenaissanceFramePlan {
   frameWidthFt:number;frameProjectionFt:number;
   roofWidthFt:number;roofProjectionFt:number;
   roofStartOffsetFt:number;
-  sideOverhangFt:number;frontOverhangFt:number;rearOverhangFt:number;
+  sideOverhangFt:number;leftOverhangFt?:number;rightOverhangFt?:number;frontOverhangFt:number;rearOverhangFt:number;
   postHeightFt:number;deckHeightFt:number;
   backTopFt:number;frontTopFt:number;ridgeTopFt:number;
   pitchInPerFt:number;gable:boolean;
@@ -112,7 +112,9 @@ export function makeRenaissanceFramePlan(input:RenaissancePlanInput):Renaissance
   const sideOverhangFt=clamp(finite(input.sideOverhangFt,1),0,maxOverhang);
   const frontOverhangFt=clamp(finite(input.frontOverhangFt,1),0,maxOverhang);
   const rearOverhangFt=attached?0:Math.min(maxOverhang,1);
-  const roofWidthFt=frameWidthFt+sideOverhangFt*2;
+  const leftOverhangFt=clamp(finite(input.leftOverhangFt??sideOverhangFt,sideOverhangFt),0,maxOverhang);
+  const rightOverhangFt=clamp(finite(input.rightOverhangFt??sideOverhangFt,sideOverhangFt),0,maxOverhang);
+  const roofWidthFt=frameWidthFt+leftOverhangFt+rightOverhangFt;
   const roofProjectionFt=frameProjectionFt+rearOverhangFt+frontOverhangFt;
   const gable=input.roofStyle==='gable'&&
     ['Moderno','Contempo','Classico'].includes(input.family);
@@ -135,7 +137,7 @@ export function makeRenaissanceFramePlan(input:RenaissancePlanInput):Renaissance
   return {
     family:input.family,variant:profile.id,frameWidthFt,frameProjectionFt,
     roofWidthFt,roofProjectionFt,roofStartOffsetFt:-rearOverhangFt,
-    sideOverhangFt,frontOverhangFt,rearOverhangFt,
+    sideOverhangFt,leftOverhangFt,rightOverhangFt,frontOverhangFt,rearOverhangFt,
     postHeightFt,deckHeightFt,backTopFt,frontTopFt,ridgeTopFt,
     pitchInPerFt,gable,attached,postCountPerRow,
     frontPostXsFt:postXs,rearPostXsFt:attached?[]:postXs,

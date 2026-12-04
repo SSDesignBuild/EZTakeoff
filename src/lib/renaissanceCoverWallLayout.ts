@@ -6,7 +6,7 @@ import type { DeckModel } from './deckModel';
 import type { ConsultationProject } from './consultationProject';
 import { getCoverVisualProduct } from '../data/visualCatalog';
 import { maxReferenceOverhangFt } from './renaissanceGuidance';
-import { seatCanopyPost } from './coverDeckPlacement';
+import { postInsideDeck,seatCanopyPost } from './coverDeckPlacement';
 import { getRenaissanceExtrusion,makeRenaissanceFramePlan,
  inchToFoot,RENAISSANCE_INSULATED_ROOF } from './renaissanceManufacturer';
 import { renaissanceRoofPanelUndersideAtPost } from './renaissancePostClearance';
@@ -64,13 +64,16 @@ export function spanConfigurationKey(project:ConsultationProject,projection:numb
  const v=project.values;
  const receiver=project.coverMount!=='freestanding'&&v?.coverReceiverMode&&v.coverReceiverMode!=='design'?
   [v.coverReceiverMode,v.coverReceiverEdge,v.coverReceiverStartFt,v.coverReceiverElevationFt,v.coverReceiverOffsetFt,v.deckHeight]:[];
- return JSON.stringify([project.coverFamily,project.coverFraming??'standard',project.coverMount??'wall-attached',project.coverRoofStyle??'studio',projection,project.coverHeightFt??9,project.coverFrontOverhangFt??1,project.coverSideOverhangFt??1,...receiver]);
+ return JSON.stringify([project.coverFamily,project.coverFraming??'standard',project.coverMount??'wall-attached',project.coverRoofStyle??'studio',projection,project.coverHeightFt??9,project.coverFrontOverhangFt??1,project.coverSideOverhangFt??1,...[project.coverLeftOverhangFt,project.coverRightOverhangFt,project.coverExtendLeftFt,project.coverExtendRightFt,project.coverExtendFrontFt].some(v=>v!==undefined)?[project.coverLeftOverhangFt??project.coverSideOverhangFt??1,project.coverRightOverhangFt??project.coverSideOverhangFt??1,project.coverExtendLeftFt??0,project.coverExtendRightFt??0,project.coverExtendFrontFt??0]:[],...receiver]);
 }
 export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationProject,
  center:PlanarPoint,deckHeight:number){
  const variant=project.coverFraming??'standard';
  const profile=getRenaissanceExtrusion(variant);
- const projection=project.coverProjectionFt&&project.coverProjectionFt>0?project.coverProjectionFt:model.depth;
+ const distance=(value:number|undefined,max:number)=>Number.isFinite(value)?Math.max(0,Math.min(max,value!)):0;
+ const extendLeft=distance(project.coverExtendLeftFt,40),extendRight=distance(project.coverExtendRightFt,40),extendFront=distance(project.coverExtendFrontFt,40);
+ const groundLayout=extendLeft+extendRight+extendFront>0;
+ const projection=(project.coverProjectionFt&&project.coverProjectionFt>0?project.coverProjectionFt:model.depth)+extendFront;
  const limits=project.coverSpanLimits;
  const approved=limits&&limits.configurationKey===spanConfigurationKey(project,projection)&&limits.family===project.coverFamily&&limits.variant===variant&&Math.abs(limits.projectionFt-projection)<.001&&
   Number.isFinite(limits.maxBeamBayFt)&&limits.maxBeamBayFt>0&&Number.isFinite(limits.maxProjectionFt)&&limits.maxProjectionFt>0&&typeof limits.reference==='string'&&limits.reference.trim();
@@ -78,9 +81,9 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  const plan=makeRenaissanceFramePlan({
   family:project.coverFamily,variant,mount:project.coverMount??'wall-attached',
   roofStyle:project.coverRoofStyle??'studio',
-  frameWidthFt:project.coverWidthFt&&project.coverWidthFt>0?project.coverWidthFt:model.width,
-  frameProjectionFt:project.coverProjectionFt&&project.coverProjectionFt>0?
-   project.coverProjectionFt:model.depth,
+  frameWidthFt:(project.coverWidthFt&&project.coverWidthFt>0?project.coverWidthFt:model.width)+extendLeft+extendRight,
+  frameProjectionFt:projection,
+  leftOverhangFt:project.coverLeftOverhangFt,rightOverhangFt:project.coverRightOverhangFt,
   deckHeightFt:deckHeight,postHeightFt:receiver.placement?.postHeight??project.coverHeightFt??9,
   sideOverhangFt:Math.min(maxReferenceOverhangFt(project.coverFamily),project.coverSideOverhangFt??1),
   frontOverhangFt:Math.min(maxReferenceOverhangFt(project.coverFamily),project.coverFrontOverhangFt??1),
@@ -88,18 +91,27 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
   approvedBeamBayFt:approved?limits!.maxBeamBayFt:undefined,
  });
  const frameWidth=plan.frameWidthFt,frameDepth=plan.frameProjectionFt;
- const xMid=(receiver.placement?.x??(model.minX+model.maxX)/2)-center[0];
- const zMid=(receiver.placement?receiver.placement.z+frameDepth/2:(model.minY+model.maxY)/2)-center[1];
+ const frameMid=(receiver.placement?.x??(model.minX+model.maxX)/2)-center[0]+(extendRight-extendLeft)/2;
+ const xMid=frameMid+((plan.rightOverhangFt??0)-(plan.leftOverhangFt??0))/2;
+ const zMid=(receiver.placement?receiver.placement.z+frameDepth/2:(model.minY+model.maxY+extendFront)/2)-center[1];
  const theoreticalBack=zMid-frameDepth/2;
  const theoreticalFront=theoreticalBack+frameDepth;
  const footprint=inchToFoot(profile.postOutsideIn+1.8);
+ const groundPosts:PlanarPoint[]=[];
  const seat=(x:number,z:number):PlanarPoint|null=>{
+  const wx=x+center[0],wz=z+center[1],half=footprint/2+.10;
+  if(groundLayout&&(wx<model.minX-half||wx>model.maxX+half||wz>model.maxY+half)){
+   // Keep the outer face of the column/base inside its requested roof perimeter.
+   const sx=Math.min(Math.max(x,frameMid-frameWidth/2+half),frameMid+frameWidth/2-half);
+   const sz=Math.min(Math.max(z,theoreticalBack+half),theoreticalFront-half);
+   groundPosts.push([sx,sz]);return [sx,sz];
+  }
   const placed=seatCanopyPost([x+center[0],z+center[1]],model.points,footprint);
   return placed?[placed[0]-center[0],placed[1]-center[1]]:null;
  };
- const frontPosts=plan.frontPostXsFt.map(x=>seat(xMid+x,theoreticalFront))
+ const frontPosts=plan.frontPostXsFt.map(x=>seat(frameMid+x,theoreticalFront))
   .filter((p):p is PlanarPoint=>p!==null);
- const rearPosts=plan.rearPostXsFt.map(x=>seat(xMid+x,theoreticalBack))
+ const rearPosts=plan.rearPostXsFt.map(x=>seat(frameMid+x,theoreticalBack))
   .filter((p):p is PlanarPoint=>p!==null);
  const frameLeft=frontPosts.length?Math.min(...frontPosts.map(p=>p[0])):xMid-frameWidth/2;
  const frameRight=frontPosts.length?Math.max(...frontPosts.map(p=>p[0])):xMid+frameWidth/2;
@@ -138,15 +150,22 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  const sideSoffitAt=(x:number,z:number)=>Math.min(
   soffitAt(x-wallCapHalfDepth,z),soffitAt(x+wallCapHalfDepth,z))-
   (elite?.125/12:0);
+ const partial=!!(project.roomLeftInsetFt||project.roomRightInsetFt||project.roomFrontInsetFt||groundLayout);
+ const minRoomX=partial?Math.max(frameLeft,model.minX-center[0]+footprint/2+.10):frameLeft;
+ const maxRoomX=partial?Math.min(frameRight,model.maxX-center[0]-footprint/2-.10):frameRight;
+ const roomLeft=minRoomX+distance(project.roomLeftInsetFt,Math.max(0,maxRoomX-minRoomX-1));
+ const roomRight=maxRoomX-distance(project.roomRightInsetFt,Math.max(0,maxRoomX-roomLeft-1));
+ const maxRoomFront=partial?Math.min(frameFront,model.maxY-center[1]-footprint/2-.10):frameFront;
+ const roomFront=maxRoomFront-distance(project.roomFrontInsetFt,Math.max(0,maxRoomFront-back-1));
  const rectangleRuns:RenaissanceWallRun[]=[
-  {id:'front',from:[frameLeft,frameFront],to:[frameRight,frameFront],
-   topFrom:screenFrontSoffit,topTo:screenFrontSoffit},
-  {id:'left',from:[frameLeft,back],to:[frameLeft,frameFront],
-   topFrom:sideSoffitAt(frameLeft,back),topTo:sideSoffitAt(frameLeft,frameFront)},
-  {id:'right',from:[frameRight,back],to:[frameRight,frameFront],
-   topFrom:sideSoffitAt(frameRight,back),topTo:sideSoffitAt(frameRight,frameFront)},
-  ...(!plan.attached?[{id:'rear' as const,from:[frameLeft,back] as PlanarPoint,
-   to:[frameRight,back] as PlanarPoint,
+  {id:'front',from:[roomLeft,roomFront],to:[roomRight,roomFront],
+   topFrom:partial?sideSoffitAt(roomLeft,roomFront):screenFrontSoffit,topTo:partial?sideSoffitAt(roomRight,roomFront):screenFrontSoffit},
+  {id:'left',from:[roomLeft,back],to:[roomLeft,roomFront],
+   topFrom:sideSoffitAt(roomLeft,back),topTo:sideSoffitAt(roomLeft,roomFront)},
+  {id:'right',from:[roomRight,back],to:[roomRight,roomFront],
+   topFrom:sideSoffitAt(roomRight,back),topTo:sideSoffitAt(roomRight,roomFront)},
+  ...(!plan.attached?[{id:'rear' as const,from:[roomLeft,back] as PlanarPoint,
+   to:[roomRight,back] as PlanarPoint,
    topFrom:screenRearSoffit,topTo:screenRearSoffit}]:[]),
  ];
  // deckHeight is the finished deck-board surface. Base channel and door
@@ -162,17 +181,25 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  const frontHeaderCrownFt=plan.frontTopFt-gableDrop,rearHeaderCrownFt=plan.backTopFt-gableDrop;
  const frontBeamBottomFt=frontHeaderCrownFt-mainHeaderHeightFt;
  const rearBeamBottomFt=rearHeaderCrownFt-mainHeaderHeightFt;
- const irregular=isIrregularEnclosureDeck(model),columns=[...frontPosts,...rearPosts],postHalf=inchToFoot(profile.postOutsideIn)/2;
+ const irregular=isIrregularEnclosureDeck(model)&&!partial,columns=[...frontPosts,...rearPosts],postHalf=inchToFoot(profile.postOutsideIn)/2;
  const legacyEdge=(w:RenaissanceWallRun)=>{
   const horizontal=w.id==='front'||w.id==='rear';
+  const line=horizontal?w.from[1]+center[1]:w.from[0]+center[0];
   const target=w.id==='front'?model.maxY:w.id==='rear'?model.minY:w.id==='left'?model.minX:model.maxX;
+  if(partial&&Math.abs(line-target)>footprint/2+.15)return undefined;
   return model.edgeSegments.find(e=>horizontal?e.orientation==='horizontal'&&Math.abs(e.start.y-target)<.02:e.orientation==='vertical'&&Math.abs(e.start.x-target)<.02)?.index;
  };
  const perimeter=irregular?perimeterWallRuns(model,center,footprint/2+.10,plan.attached,
   p=>sideSoffitAt(...p),p=>p[0]>=xMid-plan.roofWidthFt/2&&p[0]<=xMid+plan.roofWidthFt/2&&p[1]>=theoreticalBack-plan.rearOverhangFt&&p[1]<=theoreticalFront+plan.frontOverhangFt):null;
- const sourceRuns:RenaissanceWallRun[]=perimeter?.runs??rectangleRuns.map(r=>({...r,edgeIndex:legacyEdge(r)}));
+ const usable=(w:RenaissanceWallRun)=>{
+  if(!partial||!isIrregularEnclosureDeck(model))return true;
+  const steps=Math.ceil(Math.hypot(w.to[0]-w.from[0],w.to[1]-w.from[1])*6);
+  for(let i=0;i<=steps;i++){const t=i/Math.max(1,steps);if(!postInsideDeck([w.from[0]+(w.to[0]-w.from[0])*t+center[0],w.from[1]+(w.to[1]-w.from[1])*t+center[1]],model.points,.04))return false;}
+  return true;
+ };
+ const sourceRuns:RenaissanceWallRun[]=perimeter?.runs??rectangleRuns.filter(usable).map(r=>({...r,edgeIndex:legacyEdge(r)}));
  const beamHalf=inchToFoot(profile.headerDepthIn)/2;
- const rawRuns=sourceRuns.map(w=>{const parallel=Math.abs(w.to[1]-w.from[1])<.02;const atHeader=(z:number)=>parallel&&Math.max(Math.abs(w.from[1]-z),Math.abs(w.to[1]-z))<=beamHalf+.02;const cap=w.id==='front'||atHeader(frameFront)?frontBeamBottomFt:w.id==='rear'||(!plan.attached&&atHeader(back))?rearBeamBottomFt:null;return cap===null?w:{...w,topFrom:Math.min(w.topFrom,cap),topTo:Math.min(w.topTo,cap)};});
+ const rawRuns=sourceRuns.map(w=>{const parallel=Math.abs(w.to[1]-w.from[1])<.02;const atHeader=(z:number)=>parallel&&Math.max(Math.abs(w.from[1]-z),Math.abs(w.to[1]-z))<=beamHalf+.02;const cap=atHeader(frameFront)?frontBeamBottomFt:(!plan.attached&&atHeader(back))?rearBeamBottomFt:null;return cap===null?w:{...w,topFrom:Math.min(w.topFrom,cap),topTo:Math.min(w.topTo,cap)};});
  const {corners,trim}=planEnclosureCornerFrames(rawRuns,project,columns,postHalf,bottomY);
  const key=(p:PlanarPoint)=>p.map(v=>v.toFixed(5)).join(',');
  const measuredRuns:RenaissanceWallMeasure[]=rawRuns.map(wall=>{
@@ -197,6 +224,7 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
  const screenRuns=screenBaseRuns.flatMap(w=>splitScreenRunAtPosts(w,columns,postHalf));
  const eliteRuns=measuredRuns.filter(w=>wallIsActive(project,w.id)&&wallSystem(project,w.id)==='sunroom');
  const issues=[...(perimeter?.issues??[])];
+ if(partial&&sourceRuns.length<rectangleRuns.length)issues.push('Room wall falls outside the deck. Adjust the room setbacks.');
  if(receiver.issue)issues.push(receiver.issue);
  if(plan.gable)issues.push('Gable ridge/eave support and receiving connections require the manufacturer project schedule; shown section envelopes are review proposals, not a verified connection or purchasing schedule.');
  if(project.coverFamily!=='none'&&limits&&!approved)issues.push('Saved span limits do not match the active family, extrusion and projection. Update the approved schedule values.');
@@ -236,7 +264,7 @@ export function planRenaissanceCoverWalls(model:DeckModel,project:ConsultationPr
 
  if(irregular&&screenRuns.some(r=>wallHasIndependentGuard(project,r.id)))issues.push('Irregular independent-guard layouts retain the shared joined screen inset; review guard clearance and selected inside/outside mounting detail.');
  if(irregular&&rawRuns.some(r=>wallIsActive(project,r.id)))issues.push('Irregular enclosure is a perimeter setout. Confirm engineered roof/header support and corner receiver attachment before ordering.');
- return {plan,profile,xMid,zMid,theoreticalBack,theoreticalFront,
+ return {plan,profile,xMid,zMid,theoreticalBack,theoreticalFront,groundPosts,partial,
   frontPosts,rearPosts,frameLeft,frameRight,back,frameFront,
   screenRearSoffit,screenFrontSoffit,frontHeaderCrownFt,rearHeaderCrownFt,soffitRuns:sourceRuns,wallRuns,rawRuns,measuredRuns,screenRuns,eliteRuns,corners,issues,irregular,bottomY};
 }

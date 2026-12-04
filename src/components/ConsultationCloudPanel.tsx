@@ -1,3 +1,4 @@
+import {accountStorageKey} from '../lib/workspaceAccount';
 import { useEffect, useState } from 'react';
 import type { ConsultationProject } from '../lib/consultationProject';
 import {readHousePhoto,saveHousePhoto} from '../lib/consultationPhoto';
@@ -5,7 +6,7 @@ import {ClientReviewPanel} from './ClientReviewPanel';
 import {clientReviewEnabled} from '../lib/clientReviewFeature';
 import { EstimatorSignInForm } from './EstimatorSignInForm';
 import {
- cloudConfigured,currentCloudUser,signOutEstimator,
+ cloudConfigured,currentCloudUser,currentEstimatorHost,signOutEstimator,
  listEstimatorDesigns,saveEstimatorDesign,isValidQuoteId,listContactQuotes,
  uploadEstimatorHousePhoto,downloadEstimatorHousePhoto,prepareEstimatorDesignImage,openPricedEstimatorDesign,
  type CloudDesignRecord,
@@ -29,12 +30,12 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
  const [items,setItems]=useState<CloudDesignRecord[]>([]);
  const [loadedVersions,setLoadedVersions]=useState<Record<string,number>>(()=>{
   try{
-   const raw=window.sessionStorage.getItem('sns-cloud-loaded-versions');
+   const raw=window.sessionStorage.getItem(accountStorageKey('sns-cloud-loaded-versions'));
    return raw?JSON.parse(raw) as Record<string,number>:{};
   }catch{return {};}
  });
  useEffect(()=>{
-  try{window.sessionStorage.setItem('sns-cloud-loaded-versions',JSON.stringify(loadedVersions));}
+  try{window.sessionStorage.setItem(accountStorageKey('sns-cloud-loaded-versions'),JSON.stringify(loadedVersions));}
   catch{/* Session storage disabled; runtime optimistic-lock tracking remains active. */}
  },[loadedVersions]);
  const [busy,setBusy]=useState(false);
@@ -105,7 +106,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
   setBusy(false);
   if(currentCloudUser()?.id!==account||!onOpen(saved))return;
   const versions={...loadedVersions,[item.id]:item.current_revision};
-  try{window.sessionStorage.setItem('sns-cloud-loaded-versions',JSON.stringify(versions));}catch{}
+  try{window.sessionStorage.setItem(accountStorageKey('sns-cloud-loaded-versions'),JSON.stringify(versions));}catch{}
   setLoadedVersions(versions);
   setMessage('Cloud revision '+item.current_revision+' loaded.'+(priceUnavailable?' Linked Estimator pricing is unavailable.':saved.estimatingResponse?' Saved Estimator pricing is ready in Review & export.':''));
   setError('');
@@ -165,7 +166,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
   setBusy(true);
   try{
    await signOutEstimator();setUser(null);setItems([]);setLoadedVersions({});
-   try{window.sessionStorage.removeItem('sns-cloud-loaded-versions');}catch{}
+   try{window.sessionStorage.removeItem(accountStorageKey('sns-cloud-loaded-versions'));}catch{}
    setMessage('');setError('');
   }
   finally{setBusy(false);}
@@ -179,7 +180,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
    <div><p className="eyebrow">S&S ESTIMATOR CLOUD</p>
     <h3>{estimatorDesignId?'Open design from Estimator':'Secure design library'}</h3>
     <p className="muted">{estimatorDesignId?'Use your Estimator account to open the saved Studio revision.':'Cross-device saved designs use the Estimator account and quote permissions. Estimator remains the source of selling prices.'}</p></div>
-   {user&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={logout}>Sign out</button>}
+   {user&&!currentEstimatorHost()&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={logout}>Sign out</button>}
   </div>
   {!user?<EstimatorSignInForm/>:<>
    <p className="muted">Signed in: {user.email??'Estimator team member'}</p>
@@ -219,7 +220,7 @@ export function ConsultationCloudPanel({project,onOpen,onPhotoRestored,estimator
       </button>
     </div>}
    </div>}
-   {clientReviewEnabled()&&items.filter(item=>item.id===project?.id&&item.quote_id&&item.owner_id===user.id).map(item=>
+   {clientReviewEnabled()&&items.filter(item=>item.id===project?.id&&item.quote_id).map(item=>
     <ClientReviewPanel key={item.id} record={item} estimator onAccepted={async()=>{
       const updated=(await reload()).find(row=>row.id===item.id);
       if(!updated||currentCloudUser()?.id!==user.id)return;

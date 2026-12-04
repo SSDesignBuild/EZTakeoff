@@ -1,3 +1,4 @@
+import {accountStorageKey} from './workspaceAccount';
 import { projectConstructionPreferences,type PreferenceValues } from './constructionPreferences';
 import type { WallSectionChoice } from './enclosurePerimeter';
 import { SERVICES } from '../data/services';
@@ -91,6 +92,14 @@ export interface ConsultationProject {
   coverProjectionFt?: number;
   coverHeightFt?: number;
   coverSideOverhangFt?: number;
+  coverLeftOverhangFt?:number;
+  coverRightOverhangFt?:number;
+  coverExtendLeftFt?:number;
+  coverExtendRightFt?:number;
+  coverExtendFrontFt?:number;
+  roomLeftInsetFt?:number;
+  roomRightInsetFt?:number;
+  roomFrontInsetFt?:number;
   coverFrontOverhangFt?: number;
   photoPresent: boolean;
   calibration: PhotoCalibration;
@@ -100,7 +109,9 @@ export interface EstimateTier {
   id: string; name: string; price: number; financingPrice?: number; currency: 'USD';
   scope: string; includedOptions: string[];
 }
+export interface EstimateService {name:string;unit:string;quantity:number;unitPrice:number;total:number;}
 export interface EstimateResponse {
+  services?:EstimateService[];
   schemaVersion: 1;
   projectId: string;
   requestRevision: number;
@@ -141,9 +152,9 @@ export const makeConsultationProject = (id: string, preferences?:PreferenceValue
 const valid=(p:unknown):p is ConsultationProject=>
   !!p && typeof p==='object' && (p as ConsultationProject).schemaVersion===1 &&
   typeof (p as ConsultationProject).id==='string' && typeof (p as ConsultationProject).values==='object';
-export const loadConsultations = (): ConsultationProject[] => {
+export const loadConsultations = (legacy=false): ConsultationProject[] => {
   try {
-    const stored=JSON.parse(window.localStorage.getItem(KEY)??'[]') as unknown;
+    const stored=JSON.parse(window.localStorage.getItem(legacy?KEY:accountStorageKey(KEY))??'[]') as unknown;
     if(!Array.isArray(stored))return [];
     return stored.filter(valid).map((p)=>({
       ...p,coverScreenColor:p.coverScreenColor??'match',coverRoofColor:p.coverRoofColor??'White',coverCeilingFinish:p.coverCeilingFinish??'White',
@@ -177,7 +188,7 @@ export const loadConsultations = (): ConsultationProject[] => {
 };
 export const saveConsultations=(projects:ConsultationProject[])=>{
   const safe=projects.slice(0,100);
-  window.localStorage.setItem(KEY,JSON.stringify(safe));
+  window.localStorage.setItem(accountStorageKey(KEY),JSON.stringify(safe));
 };
 export const updateConsultation=(previous:ConsultationProject,changes:Partial<ConsultationProject>): ConsultationProject=>{
   const {estimatingResponse:_,...rest}=changes;

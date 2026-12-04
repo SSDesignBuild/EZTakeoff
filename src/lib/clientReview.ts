@@ -9,7 +9,7 @@ export type ReviewField=typeof REVIEW_FIELDS[number];
 export type ReviewPatch=Partial<Record<ReviewField,string>>;
 export type ReviewOptions=Partial<Record<ReviewField,string[]>>;
 export type ReviewSession={id:string;expires_at:string;revision:number;snapshot:ConsultationProject;options:ReviewOptions;proposal:ReviewPatch;proposal_version:number;editable:boolean};
-export type ReviewLinkRow={id:string;revision:number;expires_at:string;revoked_at:string|null;opened_at:string|null;viewed_at:string|null;submitted_at:string|null;proposal:ReviewPatch;proposal_version:number;editable:boolean};
+export type ReviewLinkRow={id:string;revision:number;expires_at:string;revoked_at:string|null;opened_at:string|null;viewed_at:string|null;submitted_at:string|null;proposal:ReviewPatch;proposal_version:number;editable:boolean;can_revoke?:boolean};
 export const REVIEW_LABELS:Record<ReviewField,string>={deckingMaterial:'Deck board',railingColor:'Railing finish',coverColor:'Patio cover frame',coverRoofColor:'Roof color',coverCeilingFinish:'Ceiling finish',coverScreenColor:'Screen frame'};
 const fields=SERVICES.find(s=>s.slug==='decks')!.fields;
 const publicValues=(key:string)=>fields.find(f=>f.key===key)?.options?.map(o=>String(o.value))??[];

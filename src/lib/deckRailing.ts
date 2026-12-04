@@ -36,7 +36,7 @@ export function buildTimberTechIRE(deck:Deck,inputs:Inputs,tierName='Main deck',
     issues.push('TimberTech Impression Rail Express requires the Aluminum top-mounted railing type.');
   if(!['classic','modern','drink'].includes(profile))issues.push('Select Classic, Modern or Drink top rail.');
   if(!['white','black','dark-bronze'].includes(color))issues.push('Select a published Impression Rail Express finish (White, Black, Dark Bronze).');
-  if(!['aluminum','glass','midrail','horizontal-cable'].includes(infill))issues.push('Infill choice needs manufacturer verification.');
+  if(!['aluminum','glass','midrail','horizontal-cable','vertical-cable'].includes(infill))issues.push('Choose an Impression Rail Express infill.');
   if(infill!=='aluminum')issues.push('Special infill '+infill+' needs a confirmed manufacturer-specific panel/channel/cable kit BOM; universal baluster panel cannot be substituted.');
   if(![36,42].includes(heightIn))issues.push('TimberTech Impression Rail Express is configured for 36 or 42 in railing height.');
   if(!['3x3','4x4','2x2'].includes(postSize))issues.push('Choose a supported post size.');
@@ -57,7 +57,7 @@ export function buildTimberTechIRE(deck:Deck,inputs:Inputs,tierName='Main deck',
     notes.push('Post caps and post-top lights are omitted automatically: flush post ends are concealed by the continuous top/drink rail.');
   if(['above-top','above-drink'].includes(postTermination))
     notes.push('Posts extending above the top rail require approved manufacturer hardware/cut detail; not assumed structurally compatible.');
-  if(!['none','standard'].includes(postCap)&&postSize!=='3x3')issues.push('Selected cap/lighting option requires verification with a compatible 3x3 post kit.');
+  if(!['none','standard'].includes(postCap)&&postSize!=='3x3')issues.push('Selected cap light fits the 3×3 in post. Choose a 3×3 post or change the fixture.');
   const map=new Map<string,RailPost>();
   const panels:RailPanel[]=[];
   const height=Number(inputs.deckHeight??0);
@@ -109,7 +109,7 @@ export function buildTimberTechIRE(deck:Deck,inputs:Inputs,tierName='Main deck',
   const category=tierName+' TimberTech railing';
   for(const group of [{panels:level6,kind:'Level',length:6},{panels:level8,kind:'Level',length:8},{panels:stair6,kind:'Stair',length:6},{panels:stair8,kind:'Stair',length:8}]){
     if(!group.panels.length)continue;
-    materials.push(materialRow(nameBase+group.kind+' Universal '+group.length+' ft panel - '+infill,category,group.panels.length,'kits',
+    if(infill==='aluminum')materials.push(materialRow(nameBase+group.kind+' Universal '+group.length+' ft panel - '+infill,category,group.panels.length,'kits',
       group.length+' ft nominal; actual '+(group.length===6?'69.43':'91.31')+' in panel',colorText,
       'Universal panel includes balusters/bottom rail/bracket hardware; TOP RAIL ORDERED SEPARATELY. Locations: '+group.panels.map((p)=>p.label).join(', ')));
     materials.push(materialRow(nameBase+profile+' top rail ('+group.kind+')',category,group.panels.length,'rails',
@@ -141,9 +141,6 @@ export function buildTimberTechIRE(deck:Deck,inputs:Inputs,tierName='Main deck',
       materials.push(materialRow(nameBase+'drink-rail full-profile square-shouldered board ('+board+')',category,stock.length,'boards',length+' ft stock',board,
         '16/20 ft stock only; cut references '+stock.flatMap((p)=>p.cuts.map((c)=>c.id)).join(', ')));
     }
-  }
-  if(!(['true',true].includes(inputs.railingManufacturerConfirmed as boolean | string))){
-    issues.push('Verify TimberTech panel opening spans, post mounting, compatible profile/infill, SKU availability and lighting with supplier before exporting.');
   }
   notes.push('Impression Rail Express published 6/8 ft panel lengths: 69.43/91.31 inches. Panelized kits include bottom rail and brackets; matching top rails are separate.');
   notes.push('TimberTech level and stair panel installation guide: https://www.timbertech.com/wp-content/uploads/2020/03/impression-rail-express-installation-guide.pdf');

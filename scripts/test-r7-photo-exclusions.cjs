@@ -136,3 +136,43 @@ for(const sign of [-1,1]){
  for(const geometries of [relief,plain,stale])Object.values(geometries).forEach(g=>g.dispose());
 }
 console.log('PASS calibrated private depth deplanes perspective and displaces measured front and side facades. Digest mismatch stays flat; section ends, opening jambs, masks, roof, back walls, and drawing coordinates stay fixed.');
+
+const {scalePhotoDraft}=load('src/lib/housePhotoScale');
+function cueImage(draw){
+ const width=360,height=192,data=new Uint8ClampedArray(width*height*4);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++)data.set([...draw(x,y),255],4*(y*width+x));
+ return {width,height,data};
+}
+const raw={...generated,quad,width:20,height:10.7,rise:2,openings:[],edge:0,photoAspect:360/192};
+const brick=cueImage((x,y)=>y%5===0||(x+Math.floor(y/5)%2*8)%15===0?[202,188,170]:[128,76,60]);
+const scaleBrick=scalePhotoDraft(brick,raw);assert.equal(scaleBrick.scaleSource,'brick');assert.ok(Math.abs(scaleBrick.height-192/5*(8/3)/12)<.4);
+const siding=cueImage((x,y)=>y%5===0?[202,188,170]:[128,76,60]);assert.equal(scalePhotoDraft(siding,raw).scaleSource,'drawing');
+const glass=cueImage((x,y)=>x>160&&x<212&&y>55&&y<172||x>27&&x<85&&y>56&&y<124||x>276&&x<334&&y>56&&y<124?[30,47,57]:[205,198,185]);
+const doorScale=scalePhotoDraft(glass,raw);assert.equal(doorScale.scaleSource,'door');assert.ok(doorScale.attachmentStation>.4&&doorScale.attachmentStation<.65);
+const twins=cueImage((x,y)=>(x>39&&x<98||x>231&&x<290)&&y>51&&y<116?[35,45,57]:[198,200,190]);
+assert.equal(scalePhotoDraft(twins,raw).scaleSource,'windows');
+const {repairPhotoPixels}=load('src/lib/housePhotoFacade');
+const removal=makePhotoExclusion({x:.22,y:.22},{x:.78,y:.82},'Patio cover'),protect=outlineExclusion([{x:.34,y:.6},{x:.67,y:.6},{x:.67,y:.91},{x:.34,y:.91}],'Protected area');
+const painted=cueImage((x,y)=>[x%256,y%256,(x+y)%255]),original=painted.data.slice();
+const cleaned=repairPhotoPixels(original,painted.width,painted.height,[removal,protect]);
+let replaced=0,held=0;
+for(let y=0;y<painted.height;y++)for(let x=0;x<painted.width;x++){
+ const pos={x:x/(painted.width-1),y:y/(painted.height-1)},i=(y*painted.width+x)*4;
+ if(isExcludedPhotoPoint(pos,[removal,protect])){
+  if(cleaned[i]!==original[i])replaced++;
+ }else{assert.deepEqual(cleaned.slice(i,i+4),original.slice(i,i+4));held++;}
+}
+assert.ok(replaced>500&&held>40000);assert.deepEqual(painted.data,original);
+const {matchedPhotoCamera}=load('src/lib/housePhotoCamera'),{Vector3,Matrix4}=require('three');
+const scene=makeModel(p.values),edge=scene.edgeSegments[0];
+for(const viewAspect of [.65,1,2.3]){
+ const home={...raw,quad:front,attachmentStation:.32,edge:edge.index};
+ const center=[8,-6],pose=matchedPhotoCamera(home,scene,center,viewAspect),placement=photoHouse.housePlacement(home,scene);
+ const anchor=placement.point(.32,0);assert.ok(Math.abs(anchor.x-(edge.start.x+edge.end.x)/2)<1e-9&&Math.abs(anchor.y-(edge.start.y+edge.end.y)/2)<1e-9);
+ const camera=new Matrix4().multiplyMatrices(pose.projection,pose.view);
+ for(const [i,u,v] of [[0,0,0],[1,1,0],[2,1,1],[3,0,1]]){
+  const pt=placement.point(u,0),clip=new Vector3(pt.x-center[0],(1-v)*home.height,pt.y-center[1]).applyMatrix4(camera);
+  assert.ok(Math.abs(clip.x-(front[i].x*2-1)*pose.fitX)<1e-6&&Math.abs(clip.y-(1-front[i].y*2)*pose.fitY)<1e-6);
+ }
+}
+console.log('PASS modular brick with alternating head joints, door and matching-window estimates, siding ambiguity, protected source pixels, localized object repair, door-centered deck placement and source-camera corner registration.');

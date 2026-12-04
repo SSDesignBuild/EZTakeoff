@@ -12,6 +12,12 @@ export function davidsonAddress(input:string) {
   if(!parts||!/^\d+[a-z]?\s/i.test(parts[1])||parts[1].length>140)return null;
   return {street:normalizeParcelAddress(parts[1]).toUpperCase(),city:parts[2].toUpperCase(),zip:parts[3]};
 }
+export function countyForAddress(address:string):PublicCounty|undefined{
+ if(davidsonAddress(address))return 'Davidson';
+ if(/(?:,|\s)(?:murfreesboro|smyrna|la vergne|eagleville)(?:,?\s+(?:tn|tennessee))?(?:\s+\d{5}(?:-\d{4})?)?\s*$/i.test(address))return 'Rutherford';
+ if(/(?:,|\s)(?:lebanon|mount juliet|mt\.? juliet|watertown)(?:,?\s+(?:tn|tennessee))?(?:\s+\d{5}(?:-\d{4})?)?\s*$/i.test(address))return 'Wilson';
+ return undefined;
+}
 export type ParcelMatch={choice:ParcelChoice;source:CountyParcelMetadata};
 export function useSavedParcel({choice,source}:ParcelMatch,address:string){
  return importParcel(choice,{...source,kind:'county-gis',parcelId:choice.id,address});
@@ -28,6 +34,7 @@ export async function findAddressParcel(address:string,online:boolean,signal:Abo
   if(saved.length)return {choices:saved,message:'Select the correct parcel to add it to the drawing.'};
   if(online&&county!=='Davidson'){
     const choices=await countyParcelChoices(address,county,signal);
+    if(choices.length===1 && countyForAddress(address)===county)return {site:useSavedParcel(choices[0],address),message:'Parcel added to drawing.'};
     return {choices,message:choices.length?'Confirm the parcel below to add its boundary.':'No exact address match in '+county+' County. Check the street and county.'};
   }
   const parsed=davidsonAddress(address);

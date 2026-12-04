@@ -8,7 +8,7 @@ export type PhotoHouse={
  version:1; photoDigest?:string; edge:number; quad:PhotoPoint[]; width:number; height:number; depth:number;
  peak:number; rise:number; roof:'gable-end'|'ridge-parallel'|'flat'; siding:string; exclusions:PhotoExclusion[];
  sections:{end:number;keep:boolean;depthFt?:number}[]; openings:{kind:'door'|'window';box:Box;keep:boolean}[];
- sidePhoto?:SidePhoto;
+ sidePhoto?:SidePhoto; scaleSource?:import('./housePhotoScale').PhotoScaleSource; attachmentStation?:number; photoAspect?:number;
 };
 export function sidePhotoQuad(front:PhotoPoint[],side:SidePhoto){
  if(side?.end!=='left'&&side?.end!=='right')throw Error('Choose the left or right end of the outlined wall.');
@@ -43,6 +43,9 @@ export function readPhotoHouse(raw:unknown):PhotoHouse|null{
   if(!Array.isArray(h.openings)||h.openings.length>12||!h.openings.every((o:PhotoHouse['openings'][number])=>o&&['door','window'].includes(o.kind)&&typeof o.keep==='boolean'&&o.box&&between(o.box.left,0,1)&&between(o.box.right,o.box.left+.001,1)&&between(o.box.top,0,1)&&between(o.box.bottom,o.box.top+.001,1)))return null;
   if(!['gable-end','ridge-parallel','flat'].includes(h.roof))return null;
   if(h.photoDigest!==undefined&&!/^[a-f0-9]{64}$/.test(h.photoDigest))return null;
+  if(h.photoAspect!==undefined&&!between(h.photoAspect,.02,50))return null;
+  if(h.attachmentStation!==undefined&&!between(h.attachmentStation,0,1))return null;
+  if(h.scaleSource!==undefined&&!['brick','door','windows','drawing','assumed','entered'].includes(h.scaleSource))return null;
   const exclusions=validatePhotoExclusions(h.exclusions);
   if(exclusions.length>12)return null;
   const quad=validatePhotoQuad(h.quad);
@@ -183,7 +186,7 @@ export function photoHouseFromPixels(p:PhotoPixels,edge:number,width:number,manu
  const proposal=proposeVisibleFacade(p,{edgeIndex:edge,lengthFt:width,heightFt:height,extensionStartFt:0,openings:[]},
   {version:1,edgeIndex:edge,quad,wallLengthFt:width,wallHeightFt:height});
  if(!proposal)return null;
- return {version:1,edge,quad,width,height,depth:12,...findGable(p,quad,width),siding:proposal.sidingColor??'#d8d5cb',
+ return {version:1,edge,quad,width,height,depth:12,photoAspect:p.width/p.height,...findGable(p,quad,width),siding:proposal.sidingColor??'#d8d5cb',
   openings:proposal.openings.map(o=>({kind:o.kind,box:o.box,keep:true})),sections:[{end:1,keep:true}],exclusions:[]};
 }
 
@@ -235,7 +238,8 @@ export function housePlacement(h:PhotoHouse,model:DeckModel){
  if(length<.01)return null;
  const winding=model.points.reduce((sum,p,i)=>{const q=model.points[(i+1)%model.points.length];return sum+p.x*q.y-q.x*p.y;},0);
  const ux=dx/length,uy=dy/length,side=winding>=0?1:-1;
- const x=(edge.start.x+edge.end.x-ux*h.width)/2,y=(edge.start.y+edge.end.y-uy*h.width)/2;
+ const station=(h.attachmentStation??.5)*h.width;
+ const x=(edge.start.x+edge.end.x)/2-ux*station,y=(edge.start.y+edge.end.y)/2-uy*station;
  const point=(u:number,depth:number)=>({x:x+ux*u*h.width+side*uy*depth,y:y+uy*u*h.width-side*ux*depth});
  return {x,y,angle:-Math.atan2(uy,ux),depthSign:-side,point,footprints:retainedSections(h).map(({from,to,depthFt=h.depth})=>[point(from,0),point(to,0),point(to,depthFt),point(from,depthFt)])};
 }

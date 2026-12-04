@@ -220,17 +220,17 @@ async function main() {
   cad.one(n => n.type === 'input' && n.props.value === 'current').props.onChange(); cad.render();
   await cad.click('Download DXF'); await Promise.resolve(); cad.render();
   assert.equal(cadExports.at(-1).set.sheets[0].id, detailChoices.at(-1).props.value, 'Filtered detail exports the actual chosen sheet');
-  cad.props = { ...cad.props, blocked: true }; cad.render(); assert.ok(cad.button('Download PDF').props.disabled);
+  cad.props = { ...cad.props, blocked: true }; cad.render(); assert.equal(cad.button('Download PDF').props.disabled,false);
   const long={...project.values,deckHeight:5},longOrder=calculateEstimate('decks',long);
   cad.props={...cad.props,values:long,items:longOrder.materials,computedItems:longOrder.materials,project:{...project,values:long},blocked:false,issues:[]};cad.render();
-  assert.ok(cad.button('Download PDF').props.disabled,'Actual long-flight support issue blocks unapproved CAD export');
+  assert.equal(cad.button('Download PDF').props.disabled,false,'A support note stays in the project register without blocking drawing downloads');
   assert.equal(cad.button('Project drawings PDF').props.disabled,false,'Review export is independent of purchasing approval');
   await cad.click('Project drawings PDF'); await Promise.resolve(); cad.render();
   const engineering=cadExports.at(-1).set;
   assert.ok(engineering.issues.length); assert.ok(engineering.sheets.some(s=>s.id.startsWith('EP-'))); assert.ok(engineering.sheets.every(s=>!s.entities.some(e=>e.type==='text'&&/not for construction|engineering approval/i.test(e.text))));
   assert.match(downloads.at(-1).filename,/project-drawings-rev-/); assert.ok((await blobs.at(-1).text()).startsWith('%PDF'));
   await cad.click('Project status register PDF'); await Promise.resolve(); cad.render(); assert.ok(cadExports.at(-1).set.sheets.every(s=>s.id.startsWith('PR-'))); assert.match(downloads.at(-1).filename,/project-status-register-rev-/);
-  assert.ok(cad.button('Download PDF').props.disabled); assert.ok(cad.button('Download DXF').props.disabled);
+  assert.equal(cad.button('Download PDF').props.disabled,false); assert.equal(cad.button('Download DXF').props.disabled,false);
   cad.props={...cad.props,values:project.values,items:estimate.materials,computedItems:estimate.materials,project,blocked:false};cad.render();
   if (process.env.UI_QA_DIR) {
     const dir = path.resolve(process.env.UI_QA_DIR); fs.mkdirSync(dir, { recursive: true });

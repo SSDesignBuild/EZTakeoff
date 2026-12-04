@@ -39,7 +39,7 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
   const index = Math.max(0, visibleSheets.findIndex(sheet => sheet.id === selected));
   const sheet = visibleSheets[index];
   const svg = useMemo(() => sheet && drawing ? constructionSheetSvg(sheet, drawing.blocks) : '', [sheet, drawing]);
-  const exportBlocked = blocked || busy || !drawing || !drawing.sheets.length || drawing.issues.length > 0;
+  const exportBlocked = busy || !drawing || !validReviewGeometry(drawing);
   const reviewBlocked = busy || !drawing || !validReviewGeometry(drawing);
   const downloadReview = async (format: 'pdf' | 'dxf' | 'register') => {
     if (reviewBlocked) return;
@@ -110,7 +110,7 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
       <button type="button" className="secondary-btn small-btn" disabled={reviewBlocked} onClick={() => void downloadReview('pdf')} data-testid="engineering-review-pdf">Project drawings PDF</button>
       <button type="button" className="ghost-btn small-btn" disabled={reviewBlocked} onClick={() => void downloadReview('dxf')} data-testid="engineering-review-dxf">Project drawings DXF</button>
       <button type="button" className="ghost-btn small-btn" disabled={reviewBlocked} onClick={() => void downloadReview('register')} data-testid="project-status-register">Project status register PDF</button>
-    </div><p role="status">{exportBlocked?'Installer/order release: open items or export hold. Project drawings remain available.':'No current installer export blockers. Confirm applicable local permit and field requirements.'}</p></div>
+    </div></div>
     <fieldset className="cad-export-scope" disabled={busy}>
       <legend>Include in PDF / DXF</legend>
       <label><input type="radio" name={`${id}-scope`} value="all" checked={scope === 'all'} onChange={() => setScope('all')} />
@@ -120,11 +120,6 @@ export function ConstructionCadPanel({ values, items, computedItems, issues, blo
     </fieldset>
     <p className="order-review-status" role="status" aria-live="polite" aria-atomic="true">{status}</p>
     {previewError && <p role="alert" className="order-review-error">{previewError}</p>}
-    {drawing && drawing.issues.length > 0 && <details className="project-open-checks" id="project-open-checks">
-      <summary>{new Set(drawing.issues).size} checks before installer or order export</summary>
-      <ul>{[...new Set(drawing.issues)].map(issue => <li key={issue}>{issue}</li>)}</ul>
-    </details>}
-    {blocked && !previewError && !drawing?.issues.length && <p role="alert" className="order-review-error">Installer and order downloads remain blocked. Project drawings and the status register remain available.</p>}
     {open && drawing && <>
       {mode === 'crew' && <nav className="cad-sheet-nav" aria-label="Crew planbook sheets" onKeyDown={navigateSheets}>
         <ol>{visibleSheets.map((entry, i) => <li key={entry.id}>

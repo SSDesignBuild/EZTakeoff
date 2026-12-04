@@ -1,3 +1,4 @@
+import {WorkspaceAccess,WorkspaceSignOut} from './components/WorkspaceAccess';
 import {ClientReviewPage} from './components/ClientReviewPage';
 import {StaffInvitation} from './components/StaffInvitation';
 import {ConstructionPreferencesDialog} from './components/ConstructionPreferencesDialog';
@@ -47,7 +48,7 @@ export default function App() {
   if(location.pathname==='/review')return <ClientReviewPage/>;
   if(location.pathname==='/staff/invite')return <StaffInvitation/>;
   return (
-    <div className={'shell workspace-app'+(onSales?' shell--studio':'')}>
+    <WorkspaceAccess><div className={'shell workspace-app'+(onSales?' shell--studio':'')}>
       <a href="#workspace-content" className="workspace-skip">Skip to workspace</a>
       <header className="workspace-header" onKeyDown={event=>{if(event.key==='Escape')setMenu(null);}}>
         <button type="button" className="workspace-icon-button" aria-label="Workspace menu" aria-expanded={menu==='workspace'}
@@ -65,7 +66,7 @@ export default function App() {
             <Link to="/service/decks">Admin Takeoff</Link>
           </>}
           <button type="button" onClick={()=>{setMenu(null);setSettingsOpen(true);}}>Construction settings</button>
-          <ThemeToggle theme={theme} onToggle={()=>{setTheme(current=>current==='light'?'dark':'light');setMenu(null);}}/>
+          <WorkspaceSignOut/><ThemeToggle theme={theme} onToggle={()=>{setTheme(current=>current==='light'?'dark':'light');setMenu(null);}}/>
         </div>}
       </header>
 
@@ -73,12 +74,13 @@ export default function App() {
       <main className="main-panel" id="workspace-content" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<WorkspaceChooser/>} />
+          <Route path="/staff/library" element={<ConsultationStudio/>} />
           <Route path="/consultation" element={<ConsultationStudio/>} />
           <Route path="/consultation/from-estimator/:estimatorDesignId" element={<ConsultationStudio/>} />
           <Route path="/consultation/:projectId" element={<ConsultationStudio/>} />
           <Route path="/service/:serviceSlug" element={<ServiceWorkspacePage />} />
         </Routes>
       </main>
-    </div>
+    </div></WorkspaceAccess>
   );
 }

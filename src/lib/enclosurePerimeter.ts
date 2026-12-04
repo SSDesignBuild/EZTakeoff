@@ -8,7 +8,7 @@ export type ScreenTreatment=NonNullable<ConsultationProject['coverScreenRailTrea
 export type EnclosureSystem='open'|'screen'|'sunroom';
 export interface WallSectionChoice{system?:'inherit'|EnclosureSystem;treatment?:ScreenTreatment;uprights?:number;chairRail?:boolean;}
 export interface PerimeterWall {id:ScreenDoorWall;from:WallPoint;to:WallPoint;topFrom:number;topTo:number;edgeIndex?:number;startVertex?:number;endVertex?:number;}
-export interface CornerFramePiece{id:string;center:WallPoint;footprint:WallPoint[];angle:number;bottomY:number;topY:number;kind:'screen'|'sunroom';}
+export interface CornerFramePiece{id:string;center:WallPoint;footprint:WallPoint[];angle:number;bottomY:number;topY:number;kind:'screen'|'sunroom';widthFt?:number;depthFt?:number;sku?:string;}
 export const SCREEN_CORNER_WIDTH_FT=2/12,SCREEN_CORNER_DEPTH_FT=2.875/12;
 export const wallBaseId=(id:ScreenDoorWall)=>id.split(':bay-')[0] as ScreenDoorWall;
 export const wallLabel=(id:ScreenDoorWall):string=>{
@@ -81,12 +81,19 @@ export function planEnclosureCornerFrames(runs:readonly PerimeterWall[],project:
   if(existing)continue;
   const [a,b]=ends,u=unit(point,a.other),v=unit(point,b.other);if(Math.abs(cross(u,v))<1e-5)continue;
   const screen=ends.some(e=>wallSystem(project,e.run.id)==='screen'),kind=screen?'screen':'sunroom';
-  // Both rectangles are side by side, sharing a full contact face; the
-  // clear openings terminate at their common envelope. No duplicate part.
-  const normal:WallPoint=[-u[1],u[0]],w=SCREEN_CORNER_WIDTH_FT,d=SCREEN_CORNER_DEPTH_FT;
-  const top=Math.min(...ends.map(e=>e.top));if(top-bottomY<1)continue;
-  for(const k of [-.5,.5]){const c=move(point,u,k*w),footprint=[move(move(c,u,-w/2),normal,-d/2),move(move(c,u,w/2),normal,-d/2),move(move(c,u,w/2),normal,d/2),move(move(c,u,-w/2),normal,d/2)];corners.push({id:`EC-${corners.length+1}`,center:c,footprint,angle:Math.atan2(u[1],u[0]),bottomY,topY:top,kind});}
-  for(const e of ends){const dir=unit(point,e.other);const a=Math.abs(dot(dir,u)),b=Math.abs(dot(dir,normal));trim.set(e.run.id+'|'+key,Math.min(a>1e-8?w/a:Infinity,b>1e-8?d/2/b:Infinity));}
+  const rightAngle=Math.abs(dot(u,v))<.001;
+  const thermal=project.eliteSunroom?.roomSystem!=='2-nonthermal';
+  const factory=kind==='sunroom'&&rightAngle;
+  const w=factory?(thermal?4.25:3)/12:SCREEN_CORNER_WIDTH_FT;
+  const d=factory?(thermal?4.25:3)/12:SCREEN_CORNER_DEPTH_FT;
+  const normal:WallPoint=[-u[1],u[0]],top=Math.min(...ends.map(e=>e.top));
+  if(top-bottomY<1)continue;
+  for(const k of factory?[0]:[-.5,.5]){
+   const c=move(point,u,k*w);
+   const footprint=[move(move(c,u,-w/2),normal,-d/2),move(move(c,u,w/2),normal,-d/2),move(move(c,u,w/2),normal,d/2),move(move(c,u,-w/2),normal,d/2)];
+   corners.push({id:`EC-${corners.length+1}`,center:c,footprint,angle:Math.atan2(u[1],u[0]),bottomY,topY:top,kind,widthFt:w,depthFt:d,sku:factory?(thermal?'60601-7/9':'60601-19/20/21'):undefined});
+  }
+  for(const e of ends){const dir=unit(point,e.other);const a=Math.abs(dot(dir,u)),b=Math.abs(dot(dir,normal));trim.set(e.run.id+'|'+key,Math.min(a>1e-8?(factory?w/2:w)/a:Infinity,b>1e-8?d/2/b:Infinity));}
  }
  return {corners,trim};
 }

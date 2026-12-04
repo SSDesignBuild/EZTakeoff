@@ -10,6 +10,9 @@ import { estimatorContacts } from './estimatorContact';
  */
 const URL_ROOT=String(import.meta.env.VITE_SUPABASE_URL??'').replace(/\/$/,'');
 const PUBLISHABLE=String(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY??'');
+let hostOrigin='';
+export const currentEstimatorHost=()=>hostOrigin;
+let hostedSession:AuthSession|null=null;
 const SESSION_KEY='sns-estimator-cloud-session-v1';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type AuthSession={
@@ -33,6 +36,7 @@ const store=(s:AuthSession|null)=>{
   if(previous!==s?.user.id)window.dispatchEvent(new Event('estimator-session-changed'));
 };
 const read=():AuthSession|null=>{
+ if(hostedSession)return hostedSession;
  try{
   const s=storage()?.getItem(SESSION_KEY);
   if(!s)return null;
@@ -67,6 +71,29 @@ const parseSession=(data:Record<string,unknown>|null):AuthSession=>{
   user:{id:u.id,email:typeof u.email==='string'?u.email:undefined},
  };
 };
+async function verifiedUser(token:string){
+ const result=await decode(await fetch(URL_ROOT+'/auth/v1/user',{headers:{apikey:PUBLISHABLE,Authorization:'Bearer '+token},cache:'no-store'}));
+ if(typeof result?.id!=='string'||!uuid.test(result.id))throw Error('Your Estimator session is unavailable.');
+ return {id:result.id,email:typeof result.email==='string'?result.email:undefined};
+}
+export async function estimatorHostSession(token:string,origin:string,stillCurrent:()=>boolean){
+ const user=await verifiedUser(token);
+ if(!stillCurrent())throw Error('Session changed.');
+ hostOrigin=origin;
+ const payload=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+ const expires=Number(payload.exp)*1000;
+ if(!Number.isFinite(expires)||expires<=Date.now())throw Error('Your Estimator session expired.');
+ hostedSession={access_token:token,refresh_token:'',expires_at:expires,user};
+ return user;
+}
+export function clearEstimatorHost(){hostOrigin='';hostedSession=null;}
+export function estimatorHostExpiry(){return hostedSession?.expires_at??0;}
+export async function validateWorkspaceUser(){
+ const saved=await session();
+ const user=await verifiedUser(saved.access_token);
+ if(user.id!==saved.user.id)throw Error('Your Estimator session changed. Sign in again.');
+ return user;
+}
 export const currentCloudUser=()=>read()?.user??null;
 type ContactQuote={id:string;status:string;created_at:string;updated_at:string;cash_price:number|null;financing_price:number|null};
 export class EstimatorLeadAccessError extends Error {}
@@ -89,12 +116,21 @@ export async function readEstimatorQuoteStart(id:string):Promise<EstimatorQuoteS
   designs:designs.filter(d=>uuid.test(d.id)&&Number.isInteger(d.current_revision))};
 }
 export async function listContactQuotes(contactId:string,id?:string):Promise<ContactQuote[]>{
- const rep=(await session()).user.id;
- const params=new URLSearchParams({select:'id,status,created_at,updated_at,cash_price,financing_price',ghl_contact_id:'eq.'+contactId,
-  or:'(owner_id.eq.'+rep+',and(owner_id.is.null,created_by.eq.'+rep+'))',
-  sold_at:'is.null',order:'created_at.desc',limit:'50'});
- if(id)params.set('id','eq.'+id);
- const result=await rest('quotes?'+params);
+ let result:unknown;
+ try {
+  result=await rest('rpc/sns_contact_quote_choices_v440','POST',{p_contact_id:contactId,p_quote_id:id??null});
+ }catch(error){
+  // Earlier Estimator installations can still list quotes visible to this rep.
+  if(!/schema cache|could not find the function/i.test(error instanceof Error?error.message:''))throw error;
+  const visible=await rest('rpc/sns_my_quote_ids_v404','POST',{});
+  if(!Array.isArray(visible))throw Error('Estimator quote access could not be verified.');
+  const params=new URLSearchParams({select:'id,status,created_at,updated_at,cash_price,financing_price',ghl_contact_id:'eq.'+contactId,
+   sold_at:'is.null',order:'created_at.desc',limit:'50'});
+  if(id)params.set('id','eq.'+id);
+  const rows=await rest('quotes?'+params);
+  if(!Array.isArray(rows))throw Error('Estimator returned an invalid quote list.');
+  result=rows.filter(row=>visible.includes(row.id));
+ }
  if(!Array.isArray(result))throw Error('Estimator returned an invalid quote list.');
  return result;
 }
@@ -121,6 +157,10 @@ export async function signInEstimator(email:string,password:string){
 let refreshing:{token:string;request:Promise<AuthSession>}|undefined;
 async function session(){
  const saved=read();if(!saved)throw new Error('Sign in using your Estimator account.');
+ if(saved===hostedSession){
+  if(saved.expires_at<=Date.now())throw Error('Your Estimator session expired.');
+  return saved;
+ }
  if(saved.expires_at>=Date.now()+60000)return saved;
  if(refreshing?.token===saved.refresh_token)return refreshing.request;
  const request=authPost('token?grant_type=refresh_token',{refresh_token:saved.refresh_token}).then(data=>{
@@ -180,7 +220,7 @@ function comparableSnapshot(value:unknown):string{
 }
 export async function openPricedEstimatorDesign(record:CloudDesignRecord){
  const {estimateHandoff:_savedScope,...design}=record.design_json;
- const project={...design,photoPresent:false,estimatingResponse:null};
+ const project={...design,pendingEstimatorQuoteId:record.quote_id??undefined,photoPresent:false,estimatingResponse:null};
  if(!record.quote_id)return {project,priceUnavailable:false};
  try{
   const result=await rest('rpc/sns_read_design_price_v1','POST',{p_design:record.id,p_revision:record.current_revision});

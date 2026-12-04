@@ -9,17 +9,27 @@ export function MappedBuildings({site,onChange}:{site:SitePlan;onChange:(site:Si
   const request=useRef<AbortController|null>(null);
   useEffect(()=>{setBuildings([]);setMessage('');setBusy(false);return ()=>request.current?.abort();},[site.source.parcelId,site.source.reference]);
   const source=mappedBuildingSource(site);
-  if(!source)return null;
+  const latest=useRef({site,onChange});latest.current={site,onChange};
   const load=async()=>{
     request.current?.abort();
     const controller=new AbortController();request.current=controller;setBusy(true);
     try{
       const rows=await mappedCountyBuildings(site,controller.signal);
       if(controller.signal.aborted)return;
+      const current=latest.current;
+      if(rows.length===1&&!current.site.house){
+        current.onChange({...current.site,house:rows[0].points,houseReference:rows[0].reference});
+        setBuildings([]);setMessage('Mapped building added to drawing.');return;
+      }
       setBuildings(rows);setMessage(rows.length?'Select the building footprint that represents the house.':'No supported building footprint was found inside this parcel.');
     }catch(error){if(!controller.signal.aborted)setMessage(error instanceof Error?error.message:'Building lookup unavailable.');}
     finally{if(!controller.signal.aborted)setBusy(false);}
   };
+  useEffect(()=>{
+    if(source&&!site.house)void load();
+    return ()=>request.current?.abort();
+  },[site.source.parcelId,site.source.reference,!!site.house]);
+  if(!source)return null;
   const points=buildings.flatMap(b=>b.points);
   const minX=Math.min(...points.map(p=>p.x)),minY=Math.min(...points.map(p=>p.y));
   const width=Math.max(...points.map(p=>p.x))-minX,height=Math.max(...points.map(p=>p.y))-minY;

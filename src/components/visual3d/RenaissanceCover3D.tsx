@@ -273,6 +273,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
         WD 6-in columns; SD/HD 7x2.75 and WD 7x4.875 headers. */}
     {allPosts.map(([x,z],i)=>{
       const rear=i>=frontPosts.length;
+      const postBase=wallAnchors.groundPosts.some(([gx,gz])=>gx===x&&gz===z)?0:deckHeight;
       // Columns extend to the header CROWN. In the manufacturer post/beam
       // drawing the main header is side-clipped INTO each continuous post,
       // never perched above a truncated post.
@@ -288,25 +289,25 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
       const baseOutside=inchToFoot(profile.postOutsideIn+1.8);
       const postCap=inchToFoot(profile.postCapOutsideIn);
       return <group key={'renaissance-column-'+i}>
-        <RenaissancePost x={x} z={z} bottom={deckHeight} top={topY}
+        <RenaissancePost x={x} z={z} bottom={postBase} top={topY}
           profile={profile} color={powder}/>
-        <Block position={[x,deckHeight+.009,z]}
+        <Block position={[x,postBase+.009,z]}
           size={[baseOutside,.018,baseOutside]} color={shadowColor} metalness={.42}/>
         {/* The supplied Renaissance sample has an exterior stepped post
             base boot; the earlier 1/4in flat plate looked unfinished.
             This is a visual trim skirt over the existing structural base,
             NOT a replacement anchorage or new material-order item. */}
         <Block name="renaissance-four-sided-post-base-skirt"
-          position={[x,deckHeight+.10,z]}
+          position={[x,postBase+.10,z]}
           size={[baseOutside,.19,baseOutside]} color={powder} metalness={.36}/>
         <mesh name="renaissance-tapered-post-base-skirt"
-          position={[x,deckHeight+.27,z]} rotation={[0,Math.PI/4,0]}
+          position={[x,postBase+.27,z]} rotation={[0,Math.PI/4,0]}
           castShadow receiveShadow>
           <cylinderGeometry args={[baseOutside*.43,baseOutside*.68,.17,4]}/>
           <meshStandardMaterial color={powder} metalness={paintedMetalness(powder,.38)} roughness={.34}/>
         </mesh>
         <Block name="renaissance-upper-base-boot-collar"
-          position={[x,deckHeight+.375,z]}
+          position={[x,postBase+.375,z]}
           size={[inchToFoot(profile.postOutsideIn+.45),.045,
             inchToFoot(profile.postOutsideIn+.45)]}
           color={powder} metalness={.36}/>
@@ -561,7 +562,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
           run={wall} sections={eliteWallSections(project,wall)}
           settings={currentEliteSunroomSettings(project)}/>)}
     {wallAnchors.corners.map(c=><group key={c.id} name={'enclosure-corner-'+c.id} position={[c.center[0],(c.bottomY+c.topY)/2,c.center[1]]} rotation={[0,-c.angle,0]}>
-      <Block position={[0,0,0]} size={[SCREEN_CORNER_WIDTH_FT,c.topY-c.bottomY,SCREEN_CORNER_DEPTH_FT]} color={c.kind==='screen'?screenPowder:powder} metalness={.35}/>
+      <Block position={[0,0,0]} size={[c.widthFt??SCREEN_CORNER_WIDTH_FT,c.topY-c.bottomY,c.depthFt??SCREEN_CORNER_DEPTH_FT]} color={c.kind==='screen'?screenPowder:powder} metalness={.35}/>
     </group>)}
     {/* Privacy wall physically REPLACES screen mesh on the same edge. */}
     {coverWallRuns.filter(wall=>privacyGap(wall.id)>0).map(wall=>{
@@ -571,7 +572,7 @@ export function RenaissanceCover3D({model,project,center,deckHeight}:{
       return extent&&<RenaissancePrivacyWall3D key={'privacy-wall-'+wall.id}
         id={wall.id} {...extent} gapIn={privacyGap(wall.id)} color={powder}/>;
     })}
-    {isSolid&&plan.gable&&!wallAnchors.irregular&&wallAnchors.screenRuns.some(w=>w.id==='front')&&
+    {isSolid&&plan.gable&&!wallAnchors.irregular&&!wallAnchors.partial&&wallAnchors.screenRuns.some(w=>w.id==='front')&&
       <DolceGableInfill leftX={frameLeft} rightX={frameRight} z={frameFront}
         beamTopY={gableCrown} roofWidthFt={width} ridgeRiseFt={gableRise}
         panelThicknessFt={roofPanelThicknessFt} headerDropFt={eaveY-gableCrown} finish={screenPowder}/>}

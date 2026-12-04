@@ -1,3 +1,4 @@
+import {accountStorageKey} from './workspaceAccount';
 import {planStudioWoodRoof} from './studioWoodRoof';
 import {wallLabel,wallSystem,wallTreatment} from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
@@ -25,7 +26,7 @@ const browserStore=():Store=>{
   if(typeof window==='undefined')throw new Error('Open this takeoff from the browser workspace.');
   return window.localStorage;
 };
-export const consultationTakeoffStorageKey=(id:string)=>PREFIX+id;
+export const consultationTakeoffStorageKey=(id:string)=>accountStorageKey(PREFIX+id);
 export const consultationTakeoffReturnHref=(snapshot:Pick<ConsultationTakeoffSnapshot,'sourceProjectId'>)=>
   '/consultation/'+encodeURIComponent(snapshot.sourceProjectId)+'?stage=render';
 

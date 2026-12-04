@@ -209,6 +209,7 @@ export function screenWallMaterials(project:ConsultationProject,runs:readonly Re
   add('Screen mesh (net modeled area)',Math.round(screenArea*100)/100,'sq ft','Confirm roll width, seams and waste',run.id);add('Aluminum kick panel (net modeled area)',Math.round(kickArea*100)/100,'sq ft','24 in band; confirm sheet cuts',run.id);add('Dolce integrated pickets',pickets,'ea','Verify profile and guard approval',run.id);
  }
  for(const c of corners.filter(c=>c.kind==='screen'))cut('2x2 7/8 corner framing',c.topY-c.bottomY,c.id+'; one of two pieces at unposted corner');
+ for(const c of corners.filter(c=>c.kind==='sunroom'&&c.sku))materials.push({name:'Elite Add-A-Room corner post '+c.sku,category:'Sunroom framing',quantity:1,unit:'cut',stockRecommendation:'24 ft extrusion; '+((c.topY-c.bottomY)*12).toFixed(2)+' in cut',notes:c.id+' · 90-degree room return'});
  const grouped=new Map<string,MaterialItem>();
  for(const m of materials){const key=[m.name,m.unit,m.stockRecommendation,m.color].join('|'),old=grouped.get(key);if(old){old.quantity+=m.quantity;old.notes=[old.notes,m.notes].filter(Boolean).join('; ');}else grouped.set(key,{...m});}
  return {materials:[...grouped.values()],issues};

@@ -1,3 +1,4 @@
+import {accountStorageKey} from './workspaceAccount';
 /** House photographs remain local in IndexedDB until a secure project-media backend is configured. */
 const DB_NAME='sns-consultation-media';
 const STORE='home-photos';
@@ -11,8 +12,8 @@ export function localPhotoDigest(url:string){
  const value=fetch(url).then(response=>response.blob()).then(photoHash);
  lastDigest={url,value};return value;
 }
-const openDb=()=>new Promise<IDBDatabase>((resolve,reject)=>{
-  const req=indexedDB.open(DB_NAME,1);
+const openDb=(name=accountStorageKey(DB_NAME))=>new Promise<IDBDatabase>((resolve,reject)=>{
+  const req=indexedDB.open(name,1);
   req.onupgradeneeded=()=>{
     const db=req.result;
     if(!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
@@ -82,3 +83,22 @@ export const saveHousePhoto=async (projectId:string,file:File):Promise<{bytes:nu
   });
   return {bytes:blob.size,type:blob.type};
 };
+
+// Copy the source and its versioned depth cache as one unit after the cloud
+// has confirmed this account can access the matching design.
+export async function recoverLegacyPhoto(id:string,account:string){
+ const name=accountStorageKey(DB_NAME);
+ if(name!==DB_NAME+':'+account)return;
+ const db=await openDb(DB_NAME);
+ const keys:IDBValidKey[]=[id,[id,'photoVersion'],[id,'depth']];
+ const data=await new Promise<unknown[]>((resolve,reject)=>{
+  const tx=db.transaction(STORE),requests=keys.map(k=>tx.objectStore(STORE).get(k));
+  tx.oncomplete=()=>{db.close();resolve(requests.map(r=>r.result));};
+  tx.onabort=tx.onerror=()=>{db.close();reject(tx.error);};
+ });
+ if(!(data[0] instanceof Blob)||accountStorageKey(DB_NAME)!==name)return;
+ await transact<void>('readwrite',(store,done)=>{
+  const existing=store.getKey(id);
+  existing.onsuccess=()=>{if(existing.result===undefined)keys.forEach((key,i)=>{if(data[i]!==undefined)store.put(data[i],key);});done(undefined);};
+ });
+}

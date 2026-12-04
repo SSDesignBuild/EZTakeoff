@@ -1,3 +1,5 @@
+import {MatchedPropertyPhoto} from './visual3d/MatchedPropertyPhoto';
+import {readPhotoHouse,type PhotoHouse} from '../lib/photoHouseModel';
 import {StudioWoodRoof3D} from './visual3d/StudioWoodRoof3D';
 import {studioWoodEnabled} from '../lib/studioWoodRoof';
 import {HouseContext3D} from './visual3d/HouseContext3D';
@@ -37,7 +39,7 @@ function PresentationSky({evening}:{evening:boolean}){
  },[evening,gl,scene,invalidate]);
  return null;
 }
-function Scene({project,photoMode,lightingPreview,presentation,focusHeight,fitRequest,onFirstFrame,photoUrl,depth}:{depth:HouseDepth|null;project:ConsultationProject;photoMode:boolean;lightingPreview:boolean;presentation:boolean;focusHeight:number;fitRequest:number;onFirstFrame?:()=>void;photoUrl:string|null}){
+function Scene({project,photoMode,lightingPreview,presentation,focusHeight,fitRequest,onFirstFrame,photoUrl,depth,matched}:{matched:PhotoHouse|null;depth:HouseDepth|null;project:ConsultationProject;photoMode:boolean;lightingPreview:boolean;presentation:boolean;focusHeight:number;fitRequest:number;onFirstFrame?:()=>void;photoUrl:string|null}){
  const reported=useRef(false);useFrame(()=>{if(onFirstFrame&&!reported.current&&document.visibilityState==='visible'){reported.current=true;onFirstFrame();}});
   const content=useRef<THREE.Group>(null);
   const initialTarget=useRef<[number,number,number]>([0,focusHeight,0]);
@@ -51,13 +53,13 @@ function Scene({project,photoMode,lightingPreview,presentation,focusHeight,fitRe
   const geometryKey=JSON.stringify([
     model.points,model.stairPlacements,height,lower?.points,lower?.stairPlacements,project.values.lowerDeckHeight,
     project.coverFamily,project.coverRoofStyle,project.coverWidthFt,project.coverProjectionFt,
-    project.coverHeightFt,project.coverMount,project.coverSideOverhangFt,project.coverFrontOverhangFt,
+    project.coverHeightFt,project.coverMount,project.coverSideOverhangFt,project.coverLeftOverhangFt,project.coverRightOverhangFt,project.coverExtendLeftFt,project.coverExtendRightFt,project.coverExtendFrontFt,project.roomLeftInsetFt,project.roomRightInsetFt,project.roomFrontInsetFt,project.coverFrontOverhangFt,
     project.coverTrussMount,project.coverAccentEnd,
     concrete.areas.map(area=>[area.points,area.thicknessIn,area.elevationFt]),
     photoMode,Object.entries(project.values).filter(([key])=>key.startsWith('house')||key.startsWith('wood')),
   ]);
   return <>
-    {presentation&&<PresentationSky evening={lightingPreview}/>}
+    {presentation&&!matched&&<PresentationSky evening={lightingPreview}/>}
     <ambientLight intensity={lightingPreview?.18:.9}/>
     <hemisphereLight args={['#e0ebfb','#b5a58e',lightingPreview?.25:.95]}/>
     <directionalLight position={[span*.5,span*1.2,span*.8]} intensity={lightingPreview?.3:2.25} color={lightingPreview?'#adbedc':'#fff7ed'}
@@ -83,11 +85,12 @@ function Scene({project,photoMode,lightingPreview,presentation,focusHeight,fitRe
         ? <shadowMaterial transparent opacity={.17}/>
         : <meshStandardMaterial color={lightingPreview?'#929a9c':'#e9e8e3'} roughness={1}/>}
     </mesh>
+    {matched&&photoUrl?<MatchedPropertyPhoto house={matched} url={photoUrl} model={model} center={center}/>:<>
     <OrbitControls makeDefault enableDamping dampingFactor={.08}
       minDistance={Math.max(5,span*.45)} maxDistance={span*6}
       maxPolarAngle={Math.PI*.492}
       target={initialTarget.current}/>
-    <StudioCameraFit content={content} geometryKey={geometryKey} request={fitRequest}/>
+    <StudioCameraFit content={content} geometryKey={geometryKey} request={fitRequest}/></>}
   </>;
 }
 export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=740,lightingPreview=false,presentation=false,fitRequest=0,onFirstFrame}:{
@@ -99,6 +102,8 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
   onFirstFrame?:()=>void;
 }){
   const bounds=useMemo(()=>siteConcreteSceneBounds(project.values),[project.values]);
+  const house=useMemo(()=>readPhotoHouse(project.values.housePhotoModel),[project.values.housePhotoModel]);
+  const matched=photoMode&&photoUrl?.startsWith('blob:')&&house?.photoAspect&&house.photoDigest?house:null;
   const privateDepth=useContext(PrivateDepthContext);
   const depth=photoUrl&&privateDepth?.url===photoUrl?privateDepth.field:null;
   const dimension=Math.max(bounds.width,bounds.depth,12);
@@ -114,10 +119,10 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
   const camera=useRef({position:[framingSpan*.64,focusHeight+framingSpan*.54,framingSpan*.88] as [number,number,number],
     fov:45,near:.1,far:Math.max(900,framingSpan*10)}).current;
   return <div className={'consultation-3d-frame'+(photoMode?' with-photo':'')+(lightingPreview?' studio-evening':'')}
-    style={{height:Math.max(presentation?280:180,Math.min(1200,viewportHeight))}}>
-    {photoMode&&photoUrl&&<img className="consultation-house-background" src={photoUrl}
+    data-photo-aspect={matched?.photoAspect} data-photo-view={matched?'calibrated':undefined} style={{height:Math.max(presentation?280:180,Math.min(1200,viewportHeight))}}>
+    {photoMode&&!matched&&photoUrl&&<img className="consultation-house-background" src={photoUrl}
       alt="Client property used as the background for a manually aligned concept model"/>}
-    <div className="consultation-3d-canvas" style={photoMode?{
+    <div className="consultation-3d-canvas" style={photoMode&&!matched?{
       transform:'translate('+project.calibration.offsetX+'%,'+project.calibration.offsetY+
         '%) scale('+project.calibration.scale+') rotate('+project.calibration.rotationDeg+'deg)',
     }:undefined}>
@@ -127,12 +132,12 @@ export function Consultation3D({project,photoUrl,photoMode=false,viewportHeight=
           camera={camera}
           gl={{antialias:true,alpha:true,preserveDrawingBuffer:true,
             toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:1.25}}>
-          <Scene project={project} depth={depth} photoMode={photoMode} lightingPreview={lightingPreview} presentation={presentation} focusHeight={focusHeight} fitRequest={fitRequest} onFirstFrame={onFirstFrame} photoUrl={photoUrl}/>
+          <Scene project={project} matched={matched} depth={depth} photoMode={photoMode} lightingPreview={lightingPreview} presentation={presentation} focusHeight={focusHeight} fitRequest={fitRequest} onFirstFrame={onFirstFrame} photoUrl={photoUrl}/>
         </Canvas>
       </Suspense>
     </div>
     <div className="consultation-render-stamp">
-      {studioWoodEnabled(project.values)?'Wood roof coordination review · not for construction':photoMode?'Concept photo overlay · align to site':
+      {studioWoodEnabled(project.values)?'Wood roof coordination review · not for construction':matched?'Photo placement · verify on site':photoMode?'Concept photo overlay · align to site':
         lightingPreview?'Evening lighting preview':'Design preview · confirm physical samples'}
     </div>
     <div className="consultation-render-specs">

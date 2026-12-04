@@ -53,6 +53,6 @@ export function ClientReviewPanel({record,onAccepted,estimator=false}:{record:St
   {r.submitted_at&&!changed.length&&<p>The latest submission restores the original finishes.</p>}
   {r.submitted_at&&r.revision!==record.current_revision&&<p>This proposal belongs to an earlier revision.</p>}
   {canAccept&&<button type="button" disabled={busy} onClick={()=>act(()=>accept(r))}>Accept proposal as new revision</button>}
-  {status==='Active'&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={()=>act(async()=>{await ownerReviewRpc('sns_review_revoke',{p_link:r.id});await refresh();})}>Revoke link</button>}</article>;})}{error&&<p role="alert">{error}</p>}</>}
+  {status==='Active'&&r.can_revoke!==false&&<button type="button" className="ghost-btn small-btn" disabled={busy} onClick={()=>act(async()=>{await ownerReviewRpc('sns_review_revoke',{p_link:r.id});await refresh();})}>Revoke link</button>}</article>;})}{error&&<p role="alert">{error}</p>}</>}
  </section>;
 }

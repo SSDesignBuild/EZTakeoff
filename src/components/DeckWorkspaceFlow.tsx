@@ -62,7 +62,7 @@ const sections: Record<Exclude<StepId, 'layout' | 'review'>, { title: string; su
     { title: 'Stair geometry and railing', summary: 'Stair dimensions · tread and riser', icon: 'measure', note: 'Place stairs in the Drawing step, then set widths, rises and left or right railing.',
       keys: ['stairCount', 'stairWidth', 'stairRise', 'stairTreadStyle', 'stairTreadThicknessIn', 'stairRiserStyle', 'stairFasciaStyle', 'stairFasciaMaterial', 'stairRailingLeft', 'stairRailingRight', 'lowerStairRailingLeft', 'lowerStairRailingRight'] },
     { title: 'Railing system', summary: 'Posts · finish · infill', icon: 'rail', note: 'Choose standard or TimberTech and configure compatible profiles, infill and posts.',
-      keys: ['railingType', 'lowerRailingType', 'spindleType', 'railingSystem', 'railingMaxPanelFt', 'railingTopProfile', 'railingColor', 'railingInfill', 'railingHeightIn', 'railingPostSize', 'railingPostTermination', 'railingPostCap', 'railingManufacturerConfirmed'] },
+      keys: ['railingType', 'lowerRailingType', 'spindleType', 'railingSystem', 'railingMaxPanelFt', 'railingTopProfile', 'railingColor', 'railingInfill', 'railingHeightIn', 'railingPostSize', 'railingPostTermination', 'railingPostCap'] },
     { title: 'Drink rail and railing lumber', summary: 'Rail profiles · lumber grade', icon: 'layers', note: 'Pressure-treated wood drink rails can use 5/4×6, 2×6, 2×8, 2×10 or 2×12 stock.',
       keys: ['drinkRail', 'woodDrinkRailSize', 'drinkRailMaterial', 'railingWoodGrade'] },
   ],

@@ -1,3 +1,4 @@
+import {validReviewGeometry} from '../lib/constructionEngineeringReview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { exportCanvasAsPng, exportCanvasesAsPdf, svgElementToExportCanvases, svgElementToCanvas } from '../lib/export';
@@ -482,8 +483,8 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
     setEditingDraft({ name: '', quantity: '', unit: '', stockRecommendation: '', color: '', notes: '' });
     setActionMessage('Edit cancelled. The saved order is unchanged.'); };
 
-  const hasBlockingIssues = validationIssues.length > 0 || items.some((row) => String(row.stockRecommendation ?? '').startsWith('UNAVAILABLE:'));
-  const blockingMessage = validationIssues.length ? validationIssues.join(' / ') : 'Resolve unavailable continuous decking cuts before exporting';
+  const hasBlockingIssues = items.some((row) => String(row.stockRecommendation ?? '').startsWith('UNAVAILABLE:'));
+  const blockingMessage = 'A continuous cut exceeds the available stock length.';
   const orderExportBlocked = hasBlockingIssues || exportBusy || !!editingKey;
 
   const exportOrder = async (format: 'pdf' | 'png') => {
@@ -504,7 +505,7 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
       await new Promise<void>(resolve => window.setTimeout(resolve, 0));
       try {
         const set = buildConstructionDrawingSet(values, displayItems, { computedItems: items, issues: validationIssues, project, mode: 'detail' });
-        if (set.issues.length) { setExportMessage('Correct drawing errors before export: ' + set.issues.join(' / ')); return; }
+        if (!validReviewGeometry(set)) { setExportMessage('Correct the drawing geometry to download the set.'); return; }
         const data = constructionVectorPdf(set);
         const url = URL.createObjectURL(new Blob([new Uint8Array(data).buffer], { type: 'application/pdf' }));
         const a = document.createElement('a'); a.href = url; a.download = `${exportBaseName}-cad-materials.pdf`;
@@ -566,16 +567,7 @@ export function MaterialTable({ items, values, onValuesChange, validationIssues 
         {resetSnapshot && <button type="button" className="ghost-btn small-btn" onClick={undoReset}>Undo reset</button>}
       </div>
 
-      {validationIssues.length > 0 && (serviceSlug === 'decks'
-        ? <p className="order-review-hint"><a href="#project-open-checks" onClick={() => {
-          const checks = document.querySelector<HTMLDetailsElement>('#project-open-checks');
-          if (checks) checks.open = true;
-        }}>Review checks before purchasing export</a></p>
-        : <details className="project-open-checks">
-          <summary>{new Set(validationIssues).size} checks before purchasing export</summary>
-          <ul>{[...new Set(validationIssues)].map(issue => <li key={issue}>{issue}</li>)}</ul>
-        </details>)}
-      {hasBlockingIssues && !validationIssues.length && <p role="alert" className="order-review-error">{blockingMessage}</p>}
+      {hasBlockingIssues && <p role="alert" className="order-review-error">{blockingMessage}</p>}
       <div className="material-review-filters" data-export-ignore="true">
         <label className="material-search">Find a material<input type="search" ref={searchRef} value={query} disabled={!!editingKey}
           placeholder="Name, size, color or piece reference" onChange={event => setQuery(event.target.value)} /></label>

@@ -32,7 +32,7 @@ export function readWoodLayers(v:WoodValues){
   finishFastenerSku:str(v.woodFinishFastenerSku),finishFastenersPerPart:Math.floor(num(v.woodFinishFastenersPerPart,0,0,1000)),
  };
 }
-interface Frame {shape:'lean-to'|'gable';cover:WoodRoofCover;metalProfile:UnionProfile;metalColor:UnionColor;ceiling:string;postWrap:string;beamWrap:string;fascia:boolean;soffit:boolean;gutter:boolean;gableEnd:string;clearHeight:number;baseY:number;x:number;z:number;width:number;depth:number;eave:number;rake:number;pitch:number;base:string;mount:string;}
+interface Frame {shape:'lean-to'|'gable';cover:WoodRoofCover;metalProfile:UnionProfile;metalColor:UnionColor;ceiling:string;postWrap:string;beamWrap:string;fascia:boolean;soffit:boolean;gutter:boolean;gableEnd:string;clearHeight:number;baseY:number;x:number;z:number;width:number;depth:number;eave:number;rake:number;eaveStart:number;eaveEnd:number;rakeStart:number;rakeEnd:number;pitch:number;base:string;mount:string;}
 const pt=(p:WoodPoint)=>p.slice() as WoodPoint;
 const mix=(a:WoodPoint,b:WoodPoint,t:number)=>a.map((x,i)=>x+(b[i]-x)*t) as WoodPoint;
 function prism(a:WoodPoint[],b:WoodPoint[]){const n=a.length;return {vertices:[...a,...b],faces:[Array.from({length:n},(_,i)=>n-i-1),Array.from({length:n},(_,i)=>n+i),...a.map((_,i)=>[i,(i+1)%n,(i+1)%n+n,i+n])]};}
@@ -81,7 +81,7 @@ export function addWoodRoofLayers(values:WoodValues,c:Frame,faces:WoodRoofFace[]
  };
  const row=(name:string,category:string,quantity:number,unit:string,stockRecommendation:string,detail?:string,color?:string)=>{if(quantity>EPS)materials.push({name,category:'Wood roof / '+category,quantity,unit,stockRecommendation,notes:detail,color});};
  const framed=frameParts.filter(p=>p.kind==='rafter');const alongAxis=c.shape==='gable'?2:0,alongOrigin=c.shape==='gable'?c.z:c.x;
- const baseStations=[...new Set(framed.map(p=>{const b=bounds(p);return Math.round(((b.lo[alongAxis]+b.hi[alongAxis])/2-alongOrigin+c.rake)*1e8)/1e8;}))].sort((a,b)=>a-b);
+ const baseStations=[...new Set(framed.map(p=>{const b=bounds(p);return Math.round(((b.lo[alongAxis]+b.hi[alongAxis])/2-alongOrigin+c.rakeStart)*1e8)/1e8;}))].sort((a,b)=>a-b);
  const frameLength=c.shape==='gable'?c.depth:c.width;
  const cos=1/Math.hypot(1,c.pitch/12);const sh=d.sheathingIn/12;
  const addBox=(k:WoodPartKind,name:string,a:WoodPoint,b:WoodPoint,len:number,section:string,color:string)=>add(k,name,box(a,b),len,section,color);
@@ -97,12 +97,12 @@ export function addWoodRoofLayers(values:WoodValues,c:Frame,faces:WoodRoofFace[]
   const p=(t:number,s:number,h=0):WoodPoint=>{const q=mix(a,b,t/L);return [q[0]+(e[0]-a[0])*s/S,q[1]+(e[1]-a[1])*s/S+h/cos,q[2]+(e[2]-a[2])*s/S];};
   const slab=(k:WoodPartKind,name:string,t0:number,t1:number,s0:number,s1:number,low:number,high:number,color:string,sec:string)=>{
    const ring=(h:number)=>[p(t0,s0,h),p(t1,s0,h),p(t1,s1,h),p(t0,s1,h)];return add(k,name,prism(ring(low),ring(high)),Math.max(t1-t0,s1-s0),sec,color,(t1-t0)*(s1-s0));};
-  const rakeReady=c.rake< EPS||(d.rakeBacking&&c.rake>=1.5/12&&d.rakeDepthIn<=Math.min(...framed.map(p=>p.section==='2x6'?5.5:p.section==='2x8'?7.25:p.section==='2x10'?9.25:11.25)));
-  const stationSet=rakeReady&&c.rake>EPS?[.75/12,...baseStations,L-.75/12]:baseStations;
+  const rakeReady=c.rake< EPS||(d.rakeBacking&&[c.rakeStart,c.rakeEnd].every(n=>n<EPS||n>=1.5/12)&&d.rakeDepthIn<=Math.min(...framed.map(p=>p.section==='2x6'?5.5:p.section==='2x8'?7.25:p.section==='2x10'?9.25:11.25)));
+  const stationSet=rakeReady&&c.rake>EPS?[...(c.rakeStart>EPS?[.75/12]:[]),...baseStations,...(c.rakeEnd>EPS?[L-.75/12]:[])]:baseStations;
   if(c.rake>EPS&&rakeReady){
    // Ladder frame with flush sheathing bearing. The fly members run in the
    // slope direction; rungs fill the actual clear gap, never over the rafters.
-   for(const t of [0,L-1.5/12]){const solid=slab('rake-backing','Fly rafter — ladder-frame member',t,t+1.5/12,0,S,-d.rakeDepthIn/12,0,'#bd986a',`1.5 x ${d.rakeDepthIn} in actual`);solid.lengthFt=S;}
+   for(const t of [...(c.rakeStart>EPS?[0]:[]),...(c.rakeEnd>EPS?[L-1.5/12]:[])]){const solid=slab('rake-backing','Fly rafter — ladder-frame member',t,t+1.5/12,0,S,-d.rakeDepthIn/12,0,'#bd986a',`1.5 x ${d.rakeDepthIn} in actual`);solid.lengthFt=S;}
    const gaps:[[number,number],[number,number]]=[[1.5/12,baseStations[0]-.75/12],[baseStations[baseStations.length-1]+.75/12,L-1.5/12]];
    const rowEdges=cuts(S,4);for(const [lo,hi] of gaps){if(hi-lo<=EPS)continue;for(const station of atIntervals(0,S,d.rakeSpacingIn/12)){const s0=Math.max(0,Math.min(S-1.5/12,station-.75/12)),s1=s0+1.5/12;
     // The sheathing edge-block row already occupies this same bearing strip.
@@ -181,7 +181,10 @@ export function addWoodRoofLayers(values:WoodValues,c:Frame,faces:WoodRoofFace[]
   if(c.fascia){for(const k of eaves){const s=k*S,pa=p(0,s,roofTop),pb=p(L,s,roofTop);const sign=k?1:-1,ds=(e[0]-a[0])/S,dz=(e[2]-a[2])/S;const h=Math.hypot(ds,dz);for(const q of [pa,pb]){q[0]+=sign*ds/h*ft/2;q[2]+=sign*dz/h*ft/2;}alongBox('fascia','Eave fascia',pa,pb,ft,fh,d.trimColor,fmt(ft)+' x '+fmt(fh));}
    for(const t of [0,L]){const pa=p(t,0,roofTop),pb=p(t,S,roofTop),dir=t===0?-1:1;pa[alongAxis]+=dir*ft/2;pb[alongAxis]+=dir*ft/2;alongBox('fascia','Rake fascia',pa,pb,ft,fh,d.trimColor,fmt(ft)+' x '+fmt(fh));}
   }
-  if(c.soffit&&c.eave>EPS){const depth=Math.min(S,c.eave/cos),faceWidth=d.soffitFaceIn/12;for(const k of eaves){const s=k*S,inward=k===0?1:-1,inner=s+inward*depth,y=Math.min(p(0,s,roofTop)[1]-fh,p(0,inner)[1]-rafterDepth/cos);const runs=cuts(L,faceWidth);for(let j=1;j<runs.length;j++){const corners=[p(runs[j-1],s),p(runs[j],s),p(runs[j],s+inward*depth),p(runs[j-1],s+inward*depth)].map(q=>[q[0],y,q[2]] as WoodPoint);const lower=corners.map(q=>[q[0],q[1]-d.soffitThicknessIn/12,q[2]] as WoodPoint);add('soffit',d.soffitMaterial.toUpperCase()+' eave soffit panel cut',prism(lower,corners),c.eave,`${fmt(runs[j]-runs[j-1])} face; ${d.soffitThicknessIn} in thick`,d.trimColor,(runs[j]-runs[j-1])*c.eave);}
+  if(c.soffit&&c.eave>EPS){const faceWidth=d.soffitFaceIn/12;for(const k of eaves){
+   const start=c.shape==='gable'?a[0]<c.x+c.width/2-EPS:k===0;
+   const overhang=start?c.eaveStart:c.eaveEnd;if(overhang<EPS)continue;
+   const depth=Math.min(S,overhang/cos);const s=k*S,inward=k===0?1:-1,inner=s+inward*depth,y=Math.min(p(0,s,roofTop)[1]-fh,p(0,inner)[1]-rafterDepth/cos);const runs=cuts(L,faceWidth);for(let j=1;j<runs.length;j++){const corners=[p(runs[j-1],s),p(runs[j],s),p(runs[j],s+inward*depth),p(runs[j-1],s+inward*depth)].map(q=>[q[0],y,q[2]] as WoodPoint);const lower=corners.map(q=>[q[0],q[1]-d.soffitThicknessIn/12,q[2]] as WoodPoint);add('soffit',d.soffitMaterial.toUpperCase()+' eave soffit panel cut',prism(lower,corners),overhang,`${fmt(runs[j]-runs[j-1])} face; ${d.soffitThicknessIn} in thick`,d.trimColor,(runs[j]-runs[j-1])*overhang);}
    // Close the end of the horizontal soffit up to the sloping rake fascia.
    if(c.fascia)for(const t of [0,L]){
     const polygon=[p(t,s),p(t,inner),p(t,inner,roofTop),p(t,s,roofTop)];
@@ -189,7 +192,7 @@ export function addWoodRoofLayers(values:WoodValues,c:Frame,faces:WoodRoofFace[]
     const side=polygon.filter((v,i)=>Math.abs(v[1]-polygon[(i+1)%4][1])>EPS||Math.hypot(v[0]-polygon[(i+1)%4][0],v[2]-polygon[(i+1)%4][2])>EPS);
     if(side.length<3)continue;const thickness=d.soffitThicknessIn/12;
     const outer=side.map(q=>{const v=pt(q);v[alongAxis]+=(t===0?-1:1)*thickness;return v;});
-    add('soffit',d.soffitMaterial.toUpperCase()+' soffit bird-box return',prism(side,outer),c.eave,fmt(thickness)+' return panel',d.trimColor);
+    add('soffit',d.soffitMaterial.toUpperCase()+' soffit bird-box return',prism(side,outer),overhang,fmt(thickness)+' return panel',d.trimColor);
    }
   }}
   if(c.gutter){const k=1-highEnd,s=k*S,r=d.gutterDiaIn/24,wall=d.gutterThicknessIn/12,ds=(e[0]-a[0])/S,dz=(e[2]-a[2])/S,h=Math.hypot(ds,dz),sign=k?1:-1,nx=sign*ds/h,nz=sign*dz/h;
