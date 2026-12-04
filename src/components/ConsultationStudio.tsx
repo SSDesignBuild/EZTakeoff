@@ -92,7 +92,11 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     const stage=new URLSearchParams(window.location.search).get('stage');
     return STEPS.some(item=>item.id===stage)?stage as Step:'photo';
   });
-  const [photoUrl,setPhotoUrl]=useState<string|null>(null);
+  const [photoVersion,setPhotoVersion]=useState(0);
+  const [photoSource,setPhotoSource]=useState<{url:string;version:number}|null>(null);
+  const [savingPhoto,setSavingPhoto]=useState(false);
+  const photoUrl=!savingPhoto&&photoSource?.version===photoVersion?photoSource.url:null;
+  const latestProject=useRef(project);latestProject.current=project;
   const [privateDepth,setPrivateDepth]=useState<{url:string;field:HouseDepth}|null>(null);
   useEffect(()=>{
     setPrivateDepth(null);
@@ -103,7 +107,6 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     }).catch(()=>{});
     return ()=>{active=false;};
   },[project.id,photoUrl]);
-  const [photoVersion,setPhotoVersion]=useState(0);
   const [showSourceDepth,setShowSourceDepth]=useState(false);
   const [photoError,setPhotoError]=useState('');
   const [notice,setNotice]=useState('');
@@ -157,8 +160,8 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     let alive=true,activeUrl:string|null=null;
     readHousePhoto(project.id).then((blob)=>{
       if(!alive)return;
-      if(blob){activeUrl=URL.createObjectURL(blob);setPhotoUrl(activeUrl);}
-      else setPhotoUrl(null);
+      if(blob){activeUrl=URL.createObjectURL(blob);setPhotoSource({url:activeUrl,version:photoVersion});}
+      else setPhotoSource(null);
     }).catch((error)=>{if(alive)setPhotoError(String(error));});
     return ()=>{alive=false;if(activeUrl)URL.revokeObjectURL(activeUrl);};
   },[project.id,project.photoPresent,photoVersion]);
@@ -171,14 +174,14 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const setCalibration=(name:keyof PhotoCalibration,value:number)=>
     onChange({calibration:{...project.calibration,[name]:value}});
   const onPhoto=async (event:ChangeEvent<HTMLInputElement>)=>{
-    const file=event.target.files?.[0];if(!file)return;
-    setPhotoError('');setNotice('');
+    const input=event.currentTarget,file=input.files?.[0];if(!file||savingPhoto)return;
+    setSavingPhoto(true);setPhotoError('');setNotice('');
     try{
       const saved=await saveHousePhoto(project.id,file);
-      onChange({photoPresent:true,values:{...project.values,housePhotoFacade:'',housePhotoModel:''}});setPhotoVersion((n)=>n+1);
+      onChange({photoPresent:true,values:{...latestProject.current.values,housePhotoFacade:'',housePhotoModel:''}});setPhotoVersion((n)=>n+1);
       setNotice('Photo saved privately on this browser ('+(saved.bytes/1024/1024).toFixed(1)+' MB).');
     }catch(error){setPhotoError(error instanceof Error?error.message:String(error));}
-    event.target.value='';
+    finally{input.value='';setSavingPhoto(false);}
   };
   const onImport=async(event:ChangeEvent<HTMLInputElement>)=>{
     const file=event.target.files?.[0];if(!file)return;
@@ -276,8 +279,8 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <span aria-hidden="true">⌂</span><strong>Front or rear of the house</strong>
             <small>Include the left and right corners of the wall.</small>
           </div>}
-          <label className="consultation-upload">{photoUrl?'Replace house photo':'Choose house photo'}
-            <input type="file" accept="image/png,image/jpeg,image/webp" onChange={onPhoto}/>
+          <label className="consultation-upload">{savingPhoto?'Saving house photo…':photoUrl?'Replace house photo':'Choose house photo'}
+            <input type="file" accept="image/png,image/jpeg,image/webp" onChange={onPhoto} disabled={savingPhoto}/>
           </label>
           {!!photoUrl&&<button type="button" className="ghost-btn small-btn" onClick={async()=>{
             await deleteHousePhoto(project.id);onChange({photoPresent:false,values:{...project.values,housePhotoFacade:''}});setPhotoVersion((n)=>n+1);setNotice('Local property photo cleared.');

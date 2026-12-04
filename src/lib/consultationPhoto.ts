@@ -69,6 +69,7 @@ export const cachePhotoRepair=(projectId:string,version:string|undefined,key:str
  };
 });
 export const saveHousePhoto=async (projectId:string,file:File):Promise<{bytes:number;type:string}>=>{
+  const account=accountStorageKey(DB_NAME);
   if(!SUPPORTED.has(file.type))throw new Error('Use a JPG, PNG or WebP photograph.');
   if(file.size>MAX_INPUT_BYTES)throw new Error('Photo exceeds 18 MB. Choose a smaller file.');
   let blob:Blob=file;
@@ -91,6 +92,7 @@ export const saveHousePhoto=async (projectId:string,file:File):Promise<{bytes:nu
       }
     }finally{bitmap.close();}
   }
+  if(accountStorageKey(DB_NAME)!==account)throw Error('Your workspace changed. Select the photo again in the correct design.');
   await transact<void>('readwrite',(store,done)=>{
    store.put(blob,projectId);store.put(crypto.randomUUID(),[projectId,'photoVersion']);store.delete([projectId,'depth']);store.delete([projectId,'repairs']);done(undefined);
   });

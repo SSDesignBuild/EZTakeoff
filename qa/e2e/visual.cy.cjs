@@ -44,7 +44,7 @@ function open(stage,w,h,mode='room'){
  cy.get('.studio-workspace').should('exist');
 }
 const exactButton=label=>cy.contains('button',new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')).should('be.enabled').scrollIntoView().click();
-const menuItem=label=>cy.get('.finish-dock-add-menu').contains('[role="menuitem"]',label).should('be.visible').click();
+const menuItem=label=>cy.get('.finish-dock-add-menu').contains('[role="menuitem"]',label).scrollIntoView().should('be.visible').click();
 const openFeature=label=>{
  cy.get('.finish-dock-add-button').scrollIntoView().click();
  return menuItem(label);
@@ -311,7 +311,7 @@ describe('EZTakeoff browser release gate',()=>{
  it(cases[12],()=>{
   const rep='8b5cbe8e-a5fe-4ac9-a39d-59fe5818965d',id='e4d465a1-97ca-4a6a-8648-25b0a684b265',quote='26eee519-638e-4019-8985-89e46aaaa6af';
   const contact={id:'qa-lead',name:'Synthetic Lead',address1:'1 Example Road',city:'La Vergne',state:'TN',postal_code:'37086',email:'qa@example.invalid',phone:'555-0100'};
-  let savedDesign, targetedReads=0, leadFailures=0, imageUploads=0;
+  let savedDesign, targetedReads=0, leadFailures=0, imageUploads=0, imageStateReads=0, repairChecks=0;
   cy.intercept('POST','**/storage/v1/object/sns-design-private/'+id+'/revision-1.png',req=>{
    expect(req.headers.authorization).eq('Bearer synthetic-only');
    expect(req.headers['content-type']).eq('image/png');
@@ -338,8 +338,15 @@ describe('EZTakeoff browser release gate',()=>{
     if(u.searchParams.get('id')==='eq.'+quote&&!u.searchParams.has('ghl_contact_id'))return req.reply([{id:quote,ghl_contact_id:contact.id,customer_name:contact.name,customer_email:contact.email,customer_phone:contact.phone,address:contact.address1,status:'sent'}]);
     expect(u.searchParams.get('ghl_contact_id')).eq('eq.qa-lead');expect(u.searchParams.get('or')).includes('owner_id.eq.'+rep);return req.reply([{id:quote,status:'Draft',created_at:'2026-11-23T12:00:00Z',updated_at:'2026-11-23T12:00:00Z',cash_price:1234.56,financing_price:null}]);
    }
+   if(u.pathname.endsWith('/sns_sold_job_image_repair_v1')){
+    expect(req.method).eq('POST');expect(req.body).deep.eq({p_design:id,p_revision:1});
+    req.alias='soldImageRepairCheck';repairChecks++;
+    if(repairChecks===1)return req.reply({statusCode:404,body:{code:'PGRST202',message:'Function absent from the schema cache'}});
+    // This sent quote already has its immutable PNG.
+    return req.reply({statusCode:200,body:'false',headers:{'content-type':'application/json'}});
+   }
    if(u.pathname.endsWith('/sns_design_image_state_v1')){
-    expect(req.body).deep.eq({p_design:id,p_revision:1});return req.reply({body:JSON.stringify(imageUploads?'ready':'pending'),headers:{'content-type':'application/json'}});
+    imageStateReads++;expect(req.body).deep.eq({p_design:id,p_revision:1});return req.reply({body:JSON.stringify(imageUploads?'ready':'pending'),headers:{'content-type':'application/json'}});
    }
    if(u.pathname.endsWith('/sns_read_design_price_v1'))return req.reply({schemaVersion:1,projectId:id,requestRevision:savedDesign.design_json.revision,externalEstimateId:quote,quotedAt:savedDesign.design_json.updatedAt,services:[{name:'Synthetic deck installation',unit:'sq ft',quantity:32,unitPrice:24,total:768}],tiers:[
     {id:'tier5',name:'5%',currency:'USD',scope:'Saved Estimator cash quote',price:1234.56,financingPrice:1391.82},
@@ -384,6 +391,7 @@ describe('EZTakeoff browser release gate',()=>{
    cy.contains('button','Sign in to Estimator cloud').click();
   });
   cy.contains('.consultation-project-row',contact.name).click();
+  cy.wait('@soldImageRepairCheck').its('response.statusCode').should('eq',404);
   cy.location('pathname').should('eq','/consultation/'+id);
   cy.window().should(w=>{const project=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id);expect(project.ghlContactId).eq(contact.id);expect(project.estimatingResponse.externalEstimateId).eq(quote);expect(project.estimatingResponse.tiers[0].price).eq(1234.56);});
   cy.window().then(w=>expect(JSON.parse(w.sessionStorage.getItem('sns-cloud-loaded-versions:'+fixtureRep))[id]).eq(1));
@@ -400,10 +408,19 @@ describe('EZTakeoff browser release gate',()=>{
   cy.visit('/consultation/from-estimator/'+quote);
   cy.contains('This design is unavailable to this Estimator account.').should('be.visible');
   cy.contains(contact.name).should('not.exist');
-  cy.then(()=>expect(targetedReads).eq(2));
+  cy.then(()=>{expect(targetedReads).eq(2);expect(repairChecks).eq(1);expect(imageStateReads).eq(1);expect(imageUploads).eq(1);});
   cy.visit('/consultation?quoteId='+quote);
   cy.contains('h2',contact.name).should('be.visible');
-  cy.contains('a','Open saved design').should('have.attr','href','/consultation/from-estimator/'+id);
+  cy.contains('a','Open saved design').should('have.attr','href','/consultation/from-estimator/'+id).click();
+  cy.contains('.consultation-project-row',contact.name).click();
+  cy.wait('@soldImageRepairCheck').its('response.statusCode').should('eq',200);
+  cy.location('pathname').should('eq','/consultation/'+id);
+  cy.window().should(w=>{
+   const reopened=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.id===id);
+   expect(reopened.ghlContactId).eq(contact.id);expect(reopened.estimatingResponse.externalEstimateId).eq(quote);
+  });
+  cy.then(()=>{expect(targetedReads).eq(3);expect(repairChecks).eq(2);expect(imageStateReads).eq(1);expect(imageUploads).eq(1);});
+  cy.visit('/consultation?quoteId='+quote);
   cy.contains('button','Create a design for this quote').click();
   cy.window().should(w=>{
    const created=JSON.parse(w.localStorage.getItem(KEY)).find(p=>p.pendingEstimatorQuoteId===quote);
@@ -413,6 +430,8 @@ describe('EZTakeoff browser release gate',()=>{
  it(cases[13],()=>{
   open('photo',1280,900);
   const scenes=[];
+  const photoInput=()=>cy.get('input[type=file][accept="image/png,image/jpeg,image/webp"]');
+  let previousPhoto='',continueDecode,decodeStub;
   function checkMountedFacade(selector,expectedRelief){
    cy.get(selector).should(el=>{
     const mesh=scenes.map(s=>s.getObjectByName('calibrated-front-wall'))
@@ -433,10 +452,33 @@ describe('EZTakeoff browser release gate',()=>{
    g.fillStyle='#6c98b0';g.fillRect(0,0,360,240);g.fillStyle='#525550';
    g.beginPath();g.moveTo(30,63);g.lineTo(180,9);g.lineTo(330,63);g.fill();
    g.fillStyle='#ded3be';g.fillRect(30,63,300,147);g.fillStyle='#282f34';g.fillRect(80,95,40,52);g.fillRect(224,104,36,96);
+   const photoBytes=async()=>Cypress.Buffer.from(await (await new Promise(resolve=>c.toBlob(resolve,'image/png'))).arrayBuffer());
+   const previous=await photoBytes();
    g.fillStyle='#ee0793';g.fillRect(134,105,46,26);
    g.fillStyle='#16d136';g.fillRect(338,98,14,70);
-   const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return Cypress.Buffer.from(await blob.arrayBuffer());
-  }).then(contents=>cy.get('input[type=file][accept="image/png,image/jpeg,image/webp"]').selectFile({contents,fileName:'house.png',mimeType:'image/png'},{force:true}));
+   return {previous,current:await photoBytes()};
+  }).then(({previous,current})=>{
+   cy.wrap(current,{log:false}).as('newHouseBytes');
+   photoInput().selectFile({contents:previous,fileName:'previous-house.png',mimeType:'image/png'},{force:true});
+  });
+  cy.contains('button','Build my house').should('be.enabled');
+  cy.get('img[alt="Client\'s house"]').then(el=>{previousPhoto=el[0].src;});
+  // A failed replacement must leave the previous private source usable.
+  photoInput().selectFile({contents:Cypress.Buffer.from('not-a-photo'),fileName:'invalid.png',mimeType:'image/png'},{force:true});
+  cy.get('.consultation-photo-drop [role="alert"]').should('be.visible');
+  cy.get('img[alt="Client\'s house"]').should(el=>expect(el[0].src).eq(previousPhoto));
+  cy.window().then(w=>{
+   const bitmap=w.createImageBitmap.bind(w);
+   decodeStub=cy.stub(w,'createImageBitmap').callsFake((input,...args)=>{
+    if(input?.name!=='replacement-facade.png')return bitmap(input,...args);
+    return new w.Promise((ok,fail)=>{continueDecode=()=>bitmap(input,...args).then(ok,fail);});
+   });
+  });
+  cy.get('@newHouseBytes').then(contents=>photoInput().selectFile({contents,fileName:'replacement-facade.png',mimeType:'image/png'},{force:true}));
+  photoInput().should('be.disabled');
+  cy.get('.photo-house-builder').should('not.exist');
+  cy.then(()=>{expect(continueDecode).to.be.a('function');decodeStub.restore();continueDecode();});
+  cy.get('img[alt="Client\'s house"]').should(el=>expect(el[0].src).not.eq(previousPhoto));
   const img='.photo-house-source img';
   const tap=(x,y)=>cy.get(img).scrollIntoView().then(el=>cy.wrap(el).click(el.width()*x,el.height()*y));
   const disclosure=()=>cy.contains('button','Adjust house or remove an object');
