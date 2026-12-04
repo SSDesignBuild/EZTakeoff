@@ -9,6 +9,7 @@ const {studioRoofModules}=load('src/lib/studioOverheadLayout');
 const {buildDeckModel,buildLowerTierDeckModel}=load('src/lib/deckModel');
 const {planConstructionRailing}=load('src/lib/constructionRailing');
 const {planConstructionStair}=load('src/lib/constructionStairs');
+const {planGraspableStairHandrails}=load('src/lib/graspableStairHandrail');
 const {planStairLandingForValues}=load('src/lib/stairConcreteLanding');
 const {planLightingAddons,planLightingPreviewSources}=load('src/lib/lightingAddons');
 const clean=value=>JSON.parse(JSON.stringify(value));
@@ -24,6 +25,7 @@ function renderPlan(project){
  const lowerGuard=lower?planConstructionRailing(lower,v,Number(v.lowerDeckHeight??3),{project,center,lowerTier:true}):null;
  return clean({model,lower,lowerGuard,cover,coverGuardColumns:visible.coverGuardColumns??[],roofPanels:cover?studioRoofModules(project,cover.plan.roofWidthFt,cover):null,levelBays:guard.levelBays,stairRails:guard.stairs,drinkPieces:guard.drinkPieces,
   stairs:model.stairPlacements.map(placement=>planConstructionStair(model,placement,height,v)),
+  graspable:planGraspableStairHandrails(model,v,height,center),
   landings:model.stairPlacements.map(()=>planStairLandingForValues(Number(v.stairWidth),v)),
   fixtures:lighting.fixtures,evening:planLightingPreviewSources(lighting.fixtures)});
 }
@@ -64,6 +66,7 @@ module.exports=async function verifySnapshots(db,standalone){
     railCoverage:JSON.stringify([{edgeIndex:1,start:0,end:7,note:'PRIVATE_MARKER'},{edgeIndex:2,start:.7,end:7}]),
     stairCount:stair?1:0,stairEdgeIndex:stair?1:-1,stairOffset:1,stairWidth:3.5,stairRailingRight:stair,
     stairLandingSurface:'bare-ground',stairLandingDepthFt:4.5,stairFasciaStyle:'straight',
+    graspableHandrailEnabled:stair,graspableHandrailSide:stair?'both':'left',graspableHandrailColor:'bronze',
     lightingPostFixture:'tt-small-accent',lightingPostCapFixture:'tt-ire-post-cap',lightingDeckFixture:'tt-in-deck',
     lightingStairFixture:stair?'tt-riser':'none',lightingPostPattern:'alternating',lightingDeckSpacingFt:4.5,
     staffNotes:'PRIVATE_MARKER',jobAddress:'PRIVATE_MARKER'};
@@ -80,6 +83,7 @@ module.exports=async function verifySnapshots(db,standalone){
    assert.ok(originalPlan.fixtures.some(f=>f.category==='post-cap'),'Cap fixtures exercised');
    assert.ok(originalPlan.fixtures.some(f=>f.category==='deck'),'In-deck fixtures exercised');
    if(stair)assert.ok(originalPlan.stairs.length&&originalPlan.fixtures.some(f=>f.category==='stair'),'Stair and riser fixture geometry exercised');
+   if(stair)assert.equal(originalPlan.graspable.runs.length,2,'Both graspable handrail sides survive the private projection');
    count++;fixtures+=originalPlan.fixtures.length;
   }
   for(const custom of [false,true]){
@@ -145,7 +149,7 @@ module.exports=async function verifySnapshots(db,standalone){
    {deckShape:'[[0,0],[2,0],[2,2]]'},{deckShape:'[{"x":0,"y":0},{"x":1,"y":2},{"x":0,"y":2},{"x":2,"y":0}]'},
    {deckShape:'[{"x":0,"y":0},{"x":2,"y":0},{"x":"private","y":2}]'},{deckShape:'broken'},
    {multiTierEnabled:true},{woodRoofEnabled:true},{deckGateEntries:'[{}]'},{stairCount:2},{stairCount:1,stairEdgeIndex:700},
-   {lightingDeckFixture:'private note'},{stairRiserStyle:'private note'},{propertySitePlan:'{"placement":{}}'},
+   {lightingDeckFixture:'private note'},{stairRiserStyle:'private note'},{graspableHandrailEnabled:'PRIVATE_MARKER'},{propertySitePlan:'{"placement":{}}'},
    {railCoverage:'[{"edgeIndex":"note","start":1,"end":2}]'}];
   for(const key of blockedFields)assert.ok(omittedReviewScope({...project,values:{...project.values,[key]:'PRIVATE_MARKER'}},true).length,key);
   for(const overrides of invalid){

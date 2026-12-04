@@ -93,6 +93,8 @@ language sql immutable set search_path=pg_catalog as $$
   "railingVisualId":["tt-ire-classic","tt-ire-modern","tt-ire-drink","tt-statement","tt-pinnacle","tt-reliance","tt-premier","tt-radiance","tt-trademark","tt-composite-drink","tt-radiance-express","sns-wood-pickets","sns-wood-round"],
   "railingColor":["white","black","dark-bronze","matte-white","khaki","matte-black","matte-espresso","kona","pressure-treated"],
   "railingInfill":["aluminum","glass","midrail","horizontal-cable","vertical-cable","square-white","round-black","chippendale","square-web","square-black","wood-picket"],
+  "graspableHandrailSide":["left","right","both"],
+  "graspableHandrailColor":["black","white","bronze"],
   "stairProposalBeamSize":["2x8","2x10","2x12"],
   "stairProposalPostSize":["6x6","8x8"],
   "stairFasciaStyle":["profiled","straight"],
@@ -215,7 +217,7 @@ begin
    out_v:=out_v||jsonb_build_object(field,v->field);
   end if;
  end loop;
- foreach field in array array['pictureFrameHouseSide','borderSameBoard','fasciaHouseSide','coverGuardReuse','stairRailingLeft','stairRailingRight','stairProposalVisible'] loop
+ foreach field in array array['pictureFrameHouseSide','borderSameBoard','fasciaHouseSide','coverGuardReuse','stairRailingLeft','stairRailingRight','stairProposalVisible','graspableHandrailEnabled'] loop
   if v?field then
    if coalesce(v->>field,'') not in ('true','false') then raise exception 'Unsupported review design scope'; end if;
    out_v:=out_v||jsonb_build_object(field,v->field);

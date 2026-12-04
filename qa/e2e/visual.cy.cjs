@@ -461,7 +461,12 @@ describe('EZTakeoff browser release gate',()=>{
   });
  });
  it(cases[13],()=>{
-  open('photo',1280,900);
+  const data=seed('room');
+  data[0].values.attachment='siding';
+  data[0].values.houseEdgeIndices='[0]';
+  cy.viewport(1280,900);
+  cy.visit('/consultation/qa-L?stage=photo',{onBeforeLoad(win){observeContexts(win);win.localStorage.setItem(KEY,JSON.stringify(data));}});
+  cy.get('.studio-workspace').should('exist');
   const scenes=[];
   const photoInput=()=>cy.get('input[type=file][accept="image/png,image/jpeg,image/webp"]');
   let previousPhoto='',continueDecode,decodeStub;
