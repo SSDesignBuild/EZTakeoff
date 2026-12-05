@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { readHousePhoto, saveHousePhoto } from '../lib/consultationPhoto';
 import type { ConsultationProject } from '../lib/consultationProject';
 import { listStaffDesigns, saveStaffDesign, staffClient, staffPhotos, staffRevisions, type StaffDesign } from '../lib/staffLibrary';
+import { SubPayPanel } from './SubPayPanel';
 
 export function StaffLibrary({project,onOpen,onPhotoRestored}:{
   project:ConsultationProject|null;
@@ -18,7 +19,11 @@ export function StaffLibrary({project,onOpen,onPhotoRestored}:{
   const [busy,setBusy]=useState(false);
   const current=rows.find(row=>row.id===project?.id);
   useEffect(()=>{
-    const auth=staffClient?.auth.onAuthStateChange((_event,session)=>setUser(session?.user.id??null));
+    const applySession=(session:{user:{id:string}}|null)=>{
+      setUser(session?.user.id??null);
+    };
+    const auth=staffClient?.auth.onAuthStateChange((_event,session)=>applySession(session));
+    if(staffClient)void staffClient.auth.getSession().then(({data})=>applySession(data.session));
     return ()=>auth?.data.subscription.unsubscribe();
   },[]);
   useEffect(()=>{
@@ -75,6 +80,7 @@ export function StaffLibrary({project,onOpen,onPhotoRestored}:{
         setVersions(previous=>({...previous,[project.id]:saved.current_revision}));
         setRows(await listStaffDesigns());setStatus('Saved revision '+saved.current_revision+'.');
       })}>Save current design to staff library</button>}
+      {project&&<SubPayPanel project={project}/>}
       {current&&<>{current.owner_id===user&&<ClientReviewPanel key={current.id} record={current} onAccepted={async()=>{setRows(await listStaffDesigns());setStatus('Proposal accepted. Open the new cloud revision to continue editing.');}}/>}<details><summary>Revision history</summary><ol>{history.map(row=><li key={row.revision}>
         Revision {row.revision} · {new Date(row.saved_at).toLocaleString()}</li>)}</ol></details>
       <button disabled={busy||!project?.photoPresent} onClick={()=>run(async()=>{
