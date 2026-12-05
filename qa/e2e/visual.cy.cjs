@@ -740,8 +740,8 @@ describe('EZTakeoff browser release gate',()=>{
   cy.get('[data-wall-id^="right"]').first().within(()=>{
    cy.contains('label','Include a screen door').find('input').scrollIntoView().check();
    const station=()=>cy.contains('label','Door center from wall start (in)').find('input').scrollIntoView();
-   // Keep replacement in one keyboard action: Cypress clear() can blur an empty draft in Electron.
-   station().click().type('{selectall}60{enter}');
+   // Cypress type focuses the field itself; a separate click lets its runner steal focus.
+   station().type('{selectall}60{enter}');
    station().should('have.value','60');
    cy.contains('label','PCA single-leaf door model').find('select').scrollIntoView().select('A-500');
    cy.contains('label','Door finish').find('select').scrollIntoView().select('Bronze');
@@ -749,6 +749,9 @@ describe('EZTakeoff browser release gate',()=>{
   saveRoom();
   readSaved(p=>{const [id,door]=Object.entries(p.coverWallDoors).find(([key,value])=>key.startsWith('right')&&value.enabled);expect(id).to.be.a('string');expect(door.positionInches).eq(60);expect(door.model).eq('A-500');expect(door.finish).eq('Bronze');});
   waitForVisibleScene();
+  cy.get('[data-room-group="door"] .room-card-content').scrollTo('top');
+  cy.get('[data-wall-id^="right"]').first().within(()=>
+   cy.contains('label','Door center from wall start (in)').find('input').should('have.value','60'));
   cy.screenshot('per-wall-privacy-door-editor',{capture:'viewport',overwrite:true});
  });
 });
