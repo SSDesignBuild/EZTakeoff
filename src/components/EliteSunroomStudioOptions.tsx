@@ -1,13 +1,14 @@
 import { isSolidEnclosureRoof, measuredWallLabels, wallBaseId, wallLabel, wallSystem } from '../lib/enclosurePerimeter';
 import {useMemo,useState,type ReactNode} from 'react';
 import { SunroomProjectSettings, SunroomSectionEditor } from './SunroomSectionEditor';
-import { RoomActions, RoomHeader, RoomSectionPicker, RoomTargetPicker, roomWallSections, type RoomAddTargets, type RoomSaveState } from './RoomConfiguration';
+import { DraftNumberInput } from './DraftNumberInput';
+import { RoomActions, RoomHeader, RoomSectionPicker, RoomSettingsGroup, RoomTargetPicker, roomWallSections, type RoomAddTargets, type RoomSaveState } from './RoomConfiguration';
 import type { DeckModel } from '../lib/deckModel';
 import type { ConsultationProject } from '../lib/consultationProject';
 import type { CoverWallSide,RenaissanceWallMeasure } from '../lib/renaissanceCoverWallLayout';
 import type { EliteSunroomSettings } from '../lib/eliteSunroomStudio';
 import { planRenaissanceCoverWalls } from '../lib/renaissanceCoverWallLayout';
-import { currentEliteSunroomSettings,eliteWallSections,eliteWallDimensionWarnings,
+import { currentEliteSunroomSettings,eliteWallSettings,eliteWallSections,eliteWallDimensionWarnings,
   eliteSunroomTakeoff,fitEliteTransom,copyEliteSectionStyle } from '../lib/eliteSunroomStudio';
 
 export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,displayWall,projectGroups,settingsCards,roomSave,roomSwitch,addWalls,onRemoveWall}:{
@@ -32,6 +33,8 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
  const names=measuredWallLabels(model,wallPlan?.measuredRuns??walls);
  const name=(id:CoverWallSide)=>displayWall?.(id)??names[id]??wallLabel(id);
  const side=walls.some(w=>w.id===selectedSide)?selectedSide:(walls[0]?.id??'front');
+ const selectedSettings=eliteWallSettings(settings,side);
+ const insetKey=side==='left'?'roomLeftInsetFt':side==='right'?'roomRightInsetFt':side==='front'?'roomFrontInsetFt':undefined;
  const wall=walls.find(w=>w.id===side);
  const configured=wall?eliteWallSections(project,wall):[];
  const duplicateTargets=roomWallSections(walls.filter(candidate=>candidate.id!==side&&eliteWallSections(project,candidate).length===1),name);
@@ -44,7 +47,9 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
  const estimate=eliteSunroomTakeoff(project,walls.filter(w=>
    ![2,4,6].includes(Number(project.coverPrivacyWallGaps?.[w.id]??0))));
  const changeSettings=(key:string,value:string|number|boolean)=>{
-  onChange({eliteSunroom:{...settings,[key]:value} as EliteSunroomSettings});
+  if(key==='roomSystem')onChange({eliteSunroom:{...settings,roomSystem:value as EliteSunroomSettings['roomSystem']}});
+  else if(key==='framingColor'||key==='panelColor'||key==='windowColor')onChange({eliteSunroom:{...settings,
+   wallFinishes:{...settings.wallFinishes,[side]:{...settings.wallFinishes?.[side],[key]:value}}}});
  };
  const editWall=(updater:(current:Record<string,string|number|boolean>)=>
    Record<string,string|number|boolean>)=>{
@@ -53,16 +58,23 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
   onChange({eliteSunroom:{...settings,walls:{...settings.walls,
     [side]:String(next.sunroomSections??'[]')}}});
  };
+ const matchMeasuredWidth=()=>{
+  if(!wall||configured.length!==1)return;
+  const section={...configured[0],width:Math.round(wall.widthFt*1000)/1000,widthSource:'measured' as const};
+  onChange({eliteSunroom:{...settings,walls:{...settings.walls,[side]:JSON.stringify([section])}}});
+ };
  const copyRoomStyle=(targetOnly?:CoverWallSide)=>{
   if(configured.length!==1)return;
   const source=configured[0],copy={...settings.walls};
+  const wallFinishes={...settings.wallFinishes};
   for(const target of walls){
    if(target.id===side||(targetOnly&&target.id!==targetOnly))continue;
    const sections=eliteWallSections(project,target);
    if(sections.length!==1)continue; // preserve legacy multi-section configurations
    copy[target.id]=JSON.stringify([copyEliteSectionStyle(source,sections[0],target)]);
+   wallFinishes[target.id]={framingColor:selectedSettings.framingColor,panelColor:selectedSettings.panelColor,windowColor:selectedSettings.windowColor};
   }
-  onChange({eliteSunroom:{...settings,walls:copy}});
+  onChange({eliteSunroom:{...settings,walls:copy,wallFinishes}});
  };
  const pickTarget=(target:CoverWallSide)=>{
    if(targetAction==='duplicate')copyRoomStyle(target);
@@ -86,15 +98,21 @@ export function EliteSunroomStudioOptions({project,model,onChange,measuredRuns,d
      {[2,4,6].includes(Number(project.coverPrivacyWallGaps?.[side]??0))&&
        <p className="consultation-visual-note" role="alert">A privacy wall replaces the glass on this side.</p>}
      <SunroomSectionEditor key={side} transformSectionPatch={(section,patch)=>{
-       const next={...section,...patch};
+       const next={...section,...patch,...(patch.width!==undefined?{widthSource:'custom' as const}:{})};
        if(patch.leftTransomHeight!==undefined)return fitEliteTransom(wall,next,'left',patch.leftTransomHeight);
        if(patch.rightTransomHeight!==undefined)return fitEliteTransom(wall,next,'right',patch.rightTransomHeight);
        return next;
      }} values={{sunroomSections:JSON.stringify(configured)}}
        onValuesChange={editWall} onePhysicalOpening
-       projectGroups={<SunroomProjectSettings values={{roomSystem:settings.roomSystem,framingColor:settings.framingColor,panelColor:settings.panelColor,windowColor:settings.windowColor}} onChange={changeSettings}/>}
+       projectGroups={<><SunroomProjectSettings values={{roomSystem:settings.roomSystem,framingColor:selectedSettings.framingColor,panelColor:selectedSettings.panelColor,windowColor:selectedSettings.windowColor}} onChange={changeSettings}/>
+         {insetKey&&<RoomSettingsGroup title="Enclosure span" summary={`${Number(project[insetKey]??0)} ft open on ${side}`}>
+           <label>Open space before this wall (ft)<DraftNumberInput min={0} step={.25}
+             value={Number(project[insetKey]??0)} onValueChange={value=>onChange({[insetKey]:Math.max(0,value)})}/></label>
+           <small>Zero follows the full cover width. The roof dimensions stay fixed.</small>
+         </RoomSettingsGroup>}</>}
        settingsCards={settingsCards}
        supplementalGroups={<>{projectGroups}
+         {configured.length===1&&first.widthSource==='custom'&&<button type="button" className="ghost-btn" onClick={matchMeasuredWidth}>Match width between current posts</button>}
          <details className="elite-studio-wall-status">
            <summary>Takeoff and review notes</summary>
            <p>{estimate.sections.length} measured sections across {walls.length} walls · {estimate.estimate.materials.length} material rows.</p>

@@ -10,8 +10,8 @@ import {railPointKey} from '../../lib/railingLayout';
 
 /** Rail section whose width remains horizontal across the flight. A generic
  * shortest-arc box rotation rolls its width on diagonal stair directions. */
-function SlopedBeam({start,end,thickness,depth,color,bend}:{
- start:P3;end:P3;thickness:number;depth:number;color:string;bend?:P3;
+function SlopedBeam({start,end,thickness,depth,color,bend,metalness=0}:{
+ start:P3;end:P3;thickness:number;depth:number;color:string;bend?:P3;metalness?:number;
 }){
  const points=bend?[start,bend,end]:[start,end];
  return <>{points.slice(0,-1).map((from,i)=>{
@@ -24,7 +24,7 @@ function SlopedBeam({start,end,thickness,depth,color,bend}:{
   return <mesh key={i} position={[(from[0]+to[0])/2,(from[1]+to[1])/2,(from[2]+to[2])/2]}
     quaternion={rotation} castShadow receiveShadow>
    <boxGeometry args={[length,thickness*horizontal/length,depth]}/>
-   <meshStandardMaterial color={color} roughness={.65}/>
+   <meshStandardMaterial color={color} metalness={metalness} roughness={.84}/>
   </mesh>;
  })}</>;
 }
@@ -42,7 +42,7 @@ function PitchCutStairPost({run,index,width,height,color,metalness}:{
  },[run,index,width,height]);
  useEffect(()=>()=>geometry.dispose(),[geometry]);
  return <mesh name="selected-stair-guard-post" geometry={geometry} castShadow receiveShadow>
-  <meshStandardMaterial color={color} metalness={paintedMetalness(color,metalness)} roughness={.65}/>
+  <meshStandardMaterial color={color} metalness={paintedMetalness(color,metalness)} roughness={.84}/>
  </mesh>;
 }
 function StairGlassPanel({from,to,guardHeight}:{
@@ -83,7 +83,7 @@ export function ManufacturerStairRailing3D({model,center,deckHeight,style,color,
  const topThick=Math.max(.12,style.topHeightIn/12);
  const runs=providedRuns??planStairRailingRuns(model,center,deckHeight,postWidth,metallic?7.1:6);
  const at=(a:StairRailPoint3D,upper:number):P3=>[a[0],a[1]+upper,a[2]];
- const metal=metallic?.64:.02;
+ const metal=metallic?.12:.02;
  const glass=infill==='glass',cable=infill==='horizontal-cable';
  return <group name={'selected-'+style.id+'-stair-railing-independent-of-sunroom'}>
    {runs.map(run=><group key={'stair-rail-'+run.placementIndex+'-'+run.side}
@@ -104,24 +104,24 @@ export function ManufacturerStairRailing3D({model,center,deckHeight,style,color,
              stair railing; never draw a horizontal guard across the stair
              entry opening at the top of this run. */}
          <SlopedBeam start={topFrom} end={topTo} bend={landing?at(landing,upper):undefined}
-           thickness={topThick} depth={topWidth} color={color}/>
+           thickness={topThick} depth={topWidth} color={color} metalness={metal}/>
          <SlopedBeam start={bottomFrom} end={bottomTo} bend={landing?at(landing,.38):undefined}
-           thickness={wooden?1.5/12:.10} depth={wooden?3.5/12:.13} color={color}/>
+           thickness={wooden?1.5/12:.10} depth={wooden?3.5/12:.13} color={color} metalness={metal}/>
          {style.geometry==='ire-classic'&&<SlopedBeam
            start={at(from,height+.01)} end={at(to,height+.01)}
-           thickness={.055} depth={topWidth+.04} color={color}/>}
+           thickness={.055} depth={topWidth+.04} color={color} metalness={metal}/>}
          {style.geometry==='ire-modern'&&<SlopedBeam
            start={at(from,height+.03)} end={at(to,height+.03)}
-           thickness={.048} depth={topWidth+.02} color={color}/>}
+           thickness={.048} depth={topWidth+.02} color={color} metalness={metal}/>}
 
          {wooden&&<SlopedBeam start={at(from,height-.32)}
            end={at(to,height-.32)} thickness={1.5/12}
-           depth={3.5/12} color={color}/>}
+           depth={3.5/12} color={color} metalness={metal}/>}
          {(style.family==='pvc'||style.family==='composite'||style.family==='vinyl')&&
            <SlopedBeam start={at(from,height-.27)} end={at(to,height-.27)}
-             thickness={.065} depth={topWidth*.65} color={color}/>}
+             thickness={.065} depth={topWidth*.65} color={color} metalness={metal}/>}
          {infill==='midrail'&&<SlopedBeam start={at(from,height/2)}
-           end={at(to,height/2)} thickness={.11} depth={.13} color={color}/>}
+           end={at(to,height/2)} thickness={.11} depth={.13} color={color} metalness={metal}/>}
          {glass&&<StairGlassPanel from={from} to={to} guardHeight={height}/>}
          {cable&&Array.from({length:9},(_,j)=>
            <Rod key={'stair-cable-'+j} from={at(from,.48+j*(height-.84)/8)}
@@ -164,16 +164,16 @@ export function ManufacturerStairRailing3D({model,center,deckHeight,style,color,
          color={color} metalness={metal}/>:<Block name="selected-stair-guard-post"
          position={[p[0],(base+postTop)/2,p[2]]}
          size={[postWidth,Math.max(.1,postTop-base),postWidth]} color={color}
-         metalness={metal}/>}
+         metalness={metal} roughness={.84}/>}
        {!metallic&&[.055,.12].map(y=><mesh key={y} name="stair-post-VersaLOK-allowance-symbol" position={[p[0]+postWidth/2+.006,base+y,p[2]]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[.028,.028,.012,12]}/><meshStandardMaterial color="#686d70" metalness={.7}/></mesh>)}
        {!hideCap&&!lightCapPostKeys?.has(railPointKey(p))&&<Block name="selected-stair-post-cap"
          position={at(p,height+.06)}
          size={[postWidth+.045,.085,postWidth+.045]} color={color}
-         metalness={metal}/>}
+         metalness={metal} roughness={.84}/>}
        {!wooden&&<Block name="selected-stair-post-base-skirt"
          position={[p[0],base+.0675,p[2]]}
          size={[postWidth+.06,.135,postWidth+.06]} color={color}
-         metalness={metal}/>}
+         metalness={metal} roughness={.84}/>}
      </group>;})}
    </group>)}
  </group>;

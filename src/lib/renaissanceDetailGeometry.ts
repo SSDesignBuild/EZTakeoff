@@ -25,6 +25,8 @@ export function planDolceScreenProfile(input:{
   interiorUprights?:number;
   /** Rise above bottom flange where the actual mesh screen starts. */
   screenBottomOffsetFt?:number;
+  /** Short glazed/screened transoms above a door remain physical infill. */
+  minClearHeightFt?:number;
 }):DolceScreenProfile|null{
   const [x0,z0]=input.from,[x1,z1]=input.to;
   const vals=[x0,z0,x1,z1,input.bottomFt,input.topFromFt,input.topToFt];
@@ -32,7 +34,8 @@ export function planDolceScreenProfile(input:{
   const lengthFt=Math.hypot(x1-x0,z1-z0);
   const clearFrom=input.topFromFt-input.bottomFt;
   const clearTo=input.topToFt-input.bottomFt;
-  if(lengthFt<.3||clearFrom<1||clearTo<1)return null;
+  const minClearHeightFt=Math.max(.1,input.minClearHeightFt??1);
+  if(lengthFt<.3||clearFrom<minClearHeightFt||clearTo<minClearHeightFt)return null;
   // Open-view is a single uninterrupted screen field irrespective of run length.
   // Standard screens take an explicit count; when omitted, retain legacy ~5ft bays.
   if(input.interiorUprights!==undefined&&!Number.isFinite(input.interiorUprights))return null;
@@ -91,8 +94,8 @@ export const showDolceStandardIntermediateRail = (
 ):boolean => !openView &&
   treatment!=='integrated-picket' && treatment!=='integrated-kick';
 
-export function dolceScreenStyleSetout(lengthFt: number, openView: boolean, treatment: string, chairRail?: boolean) {
-  const kickHeightFt = treatment === 'integrated-kick' ? 2 : 0;
+export function dolceScreenStyleSetout(lengthFt: number, openView: boolean, treatment: string, chairRail?: boolean, selectedKickHeightFt = 2) {
+  const kickHeightFt = treatment === 'integrated-kick' ? Math.max(.5,Math.min(4,selectedKickHeightFt)) : 0;
   const picketCount = treatment === 'integrated-picket' ? Math.max(2, Math.ceil(lengthFt / .43) - 1) : 0;
   const railHeightFt = kickHeightFt || (picketCount ? 3 : (chairRail ?? showDolceStandardIntermediateRail(openView, treatment)) ? 2.3 : 0);
   const picketStationsFt = Array.from({ length: picketCount }, (_, index) => lengthFt * (index + 1) / (picketCount + 1));

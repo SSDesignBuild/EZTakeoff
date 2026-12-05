@@ -1,31 +1,41 @@
+import {legacyTakeoffKeys} from '../lib/workspaceAccount';
+import {photoCanvasForExport} from '../lib/housePhotoCamera';
+import {StudioEstimate} from './StudioEstimate';
 import {companyConstructionDefaults} from '../lib/companyConstructionDefaults';
+import {readConstructionPreferences} from '../lib/constructionPreferences';
+import {EstimatorQuoteStart} from './EstimatorQuoteStart';
+import {currentCloudUser,type EstimatorQuoteStart as LinkedQuote} from '../lib/consultationCloud';
 import {WoodRoofControls} from './WoodRoofControls';
 import {planStudioWoodRoof} from '../lib/studioWoodRoof';
 import {AddressParcelLookup} from './AddressParcelLookup';
 import {ClientPresentation} from './ClientPresentation';
 import {PropertySitePlan} from './PropertySitePlan';
 import {HouseContextControls} from './HouseContextControls';
+import {PrivateDepthContext} from '../lib/houseFacadeRelief';
+import {formatSceneHour} from '../lib/solarLighting';
+import type {HouseDepth} from '../lib/houseDepth';
 import {PhotoHouseBuilder} from './PhotoHouseBuilder';
 import { enclosureQuickAction } from '../lib/consultationEnclosureAction';
 import { EstimatorLeadPicker } from './EstimatorLeadPicker';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { DeckDesigner } from './DeckDesigner';
 import { ConsultationTechnicalSettings } from './ConsultationTechnicalSettings';
 import { buildDeckModel, buildLowerTierDeckModel } from '../lib/deckModel';
 import { loadConsultations, saveConsultations, makeConsultationProject, updateConsultation,
-  isPricedRevision, type ConsultationProject,
+  type ConsultationProject,
   type PhotoCalibration } from '../lib/consultationProject';
 import { saveHousePhoto, readHousePhoto, deleteHousePhoto } from '../lib/consultationPhoto';
-import { createEstimateHandoff, parseEstimateResponse, makeAcceptedScope, downloadJson, selectedPricedTier } from '../lib/estimatingBridge';
+import { createEstimateHandoff, parseEstimateResponse, downloadJson } from '../lib/estimatingBridge';
 import { StaffLibrary } from './StaffLibrary';
 import { ConsultationCloudPanel } from './ConsultationCloudPanel';
 import { ConsultationFinishDock } from './ConsultationFinishDock';
 import { ConsultationDetailsPanel, type ConsultationDetailSection } from './ConsultationDetailsPanel';
 import { openConsultationInTakeoff } from '../lib/consultationTakeoffBridge';
-import { finishDockDetailSection,selectStudioWoodRoof } from '../lib/consultationFinishDock';
+import { changeCoverFinishStyle,finishDockDetailSection,selectStudioWoodRoof } from '../lib/consultationFinishDock';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import './ConsultationWorkbench.css';
+const HouseDepthPreview=lazy(()=>import('./HouseDepthPreview'));
 
 const Live3D=lazy(()=>import('./Consultation3D').then((module)=>({default:module.Consultation3D})));
 type Step='photo'|'layout'|'options'|'render';
@@ -38,7 +48,10 @@ const STEPS:{id:Step;name:string;hint:string}[]=[
 function savePreview(photoUrl:string|null,calibration:PhotoCalibration){
   const webgl=document.querySelector<HTMLCanvasElement>('.consultation-3d-frame canvas');
   if(!webgl)throw new Error('3D scene is not available.');
-  const width=1600,height=1000,c=document.createElement('canvas');
+  const photoMatched=!!webgl.closest('[data-photo-view="calibrated"]');
+  if(photoMatched){photoUrl=null;calibration={scale:1,offsetX:0,offsetY:0,rotationDeg:0};}
+  const frame=photoMatched?photoCanvasForExport(webgl):webgl;
+  const width=1600,height=photoMatched?Math.round(width*frame.height/frame.width):1000,c=document.createElement('canvas');
   c.width=width;c.height=height;
   const context=c.getContext('2d');if(!context)throw new Error('Canvas export is unavailable.');
   context.fillStyle='#e7edf2';context.fillRect(0,0,width,height);
@@ -48,7 +61,7 @@ function savePreview(photoUrl:string|null,calibration:PhotoCalibration){
       context.translate(width/2+calibration.offsetX/100*width,height/2+calibration.offsetY/100*height);
       context.rotate(calibration.rotationDeg*Math.PI/180);
       context.scale(calibration.scale,calibration.scale);
-      context.drawImage(webgl,-width/2,-height/2,width,height);
+      context.drawImage(frame,-width/2,-height/2,width,height);
       context.restore();
       context.fillStyle='rgba(11,22,34,.80)';
       context.fillRect(0,height-56,width,56);
@@ -73,21 +86,52 @@ function savePreview(photoUrl:string|null,calibration:PhotoCalibration){
     img.src=photoUrl;
   });
 }
-const number=(value:unknown,fall:number)=>Number.isFinite(Number(value))?Number(value):fall;
 function ConsultationEditor({project,onChange,saveError}:{project:ConsultationProject;onChange:(changes:Partial<ConsultationProject>)=>void;saveError:string}){
   const navigate=useNavigate();
   const [step,setStep]=useState<Step>(()=>{
     const stage=new URLSearchParams(window.location.search).get('stage');
     return STEPS.some(item=>item.id===stage)?stage as Step:'photo';
   });
-  const [photoUrl,setPhotoUrl]=useState<string|null>(null);
   const [photoVersion,setPhotoVersion]=useState(0);
+  const [photoSource,setPhotoSource]=useState<{url:string;version:number}|null>(null);
+  const [savingPhoto,setSavingPhoto]=useState(false);
+  const photoUrl=!savingPhoto&&photoSource?.version===photoVersion?photoSource.url:null;
+  const latestProject=useRef(project);latestProject.current=project;
+  const [privateDepth,setPrivateDepth]=useState<{url:string;field:HouseDepth}|null>(null);
+  useEffect(()=>{
+    setPrivateDepth(null);
+    if(!photoUrl?.startsWith('blob:'))return;
+    let active=true;
+    import('../lib/houseDepth').then(({readHouseDepth})=>readHouseDepth(project.id,photoUrl)).then(field=>{
+      if(active&&field)setPrivateDepth({url:photoUrl,field});
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[project.id,photoUrl]);
+  const [showSourceDepth,setShowSourceDepth]=useState(false);
   const [photoError,setPhotoError]=useState('');
   const [notice,setNotice]=useState('');
   const [overlay,setOverlay]=useState(false);
-  const [lightingPreview,setLightingPreview]=useState(false);
+  const [timeOfDay,setTimeOfDay]=useState(14);
   const [viewFraction,setViewFraction]=useState(1);
   const [fitRequest,setFitRequest]=useState(0);
+  const projectMenuRef=useRef<HTMLDetailsElement>(null);
+  const viewMenuRef=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    const closeOutside=(event:PointerEvent)=>{
+      if(!(event.target instanceof Node))return;
+      for(const menu of [projectMenuRef.current,viewMenuRef.current])
+        if(menu?.open&&!menu.contains(event.target))menu.open=false;
+    };
+    const closeEscape=(event:KeyboardEvent)=>{
+      if(event.key!=='Escape')return;
+      for(const menu of [projectMenuRef.current,viewMenuRef.current])if(menu?.open){
+        menu.open=false;menu.querySelector('summary')?.focus();
+      }
+    };
+    document.addEventListener('pointerdown',closeOutside);
+    document.addEventListener('keydown',closeEscape);
+    return ()=>{document.removeEventListener('pointerdown',closeOutside);document.removeEventListener('keydown',closeEscape);};
+  },[]);
   const [roomDraft,setRoomDraft]=useState<Partial<ConsultationProject>|null>(null);
   const liveProject=useMemo(()=>roomDraft?{...project,...roomDraft}:project,[project,roomDraft]);
   const saveRoom=()=>{
@@ -96,6 +140,14 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     setRoomDraft(null);
   };
   const stageRoom=(patch:Partial<ConsultationProject>)=>setRoomDraft(current=>({...current,...patch}));
+  const stageRoomAndFollowSystem=(patch:Partial<ConsultationProject>)=>{
+    stageRoom(patch);
+    if(patch.coverScreenStyle==='elite-add-a-room')setInspectorSection('sunroom');
+    else if(patch.coverScreenStyle==='dolce-standard'||patch.coverScreenStyle==='dolce-open-view')
+      setInspectorSection('screen');
+    const woodEnclosure=patch.values?.woodEnclosure;
+    if(woodEnclosure==='screen'||woodEnclosure==='sunroom')setInspectorSection(woodEnclosure);
+  };
   const [requestedSection,setInspectorSection]=useState<ConsultationDetailSection|null>(null);
   const woodRoomOpen=(requestedSection==='screen'||requestedSection==='sunroom')&&liveProject.coverFamily==='none'&&
     (liveProject.values.woodRoofEnabled===true||liveProject.values.woodRoofEnabled==='true');
@@ -123,7 +175,6 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const totalDeckArea=model.area+(lowerModel?.area??0);
   const totalStairs=model.stairCount+(lowerModel?.stairCount??0);
   const handoff=useMemo(()=>createEstimateHandoff(project),[project]);
-  const currentTier=selectedPricedTier(project);
   useEffect(()=>{
     const resize=()=>setViewportHeight(Math.round((window.innerWidth < 640 ? 198 :
       window.innerWidth < 1100 ? 186 : 290)*viewFraction));
@@ -134,11 +185,14 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
     let alive=true,activeUrl:string|null=null;
     readHousePhoto(project.id).then((blob)=>{
       if(!alive)return;
-      if(blob){activeUrl=URL.createObjectURL(blob);setPhotoUrl(activeUrl);}
-      else setPhotoUrl(null);
+      if(blob){activeUrl=URL.createObjectURL(blob);setPhotoSource({url:activeUrl,version:photoVersion});}
+      else setPhotoSource(null);
     }).catch((error)=>{if(alive)setPhotoError(String(error));});
     return ()=>{alive=false;if(activeUrl)URL.revokeObjectURL(activeUrl);};
-  },[project.id,project.photoPresent,photoVersion]);
+  // onPhoto increments photoVersion after the private blob is saved. Watching
+  // photoPresent as well can create a second blob URL for the same photo when
+  // the parent project update arrives, remounting the in-progress house editor.
+  },[project.id,photoVersion]);
   const setClient=(name:keyof ConsultationProject['client'],value:string)=>
     onChange({client:{...project.client,[name]:value}});
   const setValue=(key:string,value:string|number|boolean)=>
@@ -148,14 +202,14 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
   const setCalibration=(name:keyof PhotoCalibration,value:number)=>
     onChange({calibration:{...project.calibration,[name]:value}});
   const onPhoto=async (event:ChangeEvent<HTMLInputElement>)=>{
-    const file=event.target.files?.[0];if(!file)return;
-    setPhotoError('');setNotice('');
+    const input=event.currentTarget,file=input.files?.[0];if(!file||savingPhoto)return;
+    setSavingPhoto(true);setPhotoError('');setNotice('');
     try{
       const saved=await saveHousePhoto(project.id,file);
-      onChange({photoPresent:true,values:{...project.values,housePhotoFacade:'',housePhotoModel:''}});setPhotoVersion((n)=>n+1);
+      onChange({photoPresent:true,values:{...latestProject.current.values,housePhotoFacade:'',housePhotoModel:''}});setPhotoVersion((n)=>n+1);
       setNotice('Photo saved privately on this browser ('+(saved.bytes/1024/1024).toFixed(1)+' MB).');
     }catch(error){setPhotoError(error instanceof Error?error.message:String(error));}
-    event.target.value='';
+    finally{input.value='';setSavingPhoto(false);}
   };
   const onImport=async(event:ChangeEvent<HTMLInputElement>)=>{
     const file=event.target.files?.[0];if(!file)return;
@@ -164,7 +218,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       if(file.size>512*1024)throw new Error('Pricing response must be smaller than 512 KB.');
       const response=parseEstimateResponse(await file.text(),project);
       onChange({estimatingResponse:response});
-      setNotice('Pricing tiers imported from external estimator. Select one to prepare the final scope.');
+      setNotice('Estimator pricing imported for this design revision. The saved quote tier is shown first.');
     }catch(error){setBridgeError(error instanceof Error?error.message:String(error));}
     event.target.value='';
   };
@@ -217,7 +271,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
         event.currentTarget.closest('details')?.removeAttribute('open');changeStep(s.id);
       }}>{s.name}</button>)}
   </nav>;
-  const projectMenu=<details className="studio-project-menu" onKeyDown={event=>{
+  const projectMenu=<details ref={projectMenuRef} className="studio-project-menu" onKeyDown={event=>{
     if(event.key==='Escape'){
       event.currentTarget.open=false;
       event.currentTarget.querySelector('summary')?.focus();
@@ -231,7 +285,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       <button type="button" onClick={()=>{saveRoom();navigate('/consultation');}}>All consultations</button>
     </div>
   </details>;
-  return <div className="consultation-studio">
+  return <PrivateDepthContext.Provider value={privateDepth?.url===photoUrl?privateDepth:null}><div className="consultation-studio">
     {!designing&&<><div className="consultation-titlebar">
       <div>
         <h2>{project.client.name?project.client.name+"'s outdoor living design":project.title}</h2>
@@ -243,17 +297,18 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
         <button type="button" className="ghost-btn small-btn" onClick={openPlans}>Plans & materials</button>
       </div>
     </div>{stageNav}</>}
+    <div hidden={step!=='photo'&&step!=='layout'}><AddressParcelLookup address={project.client.address} stored={project.values.propertySitePlan} onFound={site=>setValue('propertySitePlan',JSON.stringify(site))}/></div>
     {step==='photo'&&<section className="consultation-panel">
       <div className="consultation-panel-copy"><h3>Client & property</h3>
         <p>Add the customer's details and an optional property photo. You can start drawing at any time.</p></div>
       <div className="consultation-photo-grid">
         <div className="consultation-photo-drop">
           {photoUrl?<img src={photoUrl} alt="Client's house"/>:<div className="consultation-photo-placeholder">
-            <span aria-hidden="true">⌂</span><strong>Front or rear view of the home</strong>
-            <small>Take a photograph on-site or upload JPG, PNG or WebP</small>
+            <span aria-hidden="true">⌂</span><strong>Front or rear of the house</strong>
+            <small>Include the left and right corners of the wall.</small>
           </div>}
-          <label className="consultation-upload">Choose / replace property photo
-            <input type="file" accept="image/png,image/jpeg,image/webp" onChange={onPhoto}/>
+          <label className="consultation-upload">{savingPhoto?'Saving house photo…':photoUrl?'Replace house photo':'Choose house photo'}
+            <input type="file" accept="image/png,image/jpeg,image/webp" onChange={onPhoto} disabled={savingPhoto}/>
           </label>
           {!!photoUrl&&<button type="button" className="ghost-btn small-btn" onClick={async()=>{
             await deleteHousePhoto(project.id);onChange({photoPresent:false,values:{...project.values,housePhotoFacade:''}});setPhotoVersion((n)=>n+1);setNotice('Local property photo cleared.');
@@ -264,24 +319,28 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           <EstimatorLeadPicker key={project.id} linked={!!project.ghlContactId} onSelect={({id,...client})=>onChange({ghlContactId:id,client})}/>
           <label>Customer name<input value={project.client.name} onChange={(e)=>setClient('name',e.target.value)} placeholder="Homeowner's name"/></label>
           <label>Property address<input value={project.client.address} onChange={(e)=>setClient('address',e.target.value)} placeholder="Project location"/></label>
-          <AddressParcelLookup address={project.client.address} stored={project.values.propertySitePlan} onFound={site=>setValue('propertySitePlan',JSON.stringify(site))}/>
+
           <div className="consultation-form-two">
             <label>Phone<input value={project.client.phone} onChange={(e)=>setClient('phone',e.target.value)} placeholder="Phone"/></label>
             <label>Email<input type="email" value={project.client.email} onChange={(e)=>setClient('email',e.target.value)} placeholder="Email"/></label>
           </div>
-          <label>Initial project scope<select value={project.kind} onChange={(e)=>
-            onChange({kind:e.target.value as ConsultationProject['kind'],coverFamily:e.target.value==='covered-deck'?'Moderno':'none'})}>
+          <label>Initial project scope<select value={project.kind} onChange={(e)=>{
+            if(e.target.value===project.kind)return;
+            onChange(changeCoverFinishStyle(project,e.target.value==='covered-deck'?'Moderno':'none'));
+          }}>
             <option value="deck">Deck / multi-tier deck</option>
             <option value="covered-deck">Deck with a patio cover</option>
           </select></label>
           <p className="studio-field-help">Add screens, a sunroom, concrete areas and lighting as you develop the design. Photos are saved on this device; private cloud sync is available under Save & sync.</p>
         </div>
       </div>
-      {photoUrl&&<PhotoHouseBuilder key={photoUrl} url={photoUrl} model={model} stored={project.values.housePhotoModel}
-       onSave={house=>setValue('housePhotoModel',JSON.stringify(house))} onView={()=>{
-         setOverlay(false);setFitRequest(current=>current+1);changeStep('options');
-         setNotice('House added to the design and drawing.');
+      {photoUrl&&<PhotoHouseBuilder key={photoUrl} projectId={project.id} onDepthReady={field=>setPrivateDepth({url:photoUrl,field})} url={photoUrl} model={model} stored={project.values.housePhotoModel}
+       onSave={house=>setValue('housePhotoModel',JSON.stringify(house))} onView={detail=>{
+         setOverlay(false);setFitRequest(current=>current+1);changeStep('layout');
+         setNotice(detail||'House ready in the design and drawing.');
        }}/>}
+
+      {photoUrl&&<details className="photo-source-depth" onToggle={e=>setShowSourceDepth(e.currentTarget.open)}><summary>Explore original photo depth</summary>{showSourceDepth&&<Suspense fallback={null}><HouseDepthPreview projectId={project.id} photoUrl={photoUrl} onDepthReady={field=>setPrivateDepth({url:photoUrl,field})}/></Suspense>}</details>}
       {!!project.values.housePhotoModel&&<button type="button" className="ghost-btn small-btn" onClick={()=>{
        if(window.confirm('Remove the photo-built house from this design? Your property photo will be kept.')){
         setValue('housePhotoModel','');setPhotoVersion(n=>n+1);
@@ -294,8 +353,17 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
         <p>Start with the footprint. Then place stairs, choose railing sides and draw concrete areas. Select a dimension to adjust it.</p>
       </div>
       <div className="consultation-quick-inputs">
-        <label>Height above grade (ft)<input type="number" min={.25} step={.25} value={number(project.values.deckHeight,8)}
-          onChange={(e)=>setValue('deckHeight',Number(e.target.value))}/></label>
+        <label>Main deck height above grade (ft)<input type="number" min={.35} max={26} step="any"
+          value={String(project.values.deckHeight??8)}
+          onChange={e=>setValue('deckHeight',e.target.value)}
+          onBlur={e=>setValue('deckHeight',Math.max(.35,Math.min(26,Number(e.target.value)||8)))}
+          onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>
+        {(project.values.multiTierEnabled===true||project.values.multiTierEnabled==='true')&&
+          <label>Lower deck height above grade (ft)<input type="number" min={.35} max={26} step="any"
+            value={String(project.values.lowerDeckHeight??3)}
+            onChange={e=>setValue('lowerDeckHeight',e.target.value)}
+            onBlur={e=>setValue('lowerDeckHeight',Math.max(.35,Math.min(26,Number(e.target.value)||3)))}
+            onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>}
         <label>Attachment<select value={String(project.values.attachment??'siding')} onChange={(e)=>setValue('attachment',e.target.value)}>
           <option value="siding">Attached to siding / suitable ledger structure</option>
           <option value="brick">Brick / masonry — independent gravity support</option>
@@ -305,6 +373,12 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           onChange={(e)=>setValue('multiTierEnabled',e.target.checked)}/>Add lower deck tier</label>
       </div>
       <DeckDesigner values={project.values} onValuesChange={updateValues} allowSiteConcrete requestedMode={layoutMode}/>
+      <fieldset className="consultation-fee-inputs">
+        <legend>Existing concrete to remove</legend>
+        <p className="studio-field-help">Measure only concrete that the design cannot cover or reuse. Other demolition remains a separate scope.</p>
+        <label>Concrete tear-out (sq ft)<input type="number" min="0" step="0.01" value={Number(project.values.tearOutSqFt??0)||0}
+          onChange={e=>setValue('tearOutSqFt',Math.max(0,Number(e.target.value)||0))}/></label>
+      </fieldset>
       <PropertySitePlan project={project} onChange={onChange}/>
       <HouseContextControls photoUrl={photoUrl} model={model} values={project.values} onChange={values=>onChange({values})}/>
       <ConsultationTechnicalSettings values={project.values} onValuesChange={updateValues}/>
@@ -316,18 +390,19 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
           <div className="studio-preview-stage">
             <Suspense fallback={<div className="consultation-3d-loading">Loading your 3D design…</div>}>
               <Live3D project={liveProject} photoUrl={photoUrl} photoMode={overlay}
-                viewportHeight={viewportHeight} lightingPreview={lightingPreview} fitRequest={fitRequest}/>
+                viewportHeight={viewportHeight} timeOfDay={timeOfDay} fitRequest={fitRequest}/>
             </Suspense>
-            <div className="studio-preview-modes" role="group" aria-label="Scene view">
-              <button type="button" title="Day" aria-pressed={!overlay&&!lightingPreview}
-                onClick={()=>{setOverlay(false);setLightingPreview(false);}}><span className="workspace-sr-only">Day</span></button>
-              <button type="button" title="Evening" aria-pressed={!overlay&&lightingPreview}
-                onClick={()=>{setOverlay(false);setLightingPreview(true);}}><span className="workspace-sr-only">Evening</span></button>
+            <div className="studio-scene-time" role="group" aria-label="Scene time and view">
+              <label>Time
+                <input type="range" min="6" max="22" step="0.5" value={timeOfDay}
+                  aria-label="Time of day" onChange={event=>setTimeOfDay(Number(event.target.value))}/>
+                <output>{formatSceneHour(timeOfDay)}</output>
+              </label>
               {photoUrl&&<button type="button" title="House photo" aria-pressed={overlay}
-                onClick={()=>setOverlay(true)}><span className="workspace-sr-only">House photo</span></button>}
+                onClick={()=>setOverlay(value=>!value)}>{overlay?'Orbit view':'House photo'}</button>}
             </div>
             <div className="studio-preview-tools">
-              <details className="studio-view-menu">
+              <details ref={viewMenuRef} className="studio-view-menu">
                 <summary className="workspace-icon-button" aria-label="View options"><WorkspaceIcon name="more"/></summary>
                 <div className="workspace-popover">
               <button type="button" className="ghost-btn small-btn" onClick={()=>setFitRequest(current=>current+1)}>Fit design</button>
@@ -336,8 +411,8 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
                 {renderBusy?'Saving…':'Save image'}</button>
                 </div>
               </details>
-              <button type="button" className="workspace-icon-button" aria-label="Expand preview"
-                onClick={()=>setPresenting(true)}><WorkspaceIcon name="expand"/></button>
+              {step!=='render'&&<button type="button" className="workspace-icon-button" aria-label="Expand preview"
+                onClick={()=>setPresenting(true)}><WorkspaceIcon name="expand"/></button>}
             </div>
           </div>
           <ConsultationFinishDock project={liveProject} onChange={onChange} onRequestDetails={requestDetails}
@@ -345,7 +420,7 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             onShowFinishes={()=>{saveRoom();setInspectorSection(null);}}
             detailSection={inspectorSection}
             details={inspectorSection&&<ConsultationDetailsPanel key={inspectorSection} photoUrl={photoUrl} project={liveProject}
-              onChange={activeRoom?stageRoom:onChange} roomSave={activeRoom?{dirty:!!roomDraft,save:saveRoom}:undefined}
+              onChange={activeRoom?stageRoomAndFollowSystem:onChange} roomSave={activeRoom?{dirty:!!roomDraft,save:saveRoom}:undefined}
               section={inspectorSection} onEditLayout={editLayout}/>}/>
         </div>
       </div>
@@ -386,52 +461,31 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
             <ul>{woodReview.issues.map(issue=><li key={issue}>{issue}</li>)}</ul>
           </details>}
         </details>}
-      {step==='render'&&<details className="studio-estimator-exchange">
-        <summary><span>Pricing & scope exchange</span><small>Consultant tools · external estimator</small></summary>
-      <div className="consultation-handoff">
-        <div>
-          <h4>Send the design to your estimating app</h4>
-          <p className="muted">Export the current dimensions, material quantities and selected options for pricing.</p>
-          {!!handoff.blockers.length&&<div className="consultation-handoff-warnings">
-            <strong>Review before pricing / ordering</strong>
-            {handoff.blockers.slice(0,8).map((note,i)=><p key={i}>{note}</p>)}
-          </div>}
-          <button type="button" className="secondary-btn" onClick={()=>
-            downloadJson('EZTakeoff-'+project.id+'-revision-'+project.revision+'-estimate-request.json',handoff)}>
-            Export dimensions & options (JSON)
-          </button>
-          <p className="muted">Import this design request into your estimating workflow.</p>
-        </div>
-        <div>
-          <h4>Import the estimating app's pricing tiers</h4>
-          <label className="consultation-upload">
-            Import validated pricing response JSON
-            <input type="file" accept=".json,application/json" onChange={onImport}/>
-          </label>
-          {bridgeError&&<p role="alert">{bridgeError}</p>}
-          {!!project.estimatingResponse&&isPricedRevision(project)&&<div className="consultation-pricing-tiers">
-            {project.estimatingResponse.tiers.map((tier)=><label key={tier.id} className="consultation-tier">
-              <input type="radio" name={'tier-'+project.id} checked={project.estimatingResponse?.selectedTierId===tier.id}
-                onChange={()=>onChange({estimatingResponse:{...project.estimatingResponse!,selectedTierId:tier.id}})}/>
-              <span><strong>{tier.name}</strong><small>{tier.scope.slice(0,180)}</small></span>
-              <strong>{tier.price.toLocaleString('en-US',{style:'currency',currency:'USD'})}</strong>
-            </label>)}
-            {currentTier&&<div className="consultation-accepted-scope">
-              <h5>Selected scope · {currentTier.name}</h5>
-              <pre>{currentTier.scope}</pre>
-              <button type="button" className="secondary-btn" onClick={()=>downloadJson('EZTakeoff-'+project.id+'-scope-'+currentTier.id+'.json',makeAcceptedScope(project))}>
-                Export draft final scope
-              </button>
-            </div>}
-          </div>}
-          {!project.estimatingResponse&&<p className="muted">No external price imported. Return an estimate response with the exact project ID and revision. The selected pricing tier will produce the draft final scope.</p>}
-          <p className="muted">Pricing is salesperson-facing until the final scope is intentionally exported. Imported pricing becomes invalid after a design change.</p>
-        </div>
-      </div>
-      </details>}
+      {step==='render'&&<><fieldset className="consultation-fee-inputs">
+        <legend>Final pricing decisions</legend>
+        <p className="studio-field-help">Estimator applies any verified jurisdiction engineering and Montgomery County, Tennessee survey rules. Requested engineering uses the same catalog services and is counted only once per structure.</p>
+        <label className="consultation-checkbox"><input type="checkbox" checked={project.values.concretePumping===true||project.values.concretePumping==='true'}
+          onChange={e=>setValue('concretePumping',e.target.checked)}/> Concrete pumping needed</label>
+        <label className="consultation-checkbox"><input type="checkbox" checked={project.values.requestDeckEngineering===true||project.values.requestDeckEngineering==='true'||Number(project.values.deckEngineeringFee??0)>0}
+          onChange={e=>updateValues(old=>({...old,requestDeckEngineering:e.target.checked,deckEngineeringFee:0}))}/> Request deck engineering</label>
+        {project.coverFamily!=='none'&&<label className="consultation-checkbox"><input type="checkbox" checked={project.values.requestPatioCoverEngineering===true||project.values.requestPatioCoverEngineering==='true'||Number(project.values.patioCoverEngineeringFee??0)>0}
+          onChange={e=>updateValues(old=>({...old,requestPatioCoverEngineering:e.target.checked,patioCoverEngineeringFee:0}))}/> Request patio-cover engineering</label>}
+        {project.coverFamily==='none'&&(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')&&<label className="consultation-checkbox"><input type="checkbox" checked={project.values.requestWoodRoofEngineering===true||project.values.requestWoodRoofEngineering==='true'||Number(project.values.patioCoverEngineeringFee??0)>0}
+          onChange={e=>updateValues(old=>({...old,requestWoodRoofEngineering:e.target.checked,patioCoverEngineeringFee:0}))}/> Request wood-roof engineering</label>}
+      </fieldset><StudioEstimate project={project} handoff={handoff}/>
+      <details className="studio-estimator-exchange">
+        <summary>Quote options and files</summary>
+        <div className="consultation-handoff"><div>
+          <details><summary>Estimate files</summary>
+            <button className="secondary-btn" onClick={()=>downloadJson('EZTakeoff-'+project.id+'-revision-'+project.revision+'-estimate-request.json',handoff)}>Export dimensions &amp; options (JSON)</button>
+            <label className="consultation-upload">Import pricing file<input type="file" accept=".json,application/json" onChange={onImport}/></label>
+            {bridgeError&&<p role="alert">{bridgeError}</p>}
+          </details>
+        </div></div>
+      </details></>}
     </section>}
     {presenting&&<ClientPresentation project={liveProject} photoUrl={photoUrl}
-      initialEvening={lightingPreview} onClose={()=>setPresenting(false)}/>}
+      initialTimeOfDay={timeOfDay} onClose={()=>setPresenting(false)}/>}
     {saveError&&<div className="studio-storage-alert" role="alert">{saveError}</div>}
     {notice&&<div className="consultation-notice" role="status">{notice}</div>}
     {!activeRoom&&<footer className="consultation-footer">
@@ -439,14 +493,58 @@ function ConsultationEditor({project,onChange,saveError}:{project:ConsultationPr
       <span>{STEPS.findIndex(s=>s.id===step)+1} / 4 · {totalDeckArea.toFixed(1)} sq ft</span>
       {step!=='render'&&<button type="button" className="secondary-btn" onClick={()=>changeStep(STEPS[Math.min(3,STEPS.findIndex(s=>s.id===step)+1)].id)}>Continue →</button>}
     </footer>}
-  </div>;
+  </div></PrivateDepthContext.Provider>;
 }
 export function ConsultationStudio(){
   const {projectId,estimatorDesignId}=useParams<{projectId:string;estimatorDesignId:string}>();
   const navigate=useNavigate();
   const location=useLocation();
   const syncPanel=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    const closeOutside=(event:PointerEvent)=>{
+      if(event.target instanceof Node&&syncPanel.current?.open&&!syncPanel.current.contains(event.target))
+        syncPanel.current.open=false;
+    };
+    document.addEventListener('pointerdown',closeOutside);
+    return ()=>document.removeEventListener('pointerdown',closeOutside);
+  },[]);
   const [projects,setProjects]=useState<ConsultationProject[]>(loadConsultations);
+  const [recovering,setRecovering]=useState(false),[recovery,setRecovery]=useState('');
+  const recoverDevice=async()=>{
+    const user=currentCloudUser();
+    if(!user||recovering)return;
+    setRecovering(true);
+    try{
+      const {listEstimatorDesigns,mayRecoverUnassignedDrafts}=await import('../lib/consultationCloud');
+      const {recoverLegacyPhoto}=await import('../lib/consultationPhoto');
+      const recovered:ConsultationProject[]=[];
+      const admin=await mayRecoverUnassignedDrafts().catch(()=>false);
+      const claimKey='sns-legacy-workspace-recovery-owner';
+      if(admin&&currentCloudUser()?.id===user.id&&!localStorage.getItem(claimKey))localStorage.setItem(claimKey,user.id);
+      const offlineAdmin=admin&&localStorage.getItem(claimKey)===user.id;
+      let takeoffs=0;
+      if(offlineAdmin&&currentCloudUser()?.id===user.id){
+        for(const name of legacyTakeoffKeys()){
+          const scoped=name+':'+user.id,raw=localStorage.getItem(name);
+          if(raw&&!localStorage.getItem(scoped)){localStorage.setItem(scoped,raw);takeoffs++;}
+        }
+      }
+      for(const old of loadConsultations(true)){
+        if(!/^[0-9a-f-]{36}$/i.test(old.id))continue;
+        const [authorized]=await listEstimatorDesigns(old.id);
+        if(currentCloudUser()?.id!==user.id)return;
+        const unassigned=offlineAdmin&&!old.ghlContactId&&!old.pendingEstimatorQuoteId&&!old.estimatingResponse;
+        if(authorized||unassigned){
+          await recoverLegacyPhoto(old.id,user.id);
+          recovered.push(old);
+        }
+      }
+      if(currentCloudUser()?.id!==user.id)return;
+      setProjects(current=>[...current,...recovered.filter(old=>!current.some(p=>p.id===old.id))]);
+      setRecovery(recovered.length+' accessible device design'+(recovered.length===1?'':'s')+' recovered.'+(takeoffs?' Takeoffs recovered: '+takeoffs+'.':''));
+    }catch{setRecovery('Reconnect to Estimator to recover accessible device designs.');}
+    finally{setRecovering(false);}
+  };
   const [search,setSearch]=useState('');
   const [saveError,setSaveError]=useState('');
   useEffect(()=>{
@@ -464,17 +562,25 @@ export function ConsultationStudio(){
   const project=projects.find((p)=>p.id===projectId);
   const [creating,setCreating]=useState(false);
   const [createError,setCreateError]=useState('');
-  const create=async()=>{
+  const create=async(linkedQuote?:LinkedQuote)=>{
     if(creating)return;
     setCreating(true);setCreateError('');
+    const account=currentCloudUser()?.id;
     let defaults;
     try { defaults=await companyConstructionDefaults(); }
-    catch {setCreateError('Could not load your company standards. Check the staff connection and try again.');setCreating(false);return;}
-    const id=crypto.randomUUID(),draft=makeConsultationProject(id,defaults?.preferences);
+    catch { /* Legacy shared settings are optional; device defaults remain available. */ }
+    const id=crypto.randomUUID(),draft=makeConsultationProject(id,
+      defaults?{...defaults.preferences,...readConstructionPreferences()}:undefined);
+    if(linkedQuote){
+      if(!account||account!==currentCloudUser()?.id){setCreating(false);return;}
+      draft.client=linkedQuote.client;
+      draft.ghlContactId=linkedQuote.ghlContactId;
+      draft.pendingEstimatorQuoteId=linkedQuote.id;
+      draft.title=linkedQuote.client.name||draft.title;
+    }
     setProjects(current=>[draft,...current]);
     setCreating(false);
-    const quoteId=new URLSearchParams(window.location.search).get('quoteId');
-    const linked=quoteId&&/^[0-9a-f-]{36}$/i.test(quoteId)?'?quoteId='+encodeURIComponent(quoteId):'';
+    const linked=linkedQuote?'?quoteId='+encodeURIComponent(linkedQuote.id):'';
     navigate('/consultation/'+id+linked);
   };
   const update=(changes:Partial<ConsultationProject>)=>{
@@ -489,7 +595,7 @@ export function ConsultationStudio(){
       // A photo that was already saved in this browser is kept unchanged.
       setProjects(current=>{
         const prior=current.find(p=>p.id===remote.id);
-        return [{...remote,values:{fasciaHouseSide:true,...remote.values},photoPresent:prior?.photoPresent??false},
+        return [{...remote,values:{fasciaHouseSide:true,...remote.values},photoPresent:prior?.photoPresent??remote.photoPresent??false},
           ...current.filter(p=>p.id!==remote.id)];
       });
       navigate('/consultation/'+remote.id);
@@ -504,18 +610,22 @@ export function ConsultationStudio(){
   if(estimatorDesignId)return <div className="consultations-shell">
     <ConsultationCloudPanel key={estimatorDesignId} project={null} estimatorDesignId={estimatorDesignId} onOpen={openRemote} onPhotoRestored={photoRestored}/>
   </div>;
+  const quoteStartId=new URLSearchParams(location.search).get('quoteId');
+  if(!projectId&&quoteStartId)return <div className="consultations-shell"><EstimatorQuoteStart key={quoteStartId} id={quoteStartId} creating={creating} onCreate={create}/>{createError&&<p role="alert">{createError}</p>}</div>;
   return <div className={'consultations-shell studio-workspace'+(project?' studio-workspace--editing':'')}>
     {!project&&<div className="consultations-banner">
       <h2>Sales Consultation Studio</h2>
       <div className="consultations-banner-actions">
-        <button type="button" className="primary-btn small-btn" disabled={creating} onClick={create}>+ New consultation</button>
+        <button type="button" className="primary-btn small-btn" disabled={creating} onClick={()=>create()}>+ New consultation</button>
       </div>
     </div>}
     {createError&&<p role="alert">{createError}</p>}
     <details className="studio-save-sync" id="studio-sync" ref={syncPanel}>
       <summary>Save & sync <span>Private cloud projects and property photos</span></summary>
-      <StaffLibrary project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
+      {location.pathname==='/staff/library'&&<StaffLibrary onOpen={openRemote} onPhotoRestored={photoRestored}/>}
+      {!project&&(loadConsultations(true).length>0||legacyTakeoffKeys().length>0)&&<div><button type="button" className="ghost-btn" disabled={recovering} onClick={()=>void recoverDevice()}>{recovering?'Recovering…':'Recover earlier designs on this device'}</button>{recovery&&<span role="status">{recovery}</span>}</div>}
       <ConsultationCloudPanel project={project??null} onOpen={openRemote} onPhotoRestored={photoRestored}/>
+      {location.pathname!=='/staff/library'&&<div className="studio-sync-recovery"><Link className="ghost-btn small-btn" to="/staff/library#studio-sync">Earlier project recovery</Link></div>}
     </details>
     {project?<ConsultationEditor key={project.id} project={project} onChange={update} saveError={saveError}/>:
       <section className="consultation-list">

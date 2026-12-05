@@ -48,6 +48,33 @@ const scope=makeAcceptedScope(priced);
 assert.equal(scope.tierId,'better');
 assert.equal(scope.status,'draft-awaiting-client-approval');
 assert.equal(scope.scope,'16x12 composite deck with black railing.');
+assert.ok(!('financingPriceUSD' in scope),'Legacy cash-only scopes keep the same shape');
+const returned=JSON.parse(fakeResult(project));
+const readOffers=tiers=>parseEstimateResponse(JSON.stringify({...returned,selectedTierId:'better',tiers}),project);
+const cashOnly={...returned.tiers[0],financingPrice:null};
+const financed={...returned.tiers[1],price:25500.43,financingPrice:27321.09};
+const offers=readOffers([cashOnly,financed]);
+assert.equal(offers.selectedTierId,null,'The returned quote cannot choose a tier in Studio');
+assert.equal(offers.tiers.length,2);
+assert.ok(!('financingPrice' in offers.tiers[0]));
+assert.equal(readOffers([{...cashOnly,price:'1234.56'}]).tiers[0].price,1234.56);
+assert.equal(readOffers([{...financed,financingPrice:0}]).tiers[0].financingPrice,0);
+for(const value of [true,'27321.09','',-1,18.006,[],{},1e20]){
+ assert.throws(()=>readOffers([{...financed,financingPrice:value}]),/financing total/);
+}
+for(const price of [null,undefined,true,'',[]])assert.throws(()=>readOffers([{...cashOnly,price}]),/USD price/);
+const pricedOffers={...project,estimatingResponse:offers};
+assert.throws(()=>makeAcceptedScope(pricedOffers),/Choose a current pricing tier/);
+const staffChoice=updateConsultation(pricedOffers,{estimatingResponse:{...offers,selectedTierId:financed.id}});
+const financedScope=makeAcceptedScope(staffChoice);
+assert.equal(financedScope.tierId,financed.id);
+assert.equal(financedScope.priceUSD,25500.43);
+assert.equal(financedScope.financingPriceUSD,27321.09);
+assert.equal(financedScope.status,'draft-awaiting-client-approval');
+assert.ok(!('tiers' in financedScope),'A draft contains the chosen offer only');
+assert.throws(()=>makeAcceptedScope({...staffChoice,revision:staffChoice.revision+1}),/Choose a current pricing tier/);
+const {validateReviewPatch}=load('src/lib/clientReview');
+assert.throws(()=>validateReviewPatch({selectedTierId:financed.id},{}),'Client proposals cannot select a pricing tier');
 const changed=updateConsultation(priced,{values:{...priced.values,stairWidth:5}});
 assert.equal(changed.revision,priced.revision+1);
 assert.equal(changed.estimatingResponse,null,'Design revision must invalidate stale prices');
@@ -58,6 +85,24 @@ const photo=updateConsultation(priced,{photoPresent:true});
 assert.equal(photo.revision,priced.revision);
 const covered=updateConsultation(project,{coverFamily:'Moderno',kind:'covered-deck'});
 assert.ok(createEstimateHandoff(covered).blockers.some((line)=>line.toLowerCase().includes('cover')));
+for(const family of ['Moderno','Contempo','Classico']){
+ const shingled=updateConsultation(covered,{coverFamily:family,coverRoofStyle:'gable',coverRoofFinish:'shingles'});
+ const request=createEstimateHandoff(shingled);
+ const roof=request.installedScope.renaissanceCover;
+ assert.equal(roof.roofFinish,'shingles');
+ assert.ok(roof.shingleSquares>0&&Math.abs(roof.shingleSquares*100-
+   request.materials.find(row=>row.name==='Renaissance insulated-roof shingle overlay').quantity)<.001);
+ assert.equal(request.project.coverRoofFinish,'shingles');
+ assert.ok(!request.blockers.some(line=>line.includes('Asphalt shingles require')));
+}
+const lowSlope=updateConsultation(covered,{coverRoofStyle:'studio',coverRoofFinish:'shingles'});
+assert.equal(createEstimateHandoff(lowSlope).installedScope.renaissanceCover.shingleSquares,0);
+assert.ok(createEstimateHandoff(lowSlope).blockers.some(line=>line.includes('Asphalt shingles require')));
+const {changeCoverFinishStyle}=load('src/lib/consultationFinishDock');
+const changedCover=changeCoverFinishStyle({...covered,values:{...covered.values,woodRoofEnabled:true}},'Classico');
+assert.equal(changedCover.values.woodRoofEnabled,false,'Switching to Renaissance must retire the wood roof');
+assert.equal(changeCoverFinishStyle({...covered,coverRoofFinish:'shingles'},'Fresco').coverRoofFinish,'panel',
+ 'Unsupported roof family must clear the shingle overlay');
 const app=fs.readFileSync(path.resolve(__dirname,'../src/App.tsx'),'utf8');
 assert.ok(app.includes('Admin Takeoff')&&app.includes('Sales Consultation'));
 assert.ok(app.includes('/consultation/:projectId'));

@@ -6,9 +6,9 @@ import { postInsideDeck } from './coverDeckPlacement';
 export type WallPoint=[number,number];
 export type ScreenTreatment=NonNullable<ConsultationProject['coverScreenRailTreatment']>;
 export type EnclosureSystem='open'|'screen'|'sunroom';
-export interface WallSectionChoice{system?:'inherit'|EnclosureSystem;treatment?:ScreenTreatment;uprights?:number;chairRail?:boolean;}
+export interface WallSectionChoice{system?:'inherit'|EnclosureSystem;treatment?:ScreenTreatment;uprights?:number;chairRail?:boolean;openView?:boolean;frameColor?:NonNullable<ConsultationProject['coverScreenColor']>;kickColor?:NonNullable<ConsultationProject['coverScreenColor']>;fabric?:NonNullable<ConsultationProject['coverScreenFabric']>;/** Integrated kick-panel height; legacy walls default to 24 in. */kickHeightFt?:number;}
 export interface PerimeterWall {id:ScreenDoorWall;from:WallPoint;to:WallPoint;topFrom:number;topTo:number;edgeIndex?:number;startVertex?:number;endVertex?:number;}
-export interface CornerFramePiece{id:string;center:WallPoint;footprint:WallPoint[];angle:number;bottomY:number;topY:number;kind:'screen'|'sunroom';}
+export interface CornerFramePiece{id:string;center:WallPoint;footprint:WallPoint[];angle:number;bottomY:number;topY:number;kind:'screen'|'sunroom';wallId?:ScreenDoorWall;widthFt?:number;depthFt?:number;sku?:string;}
 export const SCREEN_CORNER_WIDTH_FT=2/12,SCREEN_CORNER_DEPTH_FT=2.875/12;
 export const wallBaseId=(id:ScreenDoorWall)=>id.split(':bay-')[0] as ScreenDoorWall;
 export const wallLabel=(id:ScreenDoorWall):string=>{
@@ -30,9 +30,17 @@ export function wallSystem(project:ConsultationProject,id:ScreenDoorWall):Enclos
  return project.coverScreenStyle==='elite-add-a-room'?'sunroom':'screen';
 }
 export const wallTreatment=(project:ConsultationProject,id:ScreenDoorWall):ScreenTreatment=>wallChoice(project,id).treatment??project.coverScreenRailTreatment??'integrated-kick';
+export const wallKickHeightFt=(project:ConsultationProject,id:ScreenDoorWall):number=>{
+ if(wallTreatment(project,id)!=='integrated-kick')return 0;
+ const saved=wallChoice(project,id).kickHeightFt;
+ return saved===undefined?2:Number.isFinite(saved)?Math.max(.5,Math.min(4,saved)):2;
+};
 export const wallUprights=(project:ConsultationProject,id:ScreenDoorWall)=>Math.max(0,Math.min(24,Math.round(wallChoice(project,id).uprights??project.coverScreenUprights?.[wallBaseId(id)]??(id==='front'||id==='rear'?2:1))));
-export const wallOpenView=(project:ConsultationProject,id:ScreenDoorWall)=>project.coverScreenStyle==='dolce-open-view'&&wallChoice(project,id).uprights===undefined;
+export const wallOpenView=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).openView??(project.coverScreenStyle==='dolce-open-view'&&wallChoice(project,id).uprights===undefined);
 export const wallChairRail=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).chairRail;
+export const wallScreenFrameColor=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).frameColor??project.coverScreenColor??'match';
+export const wallKickPanelColor=(project:ConsultationProject,id:ScreenDoorWall)=>wallChoice(project,id).kickColor??wallScreenFrameColor(project,id);
+export const wallScreenFabric=(project:ConsultationProject,id:ScreenDoorWall):NonNullable<ConsultationProject['coverScreenFabric']>=>wallChoice(project,id).fabric??project.coverScreenFabric??'tuff';
 export const wallHasIndependentGuard=(project:ConsultationProject,id:ScreenDoorWall)=>['inside','outside'].includes(wallTreatment(project,id));
 export const isSolidEnclosureRoof=(project:ConsultationProject)=>['moderno','contempo','classico'].includes(String(project.coverFamily).toLowerCase());
 export function wallIsActive(project:ConsultationProject,id:ScreenDoorWall){const system=wallSystem(project,id);return system==='screen'||system==='sunroom'&&isSolidEnclosureRoof(project);}
@@ -72,21 +80,31 @@ export function perimeterWallRuns(model:DeckModel,center:WallPoint,inset:number,
  * Orient the pair with the first adjoining wall; actual clear wall ends are
  * trimmed to the member envelope. A sunroom-only corner uses Elite review
  * envelope and must not be represented as an approved factory extrusion. */
-export function planEnclosureCornerFrames(runs:readonly PerimeterWall[],project:ConsultationProject,columns:readonly WallPoint[],postHalf:number,bottomY:number){
+export function planEnclosureCornerFrames(runs:readonly PerimeterWall[],project:ConsultationProject,columns:readonly WallPoint[],postHalf:number,bottomY:number,
+ resolveSystem=(id:ScreenDoorWall):EnclosureSystem=>wallIsActive(project,id)?wallSystem(project,id):'open'){
  const points=new Map<string,{point:WallPoint;ends:{run:PerimeterWall;other:WallPoint;top:number}[]}>();
- for(const run of runs.filter(r=>wallIsActive(project,r.id))){for(const [p,other,top] of [[run.from,run.to,run.topFrom],[run.to,run.from,run.topTo]] as [WallPoint,WallPoint,number][]){const key=p.map(v=>v.toFixed(5)).join(',');const entry=points.get(key)??{point:p,ends:[]};entry.ends.push({run,other,top});points.set(key,entry);}}
+ for(const run of runs.filter(r=>resolveSystem(r.id)!=='open')){for(const [p,other,top] of [[run.from,run.to,run.topFrom],[run.to,run.from,run.topTo]] as [WallPoint,WallPoint,number][]){const key=p.map(v=>v.toFixed(5)).join(',');const entry=points.get(key)??{point:p,ends:[]};entry.ends.push({run,other,top});points.set(key,entry);}}
  const corners:CornerFramePiece[]=[],trim=new Map<string,number>();
  for(const [key,{point,ends}] of points){if(ends.length<2)continue;
   const existing=columns.some(p=>Math.abs(p[0]-point[0])<=postHalf+1e-5&&Math.abs(p[1]-point[1])<=postHalf+1e-5);
   if(existing)continue;
   const [a,b]=ends,u=unit(point,a.other),v=unit(point,b.other);if(Math.abs(cross(u,v))<1e-5)continue;
-  const screen=ends.some(e=>wallSystem(project,e.run.id)==='screen'),kind=screen?'screen':'sunroom';
-  // Both rectangles are side by side, sharing a full contact face; the
-  // clear openings terminate at their common envelope. No duplicate part.
-  const normal:WallPoint=[-u[1],u[0]],w=SCREEN_CORNER_WIDTH_FT,d=SCREEN_CORNER_DEPTH_FT;
-  const top=Math.min(...ends.map(e=>e.top));if(top-bottomY<1)continue;
-  for(const k of [-.5,.5]){const c=move(point,u,k*w),footprint=[move(move(c,u,-w/2),normal,-d/2),move(move(c,u,w/2),normal,-d/2),move(move(c,u,w/2),normal,d/2),move(move(c,u,-w/2),normal,d/2)];corners.push({id:`EC-${corners.length+1}`,center:c,footprint,angle:Math.atan2(u[1],u[0]),bottomY,topY:top,kind});}
-  for(const e of ends){const dir=unit(point,e.other);const a=Math.abs(dot(dir,u)),b=Math.abs(dot(dir,normal));trim.set(e.run.id+'|'+key,Math.min(a>1e-8?w/a:Infinity,b>1e-8?d/2/b:Infinity));}
+  const screen=ends.some(e=>resolveSystem(e.run.id)==='screen'),kind=screen?'screen':'sunroom';
+  const rightAngle=Math.abs(dot(u,v))<.001;
+  const thermal=project.eliteSunroom?.roomSystem!=='2-nonthermal';
+  const factory=kind==='sunroom'&&rightAngle;
+  const w=factory?(thermal?4.25:3)/12:SCREEN_CORNER_WIDTH_FT;
+  const d=factory?(thermal?4.25:3)/12:SCREEN_CORNER_DEPTH_FT;
+  const normal:WallPoint=[-u[1],u[0]],top=Math.min(...ends.map(e=>e.top));
+  if(top-bottomY<1)continue;
+  for(const k of factory?[0]:[-.5,.5]){
+   const c=move(point,u,k*w);
+   const footprint=[move(move(c,u,-w/2),normal,-d/2),move(move(c,u,w/2),normal,-d/2),move(move(c,u,w/2),normal,d/2),move(move(c,u,-w/2),normal,d/2)];
+   corners.push({id:`EC-${corners.length+1}`,center:c,footprint,angle:Math.atan2(u[1],u[0]),bottomY,topY:top,kind,
+    wallId:ends.find(e=>resolveSystem(e.run.id)===kind)?.run.id??a.run.id,
+    widthFt:w,depthFt:d,sku:factory?(thermal?'60601-7/9':'60601-19/20/21'):undefined});
+  }
+  for(const e of ends){const dir=unit(point,e.other);const a=Math.abs(dot(dir,u)),b=Math.abs(dot(dir,normal));trim.set(e.run.id+'|'+key,Math.min(a>1e-8?(factory?w/2:w)/a:Infinity,b>1e-8?d/2/b:Infinity));}
  }
  return {corners,trim};
 }

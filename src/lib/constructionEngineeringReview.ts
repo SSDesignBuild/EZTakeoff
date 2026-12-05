@@ -53,7 +53,7 @@ export function projectStatusRegister(input:ConstructionDrawingSet,values:Record
  if(!validReviewGeometry(input))throw Error('CAD contains invalid or non-finite geometry. Correct the model before submitting.');
  const notes:string[]=[
  `Project: ${input.projectMetadata?.jobName??values.poJobName??'Not entered'} | Address: ${input.projectMetadata?.address??values.jobAddress??'Not entered'} | Revision: ${input.revision}`,
- `Drawing package: ${input.sheets.length} sheets. ${input.issues.length||orderBlocked?'Open model/order items; installer/order release is held.':'No current model/export blockers reported; confirm applicable permit and field requirements.'}`,
+ `Drawing package: ${input.sheets.length} sheets. ${input.issues.length||orderBlocked?'Project-specific details listed below.':'No current model/export blockers reported; confirm applicable permit and field requirements.'}`,
  'The drawing package does not establish a seal, permit, structural capacity or authorization. Record any applicable local review, permit and field decisions separately. A jurisdiction that does not require engineering does not resolve a missing load path, unknown member or incompatible product.',
  `Jurisdiction / code: ${values.woodJurisdiction||'Not provided'} | Lumber species / grade: ${values.woodSpecies||'Not provided'} / ${values.woodGrade||'Not provided'}`,
  `Design loads: ${values.woodDesignLoads||'Not provided'}`,

@@ -58,11 +58,11 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
   const physical=planConstructionStair(model,placement,height,values);
   const width=physical?.widthFt??placement.width;
   const yaw=stairFrame?.yaw??0;
-  const treads=Math.max(1,model.stairTreadsPerRun);
+  const treads=Math.max(1,physical?.treads??placement.destination?.treads??model.stairTreadsPerRun);
   const rise=physical?.riseFt??height/Math.max(1,model.stairRisers);
-  const treadDepth=physical?.treadDepthFt??model.stairRunFt/treads;
+  const treadDepth=physical?.treadDepthFt??(placement.destination?.runFt??model.stairRunFt)/treads;
   const run=treads*treadDepth;
-  const landing=landingSurface(values.stairLandingSurface)==='bare-ground'
+  const landing=placement.destination?.kind==='bare-ground-pad'&&landingSurface(values.stairLandingSurface)==='bare-ground'
     ?planStairLandingForValues(width,values):null;
   const nosingFt=physical?.nosingFt??1/12;
   const stringerStations=physical?.stringerStations??[];
@@ -76,7 +76,7 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
   // A FINISH board has its own geometry, not a clone of the notched 2x12
   // structural stringer. Both stair sides use this one mirrored outline.
   const fasciaCoverage=useMemo(()=>planStairFasciaCoverage({
-    treadDepthFt:treadDepth,treads,riseFt:rise,heightFt:height,style:fasciaStyle,
+    treadDepthFt:treadDepth,treads,riseFt:rise,heightFt:height,destinationFt:physical?.destinationFt,style:fasciaStyle,
     nosingFt,boardFaceFt:fasciaDimensions.faceIn/12,boardThicknessIn:fasciaDimensions.thicknessIn,treadThicknessFt:physical?.treadThicknessFt,
   }),[treadDepth,treads,rise,height,fasciaStyle,nosingFt,fasciaDimensions.faceIn,fasciaDimensions.thicknessIn,physical?.treadThicknessFt]);
   const fasciaCuts=useMemo(()=>planStairFasciaStockPieces(fasciaCoverage,rise,treadDepth),[fasciaCoverage,rise,treadDepth]);
@@ -88,7 +88,7 @@ function Flight({placement,model,center,height,values,texture,fasciaTexture,rise
     {/* The measured concrete pad sits at the stair exit, rather than
         under the entire staircase. Most of its thickness is below grade. */}
     {landing&&<group name="automatic-dimensioned-concrete-stair-landing">
-      <Block position={[0,-landing.thicknessIn/24,run+landing.depthFt/2]}
+      <Block position={[0,(physical?.destinationFt??.055)-landing.thicknessIn/24,run+landing.depthFt/2]}
         size={[landing.widthFt,landing.thicknessIn/12,landing.depthFt]}
         color="#aaa9a5"/>
     </group>}

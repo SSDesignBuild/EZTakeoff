@@ -36,10 +36,13 @@ export function studioFanBeamLayout(width:number,count:number,preferredPanelFt=4
  * selected fan always gets a corresponding discrete panel support slot. */
 export function studioRoofPanelLayout(project:ConsultationProject,width:number,fallbackFanCount=0,cover?:RoofPanelFrame){
  const values=project.values;
- const configured=Math.max(0,Math.round(Number(values.fanBeamCount)||0));
  const trussMounted=project.coverFamily==='Fresco'||(project.coverFamily==='Classico'&&values.patioFanAttachment!=='panel');
  const fixtureCount=trussMounted?0:Math.max(0,Math.round(Number(values.patioFanCount)||0),Math.round(Number(fallbackFanCount)||0));
- const count=Math.min(4,Math.max(configured,fixtureCount));
+ const selectedFans=Math.min(4,fixtureCount);
+ // A gable station can serve one fan on each of its two separate roof planes.
+ // A panel on one plane still receives only one fan pending a manufacturer
+ // multiple-fixture load approval.
+ const count=cover?.plan.gable?Math.ceil(selectedFans/2):selectedFans;
  const preferred=Number(values.panelWidth??values.patioPanelWidthFt??4)===2?2:4;
  const selections=String(values.fanBeamSelections??values.patioFanBeamSelections??'');
  const frame=cover?.plan;

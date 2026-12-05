@@ -2,7 +2,8 @@ import type { ConsultationProject,ScreenWallDoorChoice } from './consultationPro
 import type { PcaDoorModel,PcaPetDoor,ScreenDoorWall } from './pcaScreenDoorGeometry';
 import { effectivePcaKickPlateIn,PCA_3068,planPcaDoorOnWall } from './pcaScreenDoorGeometry';
 import type { RenaissanceWallRun } from './renaissanceCoverWallLayout';
-import { wallBaseId,wallTreatment,wallUprights,wallOpenView,wallChairRail,type CornerFramePiece,type ScreenTreatment } from './enclosurePerimeter';
+import { wallBaseId,wallTreatment,wallKickHeightFt,wallUprights,wallOpenView,wallChairRail,wallScreenFrameColor,wallKickPanelColor,wallScreenFabric,type CornerFramePiece,type ScreenTreatment } from './enclosurePerimeter';
+import { currentEliteSunroomSettings,eliteWallSettings } from './eliteSunroomStudio';
 import { dolceScreenStyleSetout,planDolceScreenProfile } from './renaissanceDetailGeometry';
 import type { MaterialItem } from './types';
 type P=[number,number];
@@ -158,10 +159,16 @@ export function screenEndReceivers(run:RenaissanceWallRun,bottom:number){
  * Proprietary channel, clips, wind and guard approvals remain separate. */
 export function screenWallMaterials(project:ConsultationProject,runs:readonly RenaissanceWallRun[],corners:readonly CornerFramePiece[],bottom:number){
  const materials:MaterialItem[]=[],issues:string[]=[];
- const color=project.coverScreenColor&&project.coverScreenColor!=='match'?project.coverScreenColor:project.coverColor;
+ const defaultColor=project.coverScreenColor&&project.coverScreenColor!=='match'?project.coverScreenColor:project.coverColor;
+ let color=defaultColor;
  const add=(name:string,quantity:number,unit:string,stockRecommendation:string,notes:string,itemColor:string=color)=>{if(quantity>0)materials.push({name,category:'Screen room - measured allowances',quantity,unit,stockRecommendation,color:itemColor,notes});};
- const cut=(name:string,length:number,id:string)=>add(name,1,'pieces',`${(length*12).toFixed(3)} in custom cut`,id+'; field-verify end cuts and receiver deductions.');
+ const cut=(name:string,length:number,id:string,itemColor=color)=>add(name,1,'pieces',`${(length*12).toFixed(3)} in custom cut`,id+'; field-verify end cuts and receiver deductions.',itemColor);
  for(const run of runs){
+  const frame=wallScreenFrameColor(project,run.id),kick=wallKickPanelColor(project,run.id);
+  color=frame==='match'?project.coverColor:frame;
+  const kickColor=kick==='match'?project.coverColor:kick;
+  const fabric=wallScreenFabric(project,run.id);
+  const fabricLabel=fabric==='tuff'?'TuffScreen':fabric==='suntex-80'?'SunTex 80':'SunTex 90';
   const treatment=wallTreatment(project,run.id),openView=wallOpenView(project,run.id);
   const doors=screenEntriesForRun(project,run,runs),door=screenDoorSelectionForRun(project,run,runs);
   if(door&&screenDoorConflictsWithPrivacy(project,run.id))
@@ -183,11 +190,12 @@ export function screenWallMaterials(project:ConsultationProject,runs:readonly Re
   }
   layout.pieces.forEach((p,i)=>{
    const id=run.id+'-'+(i+1);
-   const style=dolceScreenStyleSetout(Math.hypot(p.to[0]-p.from[0],p.to[1]-p.from[1]),openView,treatment,wallChairRail(project,run.id));
+   const style=dolceScreenStyleSetout(Math.hypot(p.to[0]-p.from[0],p.to[1]-p.from[1]),openView,treatment,wallChairRail(project,run.id),wallKickHeightFt(project,run.id));
    const profile=planDolceScreenProfile({...p,bottomFt:bottom,topFromFt:p.topFrom,topToFt:p.topTo,openView,interiorUprights:p.uprights,screenBottomOffsetFt:style.kickHeightFt});if(!profile)return;
+   if(style.kickHeightFt>profile.screenBottomOffsetFt+.01)issues.push(run.id+': selected kick panel is taller than the clear wall; reduce its height before quoting.');
    const l=profile.lengthFt;cut('1x2 7/8 screen base frame',l,id);cut('1x2 7/8 screen head frame',Math.hypot(l,p.topTo-p.topFrom),id);
    for(const m of profile.mullions.slice(1,-1))cut('2x2 7/8 screen intermediate upright',m.heightFt,id);
-   if(style.kickHeightFt){kickArea+=l*style.kickHeightFt;cut('2x2 7/8 kick-panel chair rail',l,id);}
+   if(profile.screenBottomOffsetFt){kickArea+=l*profile.screenBottomOffsetFt;cut('2x2 7/8 kick-panel chair rail',l,id);}
    else if(style.picketStationsFt.length){pickets+=style.picketStationsFt.length;cut('2x2 7/8 integrated picket top rail',l,id);}
    else if(style.railHeightFt)cut('2x2 7/8 screen chair rail',l,id);
    screenArea+=profile.screenAreaFt2;
@@ -206,9 +214,15 @@ export function screenWallMaterials(project:ConsultationProject,runs:readonly Re
    }else add(`PCA 3068 ${door?.model??project.coverDoorModel??'A-100'} screen entry`,1,'ea','36 x 80 in; verify rough opening',
     run.id+'; finish '+finish+' ('+doorColor+'); hinge '+(door?.hinge??project.coverDoorHinge??'left')+'; '+(door?.swing??project.coverDoorSwing??'out')+' swing; selected pet insert '+pet+'; effective kick panel '+effectivePcaKickPlateIn(pet,kick)+' in; supplier hardware review.',doorColor);
   }
-  add('Screen mesh (net modeled area)',Math.round(screenArea*100)/100,'sq ft','Confirm roll width, seams and waste',run.id);add('Aluminum kick panel (net modeled area)',Math.round(kickArea*100)/100,'sq ft','24 in band; confirm sheet cuts',run.id);add('Dolce integrated pickets',pickets,'ea','Verify profile and guard approval',run.id);
+  add('Screen mesh (net modeled area)',Math.round(screenArea*100)/100,'sq ft','Confirm roll width, seams and waste',run.id+'; '+fabricLabel,fabricLabel);
+  add('Aluminum kick panel (net modeled area)',Math.round(kickArea*100)/100,'sq ft',`${(wallKickHeightFt(project,run.id)*12).toFixed(1)} in selected height; confirm sheet cuts`,run.id,kickColor);
+  add('Dolce integrated pickets',pickets,'ea','Verify profile and guard approval',run.id);
  }
- for(const c of corners.filter(c=>c.kind==='screen'))cut('2x2 7/8 corner framing',c.topY-c.bottomY,c.id+'; one of two pieces at unposted corner');
+ for(const c of corners.filter(c=>c.kind==='screen')){
+  const finish=c.wallId?wallScreenFrameColor(project,c.wallId):defaultColor;
+  cut('2x2 7/8 corner framing',c.topY-c.bottomY,c.id+'; one of two pieces at unposted corner',finish==='match'?project.coverColor:finish);
+ }
+ for(const c of corners.filter(c=>c.kind==='sunroom'&&c.sku))materials.push({name:'Elite Add-A-Room corner post '+c.sku,category:'Sunroom framing',quantity:1,unit:'cut',stockRecommendation:'24 ft extrusion; '+((c.topY-c.bottomY)*12).toFixed(2)+' in cut',color:c.wallId?eliteWallSettings(currentEliteSunroomSettings(project),c.wallId).framingColor:currentEliteSunroomSettings(project).framingColor,notes:c.id+' · 90-degree room return'});
  const grouped=new Map<string,MaterialItem>();
  for(const m of materials){const key=[m.name,m.unit,m.stockRecommendation,m.color].join('|'),old=grouped.get(key);if(old){old.quantity+=m.quantity;old.notes=[old.notes,m.notes].filter(Boolean).join('; ');}else grouped.set(key,{...m});}
  return {materials:[...grouped.values()],issues};

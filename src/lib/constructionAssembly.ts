@@ -1,3 +1,5 @@
+import {LUS_INSTALL,LSC_CONNECTOR_MODEL,LSC_INSTALL,LSC_SCREW_MODEL,
+  LSC_SCREW_SCHEDULE,LSC_SCREWS_PER_CONNECTOR} from './supplierHardware';
 import { deckFastenerSchedule } from './deckFastenerSchedule';
 import {guardGateHardwareReference,TRUCLOSE_GATE_HINGE} from './deckGates';
 import { oneSidedPostFootprints, bearingGroup, bearingIntersectionArea, VERSALOK_ORDER_NAME, VERSALOK_ORDER_NOTE } from './postBearing';
@@ -21,6 +23,7 @@ import { planStairLandingForValues,landingSurface } from './stairConcreteLanding
 import { planConstructionRailing,constructionStairRailBay,structuralScrewAllowancePerRailPost } from './constructionRailing';
 import { railPointKey,resolveDrinkRailMaterial,railingEdgePoint } from './railingLayout';
 import { stairDrinkPostVertices } from './stairRailVisualGeometry';
+import {lowerTierEffectiveValues,lowerTierSelectionIssues} from './lowerTierSelection';
 
 export type ConstructionValues=Record<string,string|number|boolean>;
 export interface ConstructionPoint3 { x:number;y:number;z:number; }
@@ -130,9 +133,13 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
   const fastenerSchedule=deckFastenerSchedule(tier.values);
   for(const end of deck.hardware.joistEnds){
     const parts=[end.joistId,...end.rimIds].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});
+    const catalog=fastenerSchedule.catalogFor(deck.joistSize,end);
+    const nails = catalog ? [
+      {name:'10d common 0.148 × 3 in connector nails',quantity:catalog.headerNails+catalog.joistNails,
+        unit:'ea',spec:`${catalog.sku}: ${catalog.headerNails} into header and ${catalog.joistNails} angled double-shear nails through joist into header; ${LUS_INSTALL}`},
+    ] : (end.angled?[]:fastenerSchedule.nailsFor(deck.joistSize)).map(n=>({name:n.name,quantity:n.quantity,unit:'ea',spec:fastenerSchedule.model+' / '+n.face+' / '+fastenerSchedule.reference}));
     addConnection(a,tier,end.id,'joist-end',parts,point3(end.point,(joistBottom+top)/2),
-      [{name:`${deck.joistSize} ${end.angled?'angled ':''}joist hanger`,quantity:1,unit:'ea'},
-       ...(end.angled?[]:fastenerSchedule.nailsFor(deck.joistSize)).map(n=>({name:n.name,quantity:n.quantity,unit:'ea',spec:fastenerSchedule.model+' / '+n.face+' / '+fastenerSchedule.reference}))],'deckHardwareGeometry.ts');
+      [{name:`${deck.joistSize} ${end.angled?'angled ':''}joist hanger`,quantity:1,unit:'ea',spec:end.angled?'Confirm skew, hand, hanger and fastener schedule.':fastenerSchedule.stockFor(deck.joistSize)},...nails],'deckHardwareGeometry.ts');
   }
   for(const contact of deck.hardware.beamContacts){
     const parts=[contact.joistId,...contact.beamPlyIds].flatMap(id=>{const p=framingById.get(`${tier.id}-${id}`);return p?[p]:[];});
@@ -157,11 +164,19 @@ function addFraming(a:ConstructionAssembly,tier:ConstructionTier){
       {nominalSize:carrier.nominalSize,stockReference:deck.finishSupport.carrierStock.filter(s=>s.cutIds.includes(carrier.id)).map(s=>`${s.nominalSize}×${s.stockLengthFt}ft [${carrier.id}]`).join('; ')}));
   }
   const supportParts=new Map(a.parts.filter(p=>p.tierId===tier.id).map(p=>[p.id,p]));
+  const flatSupportFastener=fastenerSchedule.flatSpec?{
+    name:FINISH_SUPPORT_SCREW_NAME,spec:fastenerSchedule.flatSpec}:
+    String(tier.values.frameFastenerChoice??'framing-screws')==='collated-nails'?{
+      name:'21 degree 3 in x .120 exterior collated nails with ring shank',
+      spec:'Two nails per modeled flat-support attachment; confirm the approved connection detail.'}:{
+      name:'3 in exterior framing screws',
+      spec:'Two screws per modeled flat-support attachment; confirm the approved connection detail.'};
   for(const connection of deck.finishSupport.connections){
     const parts=connection.partIds.flatMap(id=>{const p=supportParts.get(`${tier.id}-${id}`);return p?[p]:[];});
     addConnection(a,tier,connection.id,connection.kind,parts,point3(connection.point,top+connection.elevationOffsetFt),
-      [{name:FINISH_SUPPORT_SCREW_NAME,quantity:connection.screws,unit:'ea',spec:fastenerSchedule.flatSpec||'Two per modeled attachment; exterior-grade screw specification and embedment require the approved job detail.'}],
-      connection.kind==='flat-nailer-direct'?'deckFinishSupportDirect.ts':'deckFinishSupportCarriers.ts',['Shared actual contact; two-screw ordering allowance. No nail substitution or unevidenced drilling pattern is specified.']);
+      [{...flatSupportFastener,quantity:connection.screws,unit:'ea'}],
+      connection.kind==='flat-nailer-direct'?'deckFinishSupportDirect.ts':'deckFinishSupportCarriers.ts',
+      ['Shared actual contact; two selected framing fasteners per modeled attachment. Connection capacity, embedment and hole positions require the approved job detail.']);
   }
 }
 function addFinish(a:ConstructionAssembly,tier:ConstructionTier){
@@ -235,8 +250,11 @@ function addStairs(a:ConstructionAssembly,tier:ConstructionTier){
       const outerHeader=headerParts[0],plumb=profile.filter(p=>Math.abs(p.stationFt)<1e-7).map(p=>p.elevationFt),lo=outerHeader?Math.max(outerHeader.zBottom,Math.min(...plumb)):0,hi=outerHeader?Math.min(outerHeader.zTop,Math.max(...plumb)):0;
       const touchesHeader=outerHeader&&hi>lo+1e-7;
       addConnection(a,tier,`${id}-SG${index+1}-TOP`,'stringer-to-rim',touchesHeader?[part,outerHeader]:[part],point3(stair.at(center,0),touchesHeader?(lo+hi)/2:profile[0].elevationFt),
-        [{name:'Stringer top connection allowance',quantity:1,unit:'connections'}],'constructionStairs.ts',
-        ['One top connection per actual stringer. Select an approved connector and its required fasteners for the job; no manufacturer SKU, capacity or hole pattern is inferred.']);
+        touchesHeader?[{name:`Simpson Strong-Tie ${LSC_CONNECTOR_MODEL} adjustable stair-stringer connector`,quantity:1,unit:'ea',spec:LSC_INSTALL},
+          {name:`Simpson Strong-Tie ${LSC_SCREW_MODEL} #9 × 1½ in SD connector screws`,quantity:LSC_SCREWS_PER_CONNECTOR,unit:'ea',spec:LSC_SCREW_SCHEDULE}]:[],
+        'constructionStairs.ts',touchesHeader?[
+          'Published LSCZ screw schedule: eight into carrying header, eight into stringer wide face and one into narrow face. Confirm the approved load path, corrosion exposure and actual bend/fastener positions. No drilling pattern is inferred.']:[
+          'No approved modeled header contact; stair-top connector and fastener order withheld until a carrying detail is selected.']);
     }
     for(const board of stair.treadBoards){
       const from=stair.at(-half,(board.startFt+board.endFt)/2),to=stair.at(half,(board.startFt+board.endFt)/2);
@@ -266,6 +284,7 @@ function addStairs(a:ConstructionAssembly,tier:ConstructionTier){
       const fasciaDimensions=resolveFasciaDimensions(resolveStairSideFasciaMaterial(values),stairFasciaDimensionOverrides(values));
       const thickness=fasciaDimensions.thicknessIn/12;
       const coverage=planStairFasciaCoverage({treadDepthFt:stair.treadDepthFt,treads:stair.treads,riseFt:stair.riseFt,heightFt,
+        destinationFt:stair.destinationFt,
         style:values.stairFasciaStyle==='straight'?'straight':'profiled',nosingFt:stair.nosingFt,treadThicknessFt:stair.treadThicknessFt,
         boardFaceFt:fasciaDimensions.faceIn/12,boardThicknessIn:fasciaDimensions.thicknessIn});
       const fasciaCuts=planStairFasciaStockPieces(coverage,stair.riseFt,stair.treadDepthFt);
@@ -279,10 +298,12 @@ function addStairs(a:ConstructionAssembly,tier:ConstructionTier){
             profile:profile.map(p=>({stationFt:p.runFt,elevationFt:p.riseFt})),stockReference:'12-ft fascia stock'}));
       }
     }
-    const landing=landingSurface(values.stairLandingSurface)==='bare-ground'?planStairLandingForValues(stair.widthFt,values):null;
+    const landing=placement.destination?.kind==='bare-ground-pad'&&landingSurface(values.stairLandingSurface)==='bare-ground'
+      ?planStairLandingForValues(stair.widthFt,values):null;
     if(landing){
       const from=stair.at(0,stair.runFt),to=stair.at(0,stair.runFt+landing.depthFt);
-      a.parts.push(partFor(tier,`${id}-PAD`,'landing',id,'Concrete',memberFootprint(from,to,landing.widthFt),from,to,-landing.thicknessIn/12,0,landing.widthFt,landing.depthFt,
+      a.parts.push(partFor(tier,`${id}-PAD`,'landing',id,'Concrete',memberFootprint(from,to,landing.widthFt),from,to,
+        stair.destinationFt-landing.thicknessIn/12,stair.destinationFt,landing.widthFt,landing.depthFt,
         source('stairConcreteLanding.ts','Shared configured actual pad dimensions',[
           `${landing.volumeCuFt}cu ft actual volume;${landing.orderAllowancePercent}% ordering allowance;${landing.bags80lb}80-lb bags.`]),{purchaseRole:'assembly'}));
     }
@@ -417,14 +438,14 @@ function addRailing(a:ConstructionAssembly,tier:ConstructionTier,options:Constru
 export function buildConstructionAssembly(values:ConstructionValues,options:ConstructionAssemblyOptions={}):ConstructionAssembly{
   const main=buildDeckModel(values),lower=buildLowerTierDeckModel(values);
   const tiers:ConstructionTier[]=[{id:'M',label:'Main deck',deck:main,heightFt:Number(values.deckHeight??0),values}];
-  if(lower){const custom=values.lowerUseCustomSettings===true||String(values.lowerUseCustomSettings)==='true';
-    const lowerValues={...values,deckHeight:values.lowerDeckHeight||values.deckHeight,
-      deckingType:custom?(values.lowerDeckingType||values.deckingType):values.deckingType,
-      railingType:custom?(values.lowerRailingType||values.railingType):values.railingType};
+  if(lower){const lowerValues={...lowerTierEffectiveValues(values),deckHeight:values.lowerDeckHeight??values.deckHeight};
     tiers.push({id:'L',label:'Lower deck',deck:lower,heightFt:Number(lowerValues.deckHeight??0),values:lowerValues});}
   const assembly:ConstructionAssembly={units:'ft',coordinateSystem:'x/y plan, z elevation',tiers,parts:[],connections:[],issues:[],notes:[]};
+  if(lower)assembly.issues.push(...lowerTierSelectionIssues(values));
   for(const tier of tiers){
     assembly.issues.push(...tier.deck.finishSupport.issues.map(i=>`${tier.label}: ${i}`));
+    assembly.issues.push(...tier.deck.stairDestinationIssues);
+    assembly.notes.push(...tier.deck.stairDestinationWarnings);
     addFraming(assembly,tier);addFinish(assembly,tier);addStairs(assembly,tier);addRailing(assembly,tier,options);
     const skirting=buildConstructionSkirting(tier);
     assembly.parts.push(...skirting.parts);assembly.connections.push(...skirting.connections);
@@ -432,7 +453,7 @@ export function buildConstructionAssembly(values:ConstructionValues,options:Cons
   }
   assembly.notes.push('Dimensions and part axes are in feet at full model precision. Drawings may display feet/inches without rounding the shared coordinates.',
     'Connection markers indicate actual member/assembly anchors. Manufacturer-specific holes, screw edge distances and structural capacities are not inferred.',
-    'Order-only hardware allowances without individual coordinates: ledger lateral-load brackets, ledger lag screws/shields, rim-corner LedgerLOK screws, deck frame assembly screws/nails, and connector fastening nails/screws. The approved job detail governs their exact placement and quantity.',
+    'Order-only hardware without individual coordinates: ledger lateral-load brackets, ledger lag screws/shields, rim-corner LedgerLOK screws, and deck frame assembly screws/nails. Unscheduled connector nails/screws are withheld from purchase until each model and fastener table is reviewed.',
     'Perimeter and stair-side fascia fasteners retain the existing 2-per-linear-foot ordering allowance. Board/support contact markers for field, picture-frame, breaker, tread and riser boards are connection allowances, not individual screw or clip holes.',
     'Railing kit internals, spindle adapters, deck-gate hardware and drink-rail attachments require selected product details. Skirting fasteners and access-gate hardware are member/assembly allowance groups, not individual factory hole patterns.');
   assembly.issues=[...new Set(assembly.issues)];assembly.notes=[...new Set(assembly.notes)];

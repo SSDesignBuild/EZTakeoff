@@ -5,6 +5,7 @@ import { planMiteredPictureFrames,splitMiteredPictureFrames,planVisiblePictureFr
 import type { DeckFacePoint } from '../lib/deckSurfaceClipping';
 import { buildDeckModel, buildLowerTierDeckModel } from '../lib/deckModel';
 import { constructionDeckRailModel } from '../lib/constructionRailing';
+import { planGraspableStairHandrails } from '../lib/graspableStairHandrail';
 import type { ConsultationProject } from '../lib/consultationProject';
 import { serializeFanSelections, shiftFanSelection } from '../lib/patioLayout';
 import {townCountryCover} from '../lib/townCountryCover';
@@ -14,6 +15,7 @@ import { isSunroomWindowKind,sunroomDoorWidthFeet,sunroomDoorLeftFeet,
   sunroomSpansExcludingDoor,sunroomUprightMembers,sunroomZoneBays,sunroomRoofTopFtAt,
   sunroomHasTransom,sunroomKickHeightFt } from '../lib/sunroomSectionGeometry';
 import { deckingLabelForLength, deriveDeckingLabelPlan } from '../lib/deckingLabels';
+import { framingDrawingCodes, type FramingDrawingCodes } from '../lib/framingDrawingCodes';
 import { planPhysicalDeckBoards, type PhysicalDeckBoard } from '../lib/deckPhysicalFinish';
 import { DeckEdgeSegment, DeckPoint, DeckRailCoverage, SectionConfig } from '../lib/types';
 
@@ -511,9 +513,9 @@ function railSegmentsForDeck(deck: ReturnType<typeof buildDeckModel>) {
     const segment = deck.edgeSegments[placement.edgeIndex];
     if (!segment) return;
     const normal = outwardNormal(segment, deck.points);
-    const run = deck.stairRunFt;
-    if (deck.stairRailingLeft) result.push({ start: placement.start, end: { x: placement.start.x + normal.x * run, y: placement.start.y + normal.y * run }, length: run, kind: 'stair-side', railKind: 'angled', edgeIndex: segment.index });
-    if (deck.stairRailingRight) result.push({ start: placement.end, end: { x: placement.end.x + normal.x * run, y: placement.end.y + normal.y * run }, length: run, kind: 'stair-side', railKind: 'angled', edgeIndex: segment.index });
+    const run=placement.destination?.runFt??deck.stairRunFt;
+    if (placement.left??deck.stairRailingLeft) result.push({ start: placement.start, end: { x: placement.start.x + normal.x * run, y: placement.start.y + normal.y * run }, length: run, kind: 'stair-side', railKind: 'angled', edgeIndex: segment.index });
+    if (placement.right??deck.stairRailingRight) result.push({ start: placement.end, end: { x: placement.end.x + normal.x * run, y: placement.end.y + normal.y * run }, length: run, kind: 'stair-side', railKind: 'angled', edgeIndex: segment.index });
   });
   return result.filter((item) => item.length > 0.05);
 }
@@ -662,7 +664,8 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
       if (!placement.start || !placement.end || placement.edgeIndex === null) return bounds;
       const edge = deckItem.edgeSegments[placement.edgeIndex];
       const normal = edge ? outwardNormal(edge, deckItem.points) : { x: 0, y: 1 };
-      const pts = [placement.start, placement.end, { x: placement.start.x + normal.x * deckItem.stairRunFt, y: placement.start.y + normal.y * deckItem.stairRunFt }, { x: placement.end.x + normal.x * deckItem.stairRunFt, y: placement.end.y + normal.y * deckItem.stairRunFt }];
+      const run=placement.destination?.runFt??deckItem.stairRunFt;
+      const pts = [placement.start, placement.end, { x: placement.start.x + normal.x * run, y: placement.start.y + normal.y * run }, { x: placement.end.x + normal.x * run, y: placement.end.y + normal.y * run }];
       return { minX: Math.min(bounds.minX, ...pts.map((pt) => pt.x)), maxX: Math.max(bounds.maxX, ...pts.map((pt) => pt.x)), minY: Math.min(bounds.minY, ...pts.map((pt) => pt.y)), maxY: Math.max(bounds.maxY, ...pts.map((pt) => pt.y)) };
     }, { minX: deckItem.minX, maxX: deckItem.maxX, minY: deckItem.minY, maxY: deckItem.maxY });
     return { minX: Math.min(overall.minX, stairBox.minX), maxX: Math.max(overall.maxX, stairBox.maxX), minY: Math.min(overall.minY, stairBox.minY), maxY: Math.max(overall.maxY, stairBox.maxY) };
@@ -712,6 +715,9 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
   const showStairs = layer === 'overview' || layer === 'stairs';
   const showStairFraming = showFraming || showStairs;
   const deckingLabelPlan = useMemo(() => deriveDeckingLabelPlan(deck), [deck]);
+  const lowerDeckingLabelPlan = useMemo(() => lowerDeck?deriveDeckingLabelPlan(lowerDeck):null, [lowerDeck]);
+  const framingCodes = useMemo(() => framingDrawingCodes(deck,'M'), [deck]);
+  const lowerFramingCodes = useMemo(() => lowerDeck?framingDrawingCodes(lowerDeck,'L'):null, [lowerDeck]);
 
   const printPlan = () => { void exportSvgAsPdf(svgRef.current, projectExportTitle('Deck framing plan', values), 'sns-deck-plan.pdf'); };
 
@@ -741,14 +747,21 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
   const lowerSubfloorSheets = useSubfloorDecking && lowerDeck ? subfloorSheetsForDeck(lowerDeck) : [];
   const joistRuns = deck.joistPositions;
   const cleanBandPointString = useMemo(() => closedPointString(deck.points, toSvg), [deck.points, toSvg]);
-  const partLabelAnchors = (kind: PhysicalDeckBoard['kind']) => !showBoardLabels ? [] : physicalBoards.filter(p => p.kind === kind).flatMap(piece => {
-    const label = deckingLabelForLength(deckingLabelPlan, kind === 'field-board' ? 'field' : kind, piece.course, piece.lengthFt);
-    return label ? [{ label, ...toSvg((piece.from.x + piece.to.x) / 2, (piece.from.y + piece.to.y) / 2) }] : [];
-  });
-  const fieldBoardLabelAnchors = partLabelAnchors('field-board');
-  const pictureFrameLabelAnchors = partLabelAnchors('picture-frame');
-  const breakerLabelAnchors = partLabelAnchors('breaker');
+  const partLabelAnchors = (boards:PhysicalDeckBoard[],plan:ReturnType<typeof deriveDeckingLabelPlan>|null,
+    tier:'M'|'L',kind: PhysicalDeckBoard['kind']) => !showBoardLabels||!plan ? [] :
+    boards.filter(p => p.kind === kind).flatMap(piece => {
+      const letter=deckingLabelForLength(plan,kind==='field-board'?'field':kind,piece.course,piece.lengthFt,piece.edgeIndex);
+      return letter?[{label:`${tier}-${letter.toUpperCase()}`,
+        ...toSvg((piece.from.x+piece.to.x)/2,(piece.from.y+piece.to.y)/2)}]:[];
+    });
+  const fieldBoardLabelAnchors = partLabelAnchors(physicalBoards,deckingLabelPlan,'M','field-board');
+  const pictureFrameLabelAnchors = partLabelAnchors(physicalBoards,deckingLabelPlan,'M','picture-frame');
+  const breakerLabelAnchors = partLabelAnchors(physicalBoards,deckingLabelPlan,'M','breaker');
+  const lowerBoardLabelAnchors = (['field-board','picture-frame','breaker'] as PhysicalDeckBoard['kind'][])
+    .flatMap(kind=>partLabelAnchors(lowerPhysicalBoards,lowerDeckingLabelPlan,'L',kind));
   const railingSegments = railSegmentsForDeck(deck);
+  const graspableMain=planGraspableStairHandrails(deck,values,Number(values.deckHeight??0));
+  const graspableLower=lowerDeck?planGraspableStairHandrails(lowerDeck,values,Number(values.lowerDeckHeight??0)):null;
   const editableCoverage = useMemo(() => parseRailCoverageValue(values.railCoverage), [values.railCoverage]);
   const railingInsetFt = 0.78;
   const stairSegment = deck.stairPlacement.edgeIndex !== null ? deck.edgeSegments[deck.stairPlacement.edgeIndex] : null;
@@ -774,7 +787,6 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
     return [`${Math.round(shifted.point.x*12)}-${Math.round(shifted.point.y*12)}-${shifted.kind}`, shifted] as const;
   })).values());
 
-  const stairRunPx = deck.stairRunFt * scale;
 
   const renderDim = (a:{x:number;y:number}, b:{x:number;y:number}, text:string, offsetX:number, offsetY:number, key:string) => {
     const x1 = a.x + offsetX;
@@ -826,6 +838,14 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
       <text x={x} y={y + 4} textAnchor="middle" className="board-tag-text" style={{ fill: deckBoardLabelColor(label) }}>{label}</text>
     </g>
   );
+  const renderFramingCodes=(codes:FramingDrawingCodes|null)=>codes?.groups.map(group=>{
+    const cut=group.representative,p=toSvg((cut.from.x+cut.to.x)/2,(cut.from.y+cut.to.y)/2);
+    return <g key={'framing-code-'+group.code} data-drawing-cut-code={group.code} data-cut-ids={group.cutIds.join(',')}>
+      <title>{group.code}: {group.kind}, {feetAndInches(group.lengthFt)} cut; {group.cutIds.join(', ')}</title>
+      <text x={p.x} y={p.y-5} textAnchor="middle" fontSize="11" fontWeight="700"
+        fill="#1e293b" stroke="white" strokeWidth="3" paintOrder="stroke">{group.code}</text>
+    </g>;
+  });
 
   const startPan = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!panRef.current || zoom <= 1) return;
@@ -959,7 +979,6 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
     const lowerPointString = lowerDeck.points.map((p) => `${toSvg(p.x, p.y).x},${toSvg(p.x, p.y).y}`).join(' ');
     const lowerRails = railSegmentsForDeck(lowerDeck);
     const lowerNodes = buildRailingNodes(lowerDeck);
-    const lowerStairPx = lowerDeck.stairRunFt * scale;
     return <g className="lower-tier-deck-layout">
       <polygon points={lowerPointString} className="deck-polygon muted-fill lower-tier-fill" />
       <text x={toSvg(lowerDeck.minX, lowerDeck.minY).x + 8} y={toSvg(lowerDeck.minX, lowerDeck.minY).y - 12} className="svg-note tier-label">LOWER TIER · {feetAndInches(Number(values.lowerDeckHeight ?? 0))} HIGH</text>
@@ -976,6 +995,8 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
       {showBoards && !useSubfloorDecking && lowerBreakerFaces.map(piece => <polygon
         key={'lower-' + piece.id} points={facePoints(piece.footprint.map(p => [p.x, p.y] as const))}
         className={`breaker-board-strip lower-tier-board course-${piece.course + 1}`}/>)}
+      {showBoardLabels && !useSubfloorDecking && lowerBoardLabelAnchors.map((item,index)=>
+        renderBoardTag(item.label,item.x,item.y,`board-tag-lower-${index}`))}
       {showFraming && lowerDeck.beamLines.map((beam, beamIdx) => <g key={`lower-beam-${beamIdx}`}>{beam.segments.map((segment, segIdx) => {
         const lowerVerticalBeam = lowerDeck.joistDirection === 'horizontal';
         const p1 = lowerVerticalBeam ? toSvg(beam.y, segment.startX) : toSvg(segment.startX, beam.y);
@@ -988,7 +1009,12 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
       {showFraming && lowerDeck.joistPositions.map((value, idx) => lowerDeck.joistDirection === 'vertical'
         ? scanlineIntersections(lowerDeck.points, 'vertical', value).map((pair, pairIdx) => { const x = toSvg(value, pair.start).x; const y1 = toSvg(value, pair.start).y + 22; const y2 = toSvg(value, pair.end).y - 22; return <rect key={`lower-joist-v-${idx}-${pairIdx}`} x={x - 3} y={Math.min(y1, y2)} width={6} height={Math.max(0, Math.abs(y2 - y1))} className="joist-rect" />; })
         : scanlineIntersections(lowerDeck.points, 'horizontal', value).map((pair, pairIdx) => { const y = toSvg(pair.start, value).y; const x1 = toSvg(pair.start, value).x + 22; const x2 = toSvg(pair.end, value).x - 22; return <rect key={`lower-joist-h-${idx}-${pairIdx}`} x={Math.min(x1, x2)} y={y - 3} width={Math.max(0, Math.abs(x2 - x1))} height={6} className="joist-rect" />; }))}
+      {showFraming && renderFramingCodes(lowerFramingCodes)}
       {showRailing && lowerRails.map((segment, idx) => { const edge = lowerDeck.edgeSegments[segment.edgeIndex] ?? null; const inward = edge ? inwardNormal(edge, lowerDeck.points) : { x: 0, y: 0 }; const start = { x: segment.start.x + inward.x * railingInsetFt, y: segment.start.y + inward.y * railingInsetFt }; const end = { x: segment.end.x + inward.x * railingInsetFt, y: segment.end.y + inward.y * railingInsetFt }; const a = toSvg(start.x, start.y); const b = toSvg(end.x, end.y); return <line key={`lower-rail-${idx}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={segment.kind === 'stair-side' ? 'stair-rail-line' : 'railing-line'} />; })}
+      {showRailing&&graspableLower?.runs.map(run=>{const a=toSvg(run.from[0],run.from[2]),b=toSvg(run.to[0],run.to[2]);return <g key={'lower-'+run.id}>
+        <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#6d28d9" strokeWidth={5} strokeDasharray="12 7"/>
+        <text x={(a.x+b.x)/2} y={(a.y+b.y)/2-9} className="rail-label">GRASPABLE HANDRAIL</text>
+      </g>;})}
       {showRailing && lowerNodes.map((node, idx) => {
         const offset = node.kind === 'stair-end' || node.kind === 'stair-inline' ? { x: 0, y: 0 } : railingInwardOffsetForNode(node.point, lowerDeck, railingInsetFt);
         const p = toSvg(node.point.x + offset.x, node.point.y + offset.y);
@@ -1000,9 +1026,10 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
         const edge = lowerDeck.edgeSegments[placement.edgeIndex];
         const normal = edge ? outwardNormal(edge, lowerDeck.points) : { x: 0, y: 1 };
         const a = toSvg(placement.start.x, placement.start.y); const b = toSvg(placement.end.x, placement.end.y);
-        const nx = normal.x * lowerStairPx; const ny = normal.y * lowerStairPx;
+        const flightRunPx=(placement.destination?.runFt??lowerDeck.stairRunFt)*scale;
+        const nx = normal.x * flightRunPx; const ny = normal.y * flightRunPx;
         const count = Math.max(2, Math.floor(placement.width / 1) + 1);
-        return <g key={`lower-stairs-${stairIdx}`}><polygon points={`${a.x},${a.y} ${b.x},${b.y} ${b.x + nx},${b.y + ny} ${a.x + nx},${a.y + ny}`} className="stair-outline-fill" />{Array.from({ length: count }, (_, i) => { const ratio = count === 1 ? 0 : i / (count - 1); const sx = a.x + (b.x - a.x) * ratio; const sy = a.y + (b.y - a.y) * ratio; return <polygon key={`lower-stringer-${i}`} points={boardStripPolygonTrim({ x: sx, y: sy }, { x: sx + nx, y: sy + ny }, Math.max(6, Math.min(10, scale * 0.12)), 0, 0)} className="stringer-rect" />; })}</g>;
+        return <g key={`lower-stairs-${stairIdx}`}><title>{`Lower stair ${stairIdx+1}: ${placement.destination?.risers??lowerDeck.stairRisers} risers, ${placement.destination?.treads??lowerDeck.stairTreadsPerRun} treads, ${(placement.destination?.runFt??lowerDeck.stairRunFt).toFixed(2)} ft run; ${placement.destination?.kind??'unresolved'} destination`}</title><polygon points={`${a.x},${a.y} ${b.x},${b.y} ${b.x + nx},${b.y + ny} ${a.x + nx},${a.y + ny}`} className="stair-outline-fill" />{Array.from({ length: count }, (_, i) => { const ratio = count === 1 ? 0 : i / (count - 1); const sx = a.x + (b.x - a.x) * ratio; const sy = a.y + (b.y - a.y) * ratio; return <polygon key={`lower-stringer-${i}`} points={boardStripPolygonTrim({ x: sx, y: sy }, { x: sx + nx, y: sy + ny }, Math.max(6, Math.min(10, scale * 0.12)), 0, 0)} className="stringer-rect" />; })}</g>;
       })}
       {lowerDeck.edgeSegments.map((segment) => { const a = toSvg(segment.start.x, segment.start.y); const b = toSvg(segment.end.x, segment.end.y); const outward = outwardNormal(segment, lowerDeck.points); return renderDim(a, b, feetAndInches(segment.length), outward.x * 26, outward.y * 26, `lower-seg-${segment.index}`); })}
     </g>;
@@ -1162,6 +1189,7 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
                 <title>{piece.id}: {piece.nominalSize} continuous flat finish support</title>
               </polygon>
             ))}
+            {showFraming && renderFramingCodes(framingCodes)}
 
             {onValuesChange && showRailing && deck.edgeSegments.map((segment) => {
               const inward = inwardNormal(segment, deck.points);
@@ -1245,6 +1273,11 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
                 <text x={labelX} y={labelY} className="rail-label">{segment.kind === 'stair-side' ? 'ANGLED RAIL' : 'LEVEL RAIL'}</text>
               </g>;
             })}
+            {showRailing&&graspableMain.runs.map(run=>{const a=toSvg(run.from[0],run.from[2]),b=toSvg(run.to[0],run.to[2]);return <g key={run.id}
+              onClick={()=>setInspect({title:'Graspable stair handrail',detail:`${feetAndInches(run.lengthFt)} ${graspableMain.color} handrail · ${run.side} side.`})}>
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#6d28d9" strokeWidth={5} strokeDasharray="12 7"/>
+              <text x={(a.x+b.x)/2} y={(a.y+b.y)/2-9} className="rail-label">GRASPABLE HANDRAIL</text>
+            </g>;})}
             {showRailing && railingNodes.map((node, idx) => {
               const p = toSvg(node.point.x, node.point.y);
               const cls = node.kind === 'stair-end' || node.kind === 'stair-inline' ? 'stair-post-node' : 'railing-post-node';
@@ -1259,14 +1292,16 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
               const stairNormalLocal = stairSegmentLocal ? outwardNormal(stairSegmentLocal, deck.points) : { x: 0, y: 1 };
               const a = toSvg(placement.start.x, placement.start.y);
               const b = toSvg(placement.end.x, placement.end.y);
-              const nx = stairNormalLocal.x * stairRunPx;
-              const ny = stairNormalLocal.y * stairRunPx;
+              const flightRunPx=(placement.destination?.runFt??deck.stairRunFt)*scale;
+              const nx = stairNormalLocal.x * flightRunPx;
+              const ny = stairNormalLocal.y * flightRunPx;
               const count = Math.max(2, Math.floor(placement.width / 1) + 1);
-              const treadCount = Math.max(1, deck.stairTreadsPerRun);
-              const treadDepthPx = stairRunPx / Math.max(1, treadCount);
+              const treadCount=Math.max(1,placement.destination?.treads??deck.stairTreadsPerRun);
+              const treadDepthPx=flightRunPx/treadCount;
               const treadBoardWidth = Math.max(4, Math.min(9, treadDepthPx * 0.34));
               const stringerWidth = Math.max(6, Math.min(10, scale * 0.12));
               return <g key={`stair-framing-${stairIdx}`} className="stair-framing-group">
+                <title>{`Main stair ${stairIdx+1}: ${placement.destination?.risers??deck.stairRisers} risers, ${treadCount} treads, ${(placement.destination?.runFt??deck.stairRunFt).toFixed(2)} ft run; ${placement.destination?.kind??'unresolved'} destination`}</title>
                 <polygon points={`${a.x},${a.y} ${b.x},${b.y} ${b.x + nx},${b.y + ny} ${a.x + nx},${a.y + ny}`} className="stair-outline-fill" />
                 {showStairs && Array.from({ length: treadCount }, (_, idx) => {
                   const baseRatio = (idx + 0.5) / treadCount;
@@ -1403,7 +1438,7 @@ function DeckPreview({ values, onValuesChange, project }: { values: Record<strin
               <text x="184" y="120" className="title-block-label">Cantilever</text>
               <text x="276" y="120" className="title-block-value">{feetAndInches(Number(values.beamCantilever ?? 2))}</text>
               <text x="356" y="120" className="title-block-label">Stairs</text>
-              <text x="418" y="120" className="title-block-value">{deck.stairCount ? `${deck.stairRisers}R/${deck.stairTreadsPerRun}T` : 'none'}</text>
+              <text x="418" y="120" className="title-block-value">{deck.stairCount===1?`${deck.stairPlacements[0].destination?.risers??deck.stairRisers}R/${deck.stairPlacements[0].destination?.treads??deck.stairTreadsPerRun}T`:deck.stairCount?`${deck.stairCount} flights`:'none'}</text>
 
               <text x="12" y="156" className="title-block-label">Footings</text>
               <text x="108" y="156" className="title-block-value footing-value">12&quot;D x 18&quot;W</text>
@@ -2066,7 +2101,8 @@ function SunroomPreview({ values, previewSectionIndex }: { values: Record<string
           const doorTouchesLeft = doorOffset <= 1;
           const doorTouchesRight = doorOffset + doorWidth >= w - 1;
           const mainFillColor = section.mainSection === 'panel' ? panelFill : windowFill;
-          const kickFillColor = section.kickSection === 'panel' || section.kickSection === 'insulated' ? panelFill : section.kickSection === 'window' ? windowFill : 'transparent';
+          const kickFillColor = section.kickSection === 'panel' || section.kickSection === 'insulated' ? panelFill :
+            section.kickSection === 'window' || section.kickSection === 'picture-window' ? windowFill : 'transparent';
           const transomFillColor = !transomNeeded ? 'transparent' : isWindowZone(section.transomType) ? windowFill : panelFill;
           const transomSlopeLeft = bottom - sunroomRoofTopFtAt(section,0)*scale;
           const transomSlopeRight = bottom - sunroomRoofTopFtAt(section,section.width)*scale;

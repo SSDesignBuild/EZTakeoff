@@ -5,6 +5,7 @@ import { planMiteredPictureFrames,splitMiteredPictureFrames,openPictureFrameMite
 
 export interface PhysicalDeckBoard {
   id:string;kind:'field-board'|'picture-frame'|'breaker';course:number;
+  edgeIndex?:number;
   footprint:DeckPoint[];from:DeckPoint;to:DeckPoint;lengthFt:number;widthFt:number;thicknessFt:number;
 }
 const distance=(a:DeckPoint,b:DeckPoint)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -32,7 +33,7 @@ export function planPhysicalDeckBoards(deck:DeckModel):PhysicalDeckBoard[]{
   for(const strip of frames){
     const key=`PF-E${strip.edgeIndex+1}-C${strip.course+1}`,n=(frameCounts.get(key)??0)+1;frameCounts.set(key,n);
     const footprint=strip.corners.map(p=>({x:p[0],y:p[1]})),[p,q,r,s]=footprint;
-    parts.push({id:`${key}-${n}`,kind:'picture-frame',course:strip.course,footprint,
+    parts.push({id:`${key}-${n}`,kind:'picture-frame',course:strip.course,edgeIndex:strip.edgeIndex,footprint,
       from:{x:(p.x+s.x)/2,y:(p.y+s.y)/2},to:{x:(q.x+r.x)/2,y:(q.y+r.y)/2},
       lengthFt:Math.max(distance(p,q),distance(r,s)),widthFt:deck.pictureFrameFaceFts[strip.course],thicknessFt:deck.pictureFrameThicknessFts[strip.course]});
   }

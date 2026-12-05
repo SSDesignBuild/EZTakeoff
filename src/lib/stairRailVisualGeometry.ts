@@ -37,10 +37,8 @@ export function planStairRailingRuns(model:DeckModel,
  postOutsideWidthFt=3.5/12,maxBayFt=6,
  insetFt=(postOutsideWidthFt+.06)*Math.SQRT2/2+.5/12,
  enclosureWalls:readonly StairRailClearanceWall[]=[]):StairRailVisualRun[]{
- if(model.stairCount<=0||model.stairTreadsPerRun<=0||model.stairRunFt<=.01)return [];
+ if(model.stairCount<=0)return [];
  const runs:StairRailVisualRun[]=[];
- const rise=deckHeightFt/Math.max(1,model.stairRisers);
- const descent=rise*model.stairTreadsPerRun;
  const sides:Array<['left'|'right',number,boolean]>=[
   ['left',-1,model.stairRailingLeft],['right',1,model.stairRailingRight],
  ];
@@ -48,8 +46,13 @@ export function planStairRailingRuns(model:DeckModel,
   if(placement.edgeIndex===null)continue;
   const frame=stairFlightFrame(model,placement,center);
   if(!frame)continue;
-  const runFt=model.stairRunFt;
-  const treadDepth=runFt/Math.max(1,model.stairTreadsPerRun);
+  const risers=placement.destination?.risers??model.stairRisers;
+  const treads=placement.destination?.treads??model.stairTreadsPerRun;
+  const runFt=placement.destination?.runFt??model.stairRunFt;
+  if(risers<=0||treads<=0||runFt<=.01)continue;
+  const rise=(deckHeightFt-(placement.destination?.elevationFt??0))/risers;
+  const descent=rise*treads;
+  const treadDepth=runFt/treads;
   const inset=Math.min(insetFt,frame.widthFt/3);
   const baseHalf=(postOutsideWidthFt+.06)/2;
   const projectedHalf=baseHalf*(Math.abs(frame.outwardX)+Math.abs(frame.outwardZ));
@@ -111,7 +114,7 @@ export function planStairRailingRuns(model:DeckModel,
    const pathLength=(a:number,b:number)=>Math.max(0,Math.min(0,b)-a)+
      Math.max(0,Math.max(0,b)-Math.max(0,a))*Math.hypot(1,pitch);
    const limit=Math.max(.5,maxBayFt);
-   const treadCentres=Array.from({length:model.stairTreadsPerRun},(_,j)=>(j+.5)*treadDepth)
+   const treadCentres=Array.from({length:treads},(_,j)=>(j+.5)*treadDepth)
     .filter(z=>z>firstStation+projectedHalf*2&&z<finalStation-projectedHalf*2);
    let count=Math.max(1,Math.ceil(slopedLengthFt/limit));
    let stations:number[]=[];
@@ -137,7 +140,7 @@ export function planStairRailingRuns(model:DeckModel,
    const postBaseYs=posts.map((_,j)=>{
     const z=stations[j];
     if(z<=0)return deckHeightFt;
-    const tread=Math.max(1,Math.min(model.stairTreadsPerRun,Math.ceil(z/treadDepth)));
+    const tread=Math.max(1,Math.min(treads,Math.ceil(z/treadDepth)));
     return deckHeightFt-rise*tread;
    });
    runs.push({placementIndex:i,edgeIndex:placement.edgeIndex,side,

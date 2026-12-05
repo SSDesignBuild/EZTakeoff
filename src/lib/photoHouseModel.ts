@@ -1,13 +1,41 @@
 import type { DeckModel } from './deckModel';
+import {HOUSE_SIDINGS,type HouseSiding} from './houseContext';
 import { isExcludedPhotoPoint, photoHomography, validatePhotoExclusions, validatePhotoQuad, type PhotoExclusion, type PhotoPoint } from './housePhotoFacade';
 import { proposeVisibleFacade, suggestFacadeCorners, type PhotoPixels } from './housePhotoSuggestions';
 
 type Box={left:number;right:number;top:number;bottom:number};
+export type SidePhoto={end:'left'|'right';farEave:PhotoPoint;farBase:PhotoPoint};
 export type PhotoHouse={
  version:1; photoDigest?:string; edge:number; quad:PhotoPoint[]; width:number; height:number; depth:number;
- peak:number; rise:number; roof:'gable-end'|'ridge-parallel'|'flat'; siding:string; exclusions:PhotoExclusion[];
- sections:{end:number;keep:boolean;depthFt?:number}[]; openings:{kind:'door'|'window';box:Box;keep:boolean}[];
+ peak:number; rise:number; roof:'gable-end'|'ridge-parallel'|'hip'|'flat'; siding:string;
+ sidingStyle?:HouseSiding; roofColor?:string; roofMaterial?:'shingle'|'metal'; stonePlinthFt?:number; entrySteps?:number; exclusions:PhotoExclusion[];
+ /** Existing objects that remain in front of the new design in the source camera. */
+ foregroundObjects?:PhotoExclusion[];
+ trimColor?:string; eaveOverhangFt?:number; gutters?:boolean; downspouts?:number[];
+ sections:{end:number;keep:boolean;depthFt?:number;frontOffsetFt?:number}[]; openings:{kind:'door'|'window';box:Box;keep:boolean}[];
+ sidePhoto?:SidePhoto; scaleSource?:import('./housePhotoScale').PhotoScaleSource; attachmentStation?:number; photoAspect?:number;
 };
+export function sidePhotoQuad(front:PhotoPoint[],side:SidePhoto){
+ if(side?.end!=='left'&&side?.end!=='right')throw Error('Choose the left or right end of the outlined wall.');
+ const corners=side.end==='left'?[side.farEave,front[0],front[3],side.farBase]:[front[1],side.farEave,side.farBase,front[2]];
+ const quad=validatePhotoQuad(corners);
+ photoHomography(quad);
+ return quad;
+}
+export function setMeasuredSide(h:PhotoHouse,side:SidePhoto,depthFt:number):PhotoHouse{
+ sidePhotoQuad(h.quad,side);
+ if(!between(depthFt,1,160))throw Error('Enter a measured side length from 1 to 160 feet.');
+ const index=side.end==='left'?0:h.sections.length-1;
+ if(!h.sections[index].keep)throw Error('Keep the adjoining wall section before tracing this side.');
+ if(h.sections.length===1)return {...h,depth:depthFt,sidePhoto:side,sections:[{end:1,keep:true}]};
+ return {...h,sidePhoto:side,sections:h.sections.map((section,i)=>i===index?{...section,depthFt}:section)};
+}
+export function visibleSide(h:PhotoHouse){
+ if(!h.sidePhoto)return null;
+ const section=h.sections[h.sidePhoto.end==='left'?0:h.sections.length-1];
+ if(!section.keep)return null;
+ return {end:h.sidePhoto.end,depth:section.depthFt??h.depth,quad:sidePhotoQuad(h.quad,h.sidePhoto)};
+}
 const between=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const rounded=(n:number)=>Math.round(n*10)/10;
 export function readPhotoHouse(raw:unknown):PhotoHouse|null{
@@ -16,13 +44,32 @@ export function readPhotoHouse(raw:unknown):PhotoHouse|null{
   if(h?.version!==1||!Number.isInteger(h.edge)||h.edge<0||!between(h.width,3,250)||!between(h.height,3,60)||!between(h.depth,1,160)||!between(h.peak,.02,.98)||!between(h.rise,0,40)||!/^#[0-9a-f]{6}$/i.test(h.siding))return null;
   if(!Array.isArray(h.sections)||!h.sections.length||h.sections.length>16||h.sections.at(-1)?.end!==1)return null;
   let prev=0;
-  for(const s of h.sections){if(typeof s?.keep!=='boolean'||!between(s.end,prev+.01999,1)||(s.depthFt!==undefined&&!between(s.depthFt,1,160)))return null;prev=s.end;}
+  for(const s of h.sections){if(typeof s?.keep!=='boolean'||!between(s.end,prev+.01999,1)||(s.depthFt!==undefined&&!between(s.depthFt,1,160))||(s.frontOffsetFt!==undefined&&!between(s.frontOffsetFt,0,40)))return null;prev=s.end;}
   if(!Array.isArray(h.openings)||h.openings.length>12||!h.openings.every((o:PhotoHouse['openings'][number])=>o&&['door','window'].includes(o.kind)&&typeof o.keep==='boolean'&&o.box&&between(o.box.left,0,1)&&between(o.box.right,o.box.left+.001,1)&&between(o.box.top,0,1)&&between(o.box.bottom,o.box.top+.001,1)))return null;
-  if(!['gable-end','ridge-parallel','flat'].includes(h.roof))return null;
+  if(!['gable-end','ridge-parallel','hip','flat'].includes(h.roof))return null;
+  if(h.sidingStyle!==undefined&&!HOUSE_SIDINGS.includes(h.sidingStyle))return null;
+  if(h.roofColor!==undefined&&!/^#[0-9a-f]{6}$/i.test(h.roofColor))return null;
+  if(h.trimColor!==undefined&&!/^#[0-9a-f]{6}$/i.test(h.trimColor))return null;
+  if(h.roofMaterial!==undefined&&!['shingle','metal'].includes(h.roofMaterial))return null;
+  if(h.eaveOverhangFt!==undefined&&!between(h.eaveOverhangFt,0,4))return null;
+  if(h.gutters!==undefined&&typeof h.gutters!=='boolean')return null;
+  if(h.downspouts!==undefined&&(!Array.isArray(h.downspouts)||h.downspouts.length>12||!h.downspouts.every((v:unknown)=>between(v,0,1))))return null;
+  if(h.stonePlinthFt!==undefined&&!between(h.stonePlinthFt,0,4))return null;
+  if(h.entrySteps!==undefined&&(!Number.isInteger(h.entrySteps)||h.entrySteps<0||h.entrySteps>6))return null;
   if(h.photoDigest!==undefined&&!/^[a-f0-9]{64}$/.test(h.photoDigest))return null;
+  if(h.photoAspect!==undefined&&!between(h.photoAspect,.02,50))return null;
+  if(h.attachmentStation!==undefined&&!between(h.attachmentStation,0,1))return null;
+  if(h.scaleSource!==undefined&&!['brick','door','windows','drawing','assumed','entered'].includes(h.scaleSource))return null;
   const exclusions=validatePhotoExclusions(h.exclusions);
   if(exclusions.length>12)return null;
-  return {...h,quad:validatePhotoQuad(h.quad),exclusions};
+  const foregroundObjects=validatePhotoExclusions(h.foregroundObjects);
+  if(foregroundObjects.length>12||foregroundObjects.some(e=>e.kind==='Protected area'))return null;
+  const quad=validatePhotoQuad(h.quad);
+  if(h.sidePhoto!==undefined){
+   const side=sidePhotoQuad(quad,h.sidePhoto),left=h.sidePhoto.end==='left';
+   return {...h,quad,exclusions,...(h.foregroundObjects===undefined?{}:{foregroundObjects}),sidePhoto:{end:h.sidePhoto.end,farEave:side[left?0:1],farBase:side[left?3:2]}};
+  }
+  return {...h,quad,exclusions,...(h.foregroundObjects===undefined?{}:{foregroundObjects})};
  }catch{return null;}
 }
 
@@ -66,6 +113,84 @@ function findGable(p:PhotoPixels,q:PhotoPoint[],widthFt:number){
  }
  if(rise>widthFt*.055&&best>parallelScore*1.05)return {peak,rise,roof:'gable-end' as const};
  return {peak:.5,rise:parallelRise,roof:parallelRise?'ridge-parallel' as const:'flat' as const};
+}
+
+// Compare a continuous roof edge against a level ridge. Trees and chimneys can
+// make individual edge samples unreliable, so require a whole-roof improvement.
+function roofAppearance(p:PhotoPixels,q:PhotoPoint[],profile:ReturnType<typeof findGable>,widthFt:number){
+ if(profile.roof!=='ridge-parallel'||profile.rise<=0)return {roof:profile.roof,roofMaterial:'shingle' as const,roofColor:'#535657',stonePlinthFt:0};
+ const span=(q[1].x-q[0].x)*p.width,dy=profile.rise/widthFt*span;
+ const color=(x:number,y:number)=>{const i=(Math.max(0,Math.min(p.height-1,Math.round(y)))*p.width+
+  Math.max(0,Math.min(p.width-1,Math.round(x))))*4;return [p.data[i],p.data[i+1],p.data[i+2]];};
+ const average=(x:number,y:number)=>{const sum=[0,0,0];for(let dx=-4;dx<=4;dx+=2)for(let dY=-2;dY<=2;dY+=2){
+  const c=color(x+dx,y+dY);for(let j=0;j<3;j++)sum[j]+=c[j];
+ }return sum.map(v=>v/15);};
+ const eave=(u:number)=>(q[0].y+(q[1].y-q[0].y)*u)*p.height;
+ const at=(u:number)=>(q[0].x+(q[1].x-q[0].x)*u)*p.width;
+ const middle=(values:number[])=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
+ const tones:Array<number[]> = [];for(let u=.25;u<=.75;u+=.025)tones.push(average(at(u),eave(u)-20));
+ const tone=[0,1,2].map(i=>middle(tones.map(c=>c[i])));
+ const roofColor='#'+tone.map(v=>Math.max(25,Math.min(220,Math.round(v))).toString(16).padStart(2,'0')).join('');
+ const luminance=(c:number[])=>.21*c[0]+.72*c[1]+.07*c[2];
+ const distance=(a:number[],b:number[])=>Math.hypot(...[0,1,2].map(i=>(a[i]-b[i])*.7));
+ const scoreCache=new Map<string,number>();
+ const sample=(k:number,drop:number)=>{
+  const u=k/40,y=Math.round(eave(u)-drop),key=k+':'+y;
+  const saved=scoreCache.get(key);if(saved!==undefined)return saved;
+  const above=average(at(u),y-7),below=average(at(u),y+7);
+  const score=Math.max(-100,Math.min(130,luminance(above)-luminance(below)))-distance(below,tone)*.75;
+  scoreCache.set(key,score);return score;
+ };
+ const quality=(drop:(u:number)=>number)=>{
+  const scores=Array.from({length:37},(_,i)=>sample(i+2,drop((i+2)/40))).sort((a,b)=>a-b);
+  return {mean:scores.reduce((sum,v)=>sum+v,0)/scores.length,median:scores[18],positive:scores.filter(v=>v>8).length};
+ };
+ let parallel={mean:-Infinity,median:0,positive:0},hip={mean:-Infinity,median:0,positive:0},oneEnd={mean:-Infinity,median:0,positive:0};
+ if(dy>=18)for(let drop=dy*.7;drop<=dy*1.3;drop+=3){
+  const level=quality(()=>drop);if(level.mean>parallel.mean)parallel=level;
+  // A connected roof or trees may obscure one hip end. A coherent slope on
+  // either outer quarter can still distinguish it from a level gable ridge.
+  for(let cut=.18;cut<=.42;cut+=.03){
+   const left=quality(u=>drop*Math.min(1,u/cut));
+   const right=quality(u=>drop*Math.min(1,(1-u)/cut));
+   if(left.mean>oneEnd.mean)oneEnd=left;
+   if(right.mean>oneEnd.mean)oneEnd=right;
+  }
+  for(let left=.15;left<=.45;left+=.025)for(let right=.55;right<=.85;right+=.025){
+   const fitted=quality(u=>drop*Math.min(1,u/left,(1-u)/(1-right)));
+   if(fitted.mean>hip.mean)hip=fitted;
+  }
+ }
+ // Cool dark metal with regularly spaced transverse intensity edges is a
+ // high-confidence standing-seam cue; ambiguous coverings remain editable.
+ const start=Math.floor(at(.2)),end=Math.ceil(at(.8)),edge:number[]=[];
+ for(let x=start;x<end;x++){
+  const u=(x-at(0))/span;let value=0;
+  for(const fraction of [.2,.4,.6])value+=Math.abs(luminance(color(x+2,eave(u)-dy*fraction))-
+   luminance(color(x-2,eave(u)-dy*fraction)))/3;
+  edge.push(value);
+ }
+ const edgeMean=edge.reduce((a,b)=>a+b,0)/Math.max(1,edge.length),centered=edge.map(v=>v-edgeMean);
+ let periodic=0;
+ for(let lag=8;lag<=37;lag++){
+  let cross=0,a=0,b=0;for(let i=0;i+lag<centered.length;i++){
+   cross+=centered[i]*centered[i+lag];a+=centered[i]*centered[i];b+=centered[i+lag]*centered[i+lag];
+  }
+  if(a*b>0)periodic=Math.max(periodic,cross/Math.sqrt(a*b));
+ }
+ const roofMaterial=tone[0]<130&&tone[2]-tone[0]>8&&tone[2]-tone[1]>5&&
+  edgeMean>6&&periodic>.16?'metal' as const:'shingle' as const;
+ const roof=hip.mean>parallel.mean+3&&hip.median>10&&hip.positive>=20||
+  roofMaterial==='metal'&&oneEnd.mean>parallel.mean+2&&oneEnd.median>10&&oneEnd.positive>=20?
+  'hip' as const:profile.roof;
+ const points=[.08,.16,.24,.32,.6,.68,.76,.84].map(u=>{
+  const bottom=(q[3].y+(q[2].y-q[3].y)*u)*p.height,x=at(u);
+  return {wall:average(x,bottom-p.height*.10),below:average(x,bottom+p.height*.02)};
+ });
+ const lightWall=middle(points.map(point=>luminance(point.wall)))>175;
+ const warmStone=points.filter(({wall,below})=>luminance(below)<luminance(wall)-35&&
+  below[0]-below[1]>7&&below[1]-below[2]>6).length>=5;
+ return {roof,roofMaterial,roofColor,stonePlinthFt:lightWall&&warmStone?1.5:0};
 }
 
 // Seek four mutually supported edges when the wall covers only the middle of
@@ -155,16 +280,22 @@ export function photoHouseFromPixels(p:PhotoPixels,edge:number,width:number,manu
  const proposal=proposeVisibleFacade(p,{edgeIndex:edge,lengthFt:width,heightFt:height,extensionStartFt:0,openings:[]},
   {version:1,edgeIndex:edge,quad,wallLengthFt:width,wallHeightFt:height});
  if(!proposal)return null;
- return {version:1,edge,quad,width,height,depth:12,...findGable(p,quad,width),siding:proposal.sidingColor??'#d8d5cb',
+ const profile=findGable(p,quad,width),appearance=roofAppearance(p,quad,profile,width);
+ return {version:1,edge,quad,width,height,depth:12,photoAspect:p.width/p.height,...profile,...appearance,siding:proposal.sidingColor??'#d8d5cb',
+  sidingStyle:'lap-fiber-cement',
   openings:proposal.openings.map(o=>({kind:o.kind,box:o.box,keep:true})),sections:[{end:1,keep:true}],exclusions:[]};
 }
 
 export function retainedSections(h:PhotoHouse){
  let start=0;
- return h.sections.flatMap(s=>{const from=start;start=s.end;return s.keep?[{from,to:s.end,...(s.depthFt!==undefined?{depthFt:s.depthFt}:{})}]:[];});
+ return h.sections.flatMap(s=>{const from=start;start=s.end;return s.keep?[{from,to:s.end,...(s.depthFt!==undefined?{depthFt:s.depthFt}:{}),...(s.frontOffsetFt!==undefined?{frontOffsetFt:s.frontOffsetFt}:{})}]:[];});
+}
+export function frontOffsetAt(h:PhotoHouse,u:number){
+ const section=retainedSections(h).find(s=>u>=s.from-1e-7&&u<=s.to+1e-7);
+ return section?.frontOffsetFt??0;
 }
 export function roofHeight(h:PhotoHouse,u:number){
- return h.height+(h.roof==='flat'?0:h.rise)*(u<=h.peak?u/h.peak:(1-u)/(1-h.peak));
+ return h.height+(['flat','hip'].includes(h.roof)?0:h.rise)*(u<=h.peak?u/h.peak:(1-u)/(1-h.peak));
 }
 export function splitHouseSection(h:PhotoHouse,at:number):PhotoHouse{
  const i=h.sections.findIndex(s=>s.end>at),start=i>0?h.sections[i-1].end:0;
@@ -194,6 +325,8 @@ export function retainedOpenings(h:PhotoHouse){
  for(const s of kept){const last=sections[sections.length-1];if(last&&last.to===s.from)last.to=s.to;else sections.push({from:s.from,to:s.to});}
  return h.openings.filter(o=>{
   if(!o.keep||!sections.some(s=>o.box.left>=s.from&&o.box.right<=s.to))return false;
+  const offsets=kept.filter(s=>o.box.left<s.to&&o.box.right>s.from).map(s=>s.frontOffsetFt??0);
+  if(offsets.some(offset=>Math.abs(offset-offsets[0])>.001))return false;
   // An outlined object that covers the opening suppresses its separate mesh.
   const b=o.box;for(const x of [.1,.5,.9])for(const y of [.1,.5,.9])
    if(isExcludedPhotoPoint(project(b.left+(b.right-b.left)*x,b.top+(b.bottom-b.top)*y),h.exclusions))return false;
@@ -207,7 +340,9 @@ export function housePlacement(h:PhotoHouse,model:DeckModel){
  if(length<.01)return null;
  const winding=model.points.reduce((sum,p,i)=>{const q=model.points[(i+1)%model.points.length];return sum+p.x*q.y-q.x*p.y;},0);
  const ux=dx/length,uy=dy/length,side=winding>=0?1:-1;
- const x=(edge.start.x+edge.end.x-ux*h.width)/2,y=(edge.start.y+edge.end.y-uy*h.width)/2;
+ const station=(h.attachmentStation??.5)*h.width;
+ const anchorDepth=frontOffsetAt(h,h.attachmentStation??.5);
+ const x=(edge.start.x+edge.end.x)/2-ux*station-side*uy*anchorDepth,y=(edge.start.y+edge.end.y)/2-uy*station+side*ux*anchorDepth;
  const point=(u:number,depth:number)=>({x:x+ux*u*h.width+side*uy*depth,y:y+uy*u*h.width-side*ux*depth});
- return {x,y,angle:-Math.atan2(uy,ux),depthSign:-side,point,footprints:retainedSections(h).map(({from,to,depthFt=h.depth})=>[point(from,0),point(to,0),point(to,depthFt),point(from,depthFt)])};
+ return {x,y,angle:-Math.atan2(uy,ux),depthSign:-side,point,footprints:retainedSections(h).map(({from,to,depthFt=h.depth,frontOffsetFt=0})=>[point(from,frontOffsetFt),point(to,frontOffsetFt),point(to,frontOffsetFt+depthFt),point(from,frontOffsetFt+depthFt)])};
 }

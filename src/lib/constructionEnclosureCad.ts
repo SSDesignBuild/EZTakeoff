@@ -3,7 +3,7 @@ import {PCA_3068} from './pcaScreenDoorGeometry';
 import {dolceScreenStyleSetout,planDolceScreenProfile} from './renaissanceDetailGeometry';
 import {studioRoofPanelLayout,studioPanelStock} from './studioOverheadLayout';
 import {screenEntriesForRun,screenRunPieces,screenWallClearanceOffset} from './screenWallScope';
-import { wallTreatment,wallUprights,wallOpenView,wallChairRail } from './enclosurePerimeter';
+import { wallTreatment,wallKickHeightFt,wallUprights,wallOpenView,wallChairRail } from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
 import { buildDeckModel } from './deckModel';
 import { planRenaissanceCoverWalls } from './renaissanceCoverWallLayout';
@@ -166,10 +166,11 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   dimension(overview, at(roof.left, roof.rear), at(roof.right, roof.rear), widthOffset, ft(plan.roofWidthFt) + ' ROOF');
   dimension(overview, at(roof.left, roof.rear), at(roof.left, roof.front), 38, ft(plan.roofProjectionFt) + ' ROOF');
   const columns = [...cover.frontPosts, ...cover.rearPosts], half = cover.profile.postOutsideIn / 24;
+  const baseAt=(x:number,y:number)=>cover.groundPosts.some(([gx,gy])=>gx===x&&gy===y)?0:height;
   columns.forEach(([x, y], i) => {
     const id = 'E-CP' + String(i + 1).padStart(2, '0'); partIds.push(id);
     outline(overview, [at(x - half, y - half), at(x + half, y - half), at(x + half, y + half), at(x - half, y + half)], id, 'POSTS');
-    const p = at(x, y); tag(overview, { x: p.x + 7, y: p.y - 9 }, id, id.slice(2));
+    const p = at(x, y); tag(overview, { x: p.x + 7, y: p.y - 9 }, id, id.slice(2)+(baseAt(x,y)===0?' · ground footing':''));
     line(overview, { x: p.x - 5, y: p.y }, { x: p.x + 5, y: p.y }, 'CENTER');
     line(overview, { x: p.x, y: p.y - 5 }, { x: p.x, y: p.y + 5 }, 'CENTER');
   });
@@ -313,7 +314,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     }
     dimension(frontElevation, fpt(roof.right, height), fpt(roof.right, roofZ(cover.xMid)), 42, ft(roofZ(cover.xMid) - height) + ' RIDGE CL');
   }
-  cover.frontPosts.forEach(([x],i)=>{const id='E-CP'+String(i+1).padStart(2,'0');outline(frontElevation,[fpt(x-half,height),fpt(x+half,height),fpt(x+half,cover.frontHeaderCrownFt),fpt(x-half,cover.frontHeaderCrownFt)],id,'POSTS');tag(frontElevation,fpt(x,height+.4),id,id.slice(2));});
+  cover.frontPosts.forEach(([x,y],i)=>{const base=baseAt(x,y);const id='E-CP'+String(i+1).padStart(2,'0');outline(frontElevation,[fpt(x-half,base),fpt(x+half,base),fpt(x+half,cover.frontHeaderCrownFt),fpt(x-half,cover.frontHeaderCrownFt)],id,'POSTS');tag(frontElevation,fpt(x,height+.4),id,id.slice(2));});
   const fposts=[...cover.frontPosts].sort((a,b)=>a[0]-b[0]);for(let i=1;i<fposts.length;i++)dimension(frontElevation,fpt(fposts[i-1][0],height),fpt(fposts[i][0],height),23);
   dimension(frontElevation,fpt(roof.left,height),fpt(roof.right,height),52,ft(plan.roofWidthFt)+' ROOF WIDTH');
   dimension(frontElevation,fpt(roof.left,height),fpt(roof.left,cover.frontHeaderCrownFt),-35,ft(cover.frontHeaderCrownFt-height)+' HEADER CROWN');
@@ -360,11 +361,11 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
   for (const [posts, top, firstColumn] of [[cover.frontPosts, cover.frontHeaderCrownFt, 0],
     [cover.rearPosts, cover.rearHeaderCrownFt, cover.frontPosts.length]] as const) {
     const seen = new Set<number>();
-    posts.forEach(([, y], index) => {
+    posts.forEach(([x, y], index) => {
       if (seen.has(y)) return;
       seen.add(y);
       const id = 'E-CP' + String(firstColumn + index + 1).padStart(2, '0'), depth = cover.profile.headerDepthIn / 24;
-      outline(side, [sp(y - half, height), sp(y + half, height), sp(y + half, top), sp(y - half, top)], id, 'POSTS');
+      outline(side, [sp(y - half, baseAt(x,y)), sp(y + half, baseAt(x,y)), sp(y + half, top), sp(y - half, top)], id, 'POSTS');
       outline(side, [sp(y - depth, top - ht), sp(y + depth, top - ht), sp(y + depth, top), sp(y - depth, top)], id + '-HEADER', 'BEAMS');
     });
   }
@@ -386,10 +387,11 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
     const treatment=wallTreatment(project,run.id),openView=wallOpenView(project,run.id);
     layout.pieces.forEach((p,j)=>{const start=station(p.from),end=station(p.to),id='E-SCREEN-'+run.id.toUpperCase()+'-'+(j+1);partIds.push(id);
       outline(sheet,[pt(start,0),pt(end,0),pt(end,p.topTo-height),pt(start,p.topFrom-height)],id,'RIMS');
-      const style=dolceScreenStyleSetout(end-start,openView,treatment,wallChairRail(project,run.id));
+      const style=dolceScreenStyleSetout(end-start,openView,treatment,wallChairRail(project,run.id),wallKickHeightFt(project,run.id));
       const profile=planDolceScreenProfile({...p,bottomFt:height,topFromFt:p.topFrom,topToFt:p.topTo,openView,interiorUprights:p.uprights,screenBottomOffsetFt:style.kickHeightFt});
       profile?.mullions.forEach(m=>line(sheet,pt(start+m.alongFt,0),pt(start+m.alongFt,m.topFt-height),'RIMS',1.2));
-      if(style.railHeightFt>0)line(sheet,pt(start,style.railHeightFt),pt(end,style.railHeightFt),'RAILING');
+      const railHeight=treatment==='integrated-kick'?profile?.screenBottomOffsetFt??0:style.railHeightFt;
+      if(railHeight>0)line(sheet,pt(start,railHeight),pt(end,railHeight),'RAILING');
       for(const s of style.picketStationsFt)line(sheet,pt(start+s,.11),pt(start+s,2.99),'RAILING');
     });
     for(const opening of layout.entries){
@@ -439,7 +441,7 @@ export function buildEnclosureConstructionSheets(values: Values, source?: Consul
       '2 x 6 in outside', 'Modeled truss envelope. Confirm end cuts and attachment with supplier.']);
   });
   for(const truss of gableTrusses)register.push([truss.id,'Proposed ridge-to-eave 2 x 6 truss',ft(truss.lengthFt)+' slope length','Y '+ft(truss.rear[2]),'Manufacturer connection and cut schedule required.']);
-  for(const c of cover.corners)register.push([c.id,c.kind==='screen'?'2 x 2-7/8 corner frame':'Elite corner framing envelope','X '+ft(c.center[0])+' / Y '+ft(c.center[1]),ft(c.topY-c.bottomY),'One of two corner members; verify receiver details.']);
+  for(const c of cover.corners)register.push([c.id,c.kind==='screen'?'2 x 2-7/8 corner frame':c.sku?'Elite corner '+c.sku:'Custom Elite corner','X '+ft(c.center[0])+' / Y '+ft(c.center[1]),ft(c.topY-c.bottomY),c.sku?'90-degree factory corner':c.kind==='screen'?'Paired screen corner':'Custom return']);
   for(const r of cover.screenRuns)register.push(['E-SCREEN-'+r.id.toUpperCase(),'Screen wall / '+wallTreatment(project,r.id),ft(Math.hypot(r.to[0]-r.from[0],r.to[1]-r.from[1]))+' clear run',ft(r.topFrom-height)+' / '+ft(r.topTo-height),'Modeled setout; confirm manufacturer deductions.']);
   ceiling.forEach((f, i) => register.push(['E-L' + String(i + 1).padStart(2, '0'), f.category + (f.hasLight ? ' + light' : ''),
     'X ' + ft(f.position[0]) + ' / Y ' + ft(f.position[2]), 'Z ' + ft(f.position[1]), f.label]));

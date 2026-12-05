@@ -95,14 +95,14 @@ assert.equal(rail.railingColor,'dark-bronze');assert.equal(rail.railingInfill,'h
 assert.equal(rail.railingPostTermination,'flush-drink');assert.equal(rail.railingPostCap,'none');
 assert.equal(rail.railingSystem,'timbertech-ire');assert.equal(rail.railingTopProfile,'drink');
 assert.equal(changeRailingFinishStyle(rail,'tt-ire-drink'),rail);
-assert.ok(categories({...withStairs,values:rail}).includes('drink-rail'));
+assert.ok(!categories({...withStairs,values:rail}).includes('drink-rail'),'Drink board now lives in Railing tab');
 rail=changeRailingFinishStyle(rail,'tt-statement');
 assert.equal(rail.railingColor,'white');assert.equal(rail.railingInfill,'square-white');
 assert.equal(rail.railingPostTermination,'at-top');assert.equal(rail.railingPostCap,'standard');
 assert.equal(rail.drinkRail,false);assert.equal(rail.railingSystem,'standard');
 assert.ok(!categories({...withStairs,values:rail}).includes('drink-rail'));
 const wood=changeRailingFinishStyle(rail,'sns-wood-pickets');
-assert.equal(wood.railingType,'wood');assert.equal(wood.spindleType,'wood-pickets');
+assert.equal(wood.railingType,'wood');assert.equal(wood.spindleType,'wood');
 assert.equal(changeRailingFinishStyle(wood,'unknown'),wood);
 const litCap=changePostCapLighting({...rail,railingVisualId:'tt-ire-modern',railingPostCap:'lantern'},'tt-ire-post-cap');
 assert.equal(litCap.railingPostCap,'standard');assert.equal(litCap.lightingPostCapFixture,'tt-ire-post-cap');
@@ -119,8 +119,8 @@ for(const styleId of ['sns-wood-pickets','sns-wood-round','tt-ire-modern','tt-pr
   const legacyDrink={...changeRailingFinishStyle(withStairs.values,styleId),drinkRail:true,
     drinkRailMaterial:savedDrinkBoard,railingPostTermination:'above-top',railingPostCap:'lantern'};
   const saved=JSON.stringify(legacyDrink);
-  assert.ok(categories({...withStairs,values:legacyDrink}).includes('drink-rail'),
-    'Keep the saved drink rail visible instead of silently dropping its scope');
+  assert.ok(!categories({...withStairs,values:legacyDrink}).includes('drink-rail'),
+    'Saved drink rail uses the single Railing tab');
   const finish=getBoardFinishState(legacyDrink,'drink-rail');
   assert.equal(finish.value,savedDrinkBoard);assert.equal(finish.resolved,savedDrinkBoard);
   assert.match(finish.unavailableReason,/preview is unavailable/);
@@ -189,7 +189,7 @@ const concrete={...base,values:{...base.values,siteConcreteAreas:JSON.stringify(
 ])}};
 assert.ok(categories(concrete).includes('concrete'));
 assert.deepEqual(getFinishDockTabs(concrete).filter(tab=>tab.category==='concrete').map(tab=>[tab.label,tab.mode]),
-  [['Concrete style','style'],['Concrete color','color'],['Concrete borders','border']]);
+  [['Concrete','style']],'Style, color, border and border color share one top-level concrete tab');
 assert.ok(categories({...base,values:{...base.values,lightingDeckFixture:'tt-in-deck'}}).includes('add-ons'));
 assert.ok(categories({...base,values:{...base.values,patioFanCount:1}}).includes('add-ons'));
 assert.equal(getOverheadAddonFinish(base.values,'fan'),'',
@@ -224,7 +224,7 @@ assert.ok(markup.includes(a.swatch.replace(/&/g,'&amp;')),'Render real catalog s
 
 // Exercise the actual board panel in server rendering, selecting its initial
 // active tab through the hook boundary without changing production defaults.
-function drinkPanelMarkup(values,activeTab='drink-rail',modes={}){
+function drinkPanelMarkup(values,activeTab='railing-style',modes={}){
   const useState=React.useState;
   React.useState=initial=>useState(initial==='deck'?activeTab:initial&&typeof initial==='object'&&!Array.isArray(initial)?{...initial,...modes}:initial);
   try{return renderToStaticMarkup(React.createElement(ConsultationFinishDock,{
@@ -234,15 +234,11 @@ function drinkPanelMarkup(values,activeTab='drink-rail',modes={}){
 const legacyPanelValues={...wood,drinkRail:true,drinkRailMaterial:savedDrinkBoard,
   railingPostTermination:'above-top',railingPostCap:'lantern'};
 const unavailableMarkup=drinkPanelMarkup(legacyPanelValues);
-const unavailableCards=unavailableMarkup.match(/<button\b[^>]*class="finish-dock-choice[^>]*>[\s\S]*?<\/button>/g)||[];
-assert.ok(unavailableCards.length>1,'Render the preserved selection and available catalog references');
-assert.ok(unavailableCards.every(card=>/ disabled=""/.test(card)),
-  'Every board choice is disabled when the saved railing has no drink-board preview');
 assert.ok(unavailableMarkup.includes('Your saved drink rail is kept.'));
-assert.ok(unavailableMarkup.includes('Choose railing style'),'Offer an explicit next action');
+assert.ok(unavailableMarkup.includes('Choose a Drink Rail style'),'Offer an explicit next action');
 assert.equal(legacyPanelValues.railingPostCap,'lantern');
 assert.equal(legacyPanelValues.railingPostTermination,'above-top');
-const availableMarkup=drinkPanelMarkup(changeRailingFinishStyle(legacyPanelValues,'tt-ire-drink'));
+const availableMarkup=drinkPanelMarkup(changeRailingFinishStyle(legacyPanelValues,'tt-ire-drink'),'railing-style',{railing:'drink'});
 const availableCards=availableMarkup.match(/<button\b[^>]*class="finish-dock-choice[^>]*>[\s\S]*?<\/button>/g)||[];
 assert.ok(availableCards.length>1&&availableCards.every(card=>!/ disabled=""/.test(card)),
   'Deliberately selecting a supported drink style restores working finish choices');
@@ -250,7 +246,7 @@ assert.ok(!availableMarkup.includes('Your saved drink rail is kept.'));
 // Older designs have type/profile fields but no catalog ID. The selected
 // style and color options must agree with the already-rendered railing.
 for(const [legacyValues,expectedId] of [
-  [legacyWoodProfile,'sns-wood-round'],
+  [legacyWoodProfile,'sns-wood-pickets'],
   [{...legacyDrinkProfile,railingType:'vinyl-composite'},'tt-statement'],
   [legacyDrinkProfile,'tt-ire-drink'],
 ]){

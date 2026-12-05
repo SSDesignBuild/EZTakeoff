@@ -13,8 +13,10 @@ export interface StairPlanFootprint {
 
 /** The plan uses the same outward frame and run as the rendered stair assembly. */
 export function planStairFootprints(model: DeckModel): StairPlanFootprint[] {
-  if (model.stairRunFt <= 0 || model.stairTreadsPerRun <= 0) return [];
   return model.stairPlacements.flatMap((placement, index) => {
+    const run=placement.destination?.runFt??model.stairRunFt;
+    const treads=placement.destination?.treads??model.stairTreadsPerRun;
+    if(run<=0||treads<=0)return [];
     const frame = stairFlightFrame(model, placement, [0, 0]);
     if (!frame) return [];
     const at = (cross: number, run: number): DeckPoint => ({
@@ -22,12 +24,11 @@ export function planStairFootprints(model: DeckModel): StairPlanFootprint[] {
       y: frame.originZ - Math.sin(frame.yaw) * cross + frame.outwardZ * run,
     });
     const left = -frame.widthFt / 2, right = frame.widthFt / 2;
-    const run = model.stairRunFt;
     return [{
       sourceIndex: placement.sourceIndex ?? index,
       corners: [at(left, 0), at(right, 0), at(right, run), at(left, run)],
-      treads: Array.from({length: model.stairTreadsPerRun}, (_, step) => {
-        const station = run * (step + 1) / model.stairTreadsPerRun;
+      treads: Array.from({length:treads}, (_, step) => {
+        const station = run * (step + 1) / treads;
         return [at(left, station), at(right, station)] as [DeckPoint, DeckPoint];
       }),
       sides: [

@@ -8,8 +8,8 @@ import { buildDeckModel } from '../lib/deckModel';
 import { planSiteConcrete } from '../lib/siteConcrete';
 import { readWoodRoof } from '../lib/woodRoofModel';
 import { studioWoodEnabled, planStudioWoodRoof } from '../lib/studioWoodRoof';
-import { WoodRoofControls, WoodUpperOpeningCards } from './WoodRoofControls';
-import { measuredWoodWallRuns, readWoodCoordination } from '../lib/woodRoofCoordination';
+import { WoodRoofControls, WoodUpperOpeningCards, WoodRoomSetbackControls } from './WoodRoofControls';
+import { measuredWoodWallRuns, readWoodCoordination, woodScreenFabric } from '../lib/woodRoofCoordination';
 import { RoomActions, RoomHeader, RoomSettingsCarousel, RoomSettingsGroup, type RoomSaveState } from './RoomConfiguration';
 import { woodRoomRetainsDeckRailing } from '../lib/woodRoofCoordination';
 
@@ -46,12 +46,23 @@ export function StudioWoodRoofControls({ project, onChange, view = 'roof', onEdi
     const projectGroups=<WoodRoofControls values={review?.values??values} model={model}
       onValuesChange={updateValues} studio studioView="room" hideEnclosureChoice/>;
     const settingsCards=<>
+      <RoomSettingsGroup title="Room footprint" icon="enclosure">
+        <WoodRoomSetbackControls values={values} onValuesChange={updateValues}/>
+      </RoomSettingsGroup>
       {config.base==='deck'&&<RoomSettingsGroup title="Deck railing" icon="rail">
         <label>Railing along room walls<select data-wood-field="woodRoomDeckRailing" value={woodRoomRetainsDeckRailing(values)?'keep':'hide'}
           onChange={event=>set('woodRoomDeckRailing',event.target.value)}>
           <option value="keep">Keep deck railing</option><option value="hide">Remove along enclosed walls</option>
         </select></label>
         {onEditRailing&&<button type="button" className="ghost-btn" onClick={onEditRailing}>Edit deck railing sides</button>}
+      </RoomSettingsGroup>}
+      {config.enclosure==='screen'&&<RoomSettingsGroup title="Screen fabric" icon="enclosure">
+        <label>Screen fabric<select data-wood-field="woodScreenFabric" value={woodScreenFabric(values)}
+          onChange={event=>set('woodScreenFabric',event.target.value)}>
+          <option value="tuff">Tuff screen · included</option>
+          <option value="suntex-80">Suntex 80 · upgrade</option>
+          <option value="suntex-90">Suntex 90 · upgrade</option>
+        </select></label>
       </RoomSettingsGroup>}
       <WoodUpperOpeningCards model={model} onValuesChange={updateValues}/>
     </>;

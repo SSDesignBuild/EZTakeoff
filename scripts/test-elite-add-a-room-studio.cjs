@@ -51,6 +51,8 @@ const allWindows=createSunroomSection(0,{width:8,height:9,doorType:'none',
 const openings=geom.sunroomWindowOpenings(allWindows);
 assert.ok(openings.some(o=>o.zone==='main'&&o.style==='double-horizontal-sliders'));
 assert.ok(openings.some(o=>o.zone==='kick'&&o.style==='picture-window'));
+assert.deepEqual(geom.sunroomWindowOpenings({...allWindows,kickSection:'window'}),openings,
+ 'Saved legacy picture-window kick sections resolve to the same fixed glazing geometry');
 assert.ok(openings.some(o=>o.zone==='transom'&&o.style==='picture-window'));
 assert.ok(openings.every(o=>o.end>o.start&&o.bottomFt<Math.min(o.topLeftFt,o.topRightFt)));
 const admin=calculateEstimate('sunrooms',{roomSystem:'3-thermal',
@@ -88,6 +90,17 @@ const selected=updateConsultation(project,{coverScreenStyle:'elite-add-a-room',
 }});
 const wall={...measured,widthFt:20};
 const estimate=studio.eliteSunroomTakeoff(selected,[wall]);
+const sideWall={...measured,id:'left',from:[0,0],to:[0,10],widthFt:10,
+ topFrom:9.3,topTo:9.3};
+const mixedFinishes=updateConsultation(project,{coverScreenStyle:'elite-add-a-room',coverFamily:'Moderno',
+ eliteSunroom:{...settings,wallFinishes:{front:{framingColor:'bronze',panelColor:'clay',windowColor:'wheat'},
+   left:{framingColor:'white',panelColor:'white',windowColor:'white'}}}});
+assert.equal(studio.eliteWallSettings(studio.currentEliteSunroomSettings(mixedFinishes),'front').framingColor,'bronze');
+assert.equal(studio.eliteWallSettings(studio.currentEliteSunroomSettings(mixedFinishes),'left').framingColor,'white');
+const mixedTakeoff=studio.eliteSunroomTakeoff(mixedFinishes,[wall,sideWall]);
+assert.ok(mixedTakeoff.estimate.materials.some(row=>row.color==='bronze')&&
+ mixedTakeoff.estimate.materials.some(row=>row.color==='white'),
+ 'Selected-wall Elite finish changes must produce separately colored supplier rows');
 const input={...estimate.values};
 const again=calculateEstimate('sunrooms',input);
 assert.deepEqual(estimate.estimate.materials,again.materials,
@@ -143,6 +156,7 @@ assert.ok(render.includes('index===0')&&render.includes('index===total-1')&&
  'Only exterior ends may receive Renaissance wall receivers; interior section joins share one H');
 const ui=source('src/components/EliteSunroomStudioOptions.tsx');
 const adminEditor=source('src/components/SunroomSectionEditor.tsx');
+assert.equal(adminEditor.includes('Picture window (legacy)'),false,'Do not present duplicate fixed picture-window choices');
 assert.ok(ui.includes('<SunroomSectionEditor')&&ui.includes('onValuesChange={editWall}'));
 for(const marker of ['double-horizontal-sliders','vertical-sliders','casement',
  '<option value="picture-window">','doorWidthIn','doorHinge'])assert.ok(adminEditor.includes(marker));

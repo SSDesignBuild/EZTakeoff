@@ -3,7 +3,7 @@ import type { ScreenDoorWall } from '../../lib/pcaScreenDoorGeometry';
 import { Block } from './Primitives';
 import { RenaissanceShadeTube } from './RenaissanceExtrusions';
 import {
-  planRenaissancePrivacyInfill,planWoodSlatPrivacy,
+  planRenaissancePrivacyInfill,planTcAluminumSlatPrivacy,planWoodSlatPrivacy,
   PRIVACY_RECEIVER_OUTSIDE_IN,PRIVACY_RECEIVER_DEPTH_IN,PRIVACY_RECEIVER_WALL_IN,
   PRIVACY_SPACER_HEIGHT_IN,PRIVACY_SPACER_DEPTH_IN,type PrivacyWallClearGapIn,
 } from '../../lib/renaissancePrivacyWallGeometry';
@@ -64,4 +64,21 @@ export function RenaissancePrivacyWall3D({id,from,to,bottom,topFrom,topTo,gapIn,
 export function WoodSlatPrivacy3D({run,deckY,gapIn,extent,postSize,bayFt}:{run:Parameters<typeof planWoodSlatPrivacy>[0];deckY:number;gapIn:PrivacyWallClearGapIn;extent?:Parameters<typeof planWoodSlatPrivacy>[3];postSize?:'4x4'|'6x6';bayFt?:number}){
  const p=planWoodSlatPrivacy(run,deckY,gapIn,extent,postSize,bayFt);if(!p)return null;const angle=-Math.atan2(run.to[1]-run.from[1],run.to[0]-run.from[0]);
  return <group name="wood-slat-privacy-dimensional-review">{p.posts.map(s=><group key={s.id} position={[s.point[0],deckY+s.heightFt/2,s.point[1]]} rotation={[0,angle,0]}><Block position={[0,0,0]} size={[p.widthFt,s.heightFt,p.widthFt]} color="#b39369"/></group>)}{p.slats.map(s=><group key={s.id} position={[(s.from[0]+s.to[0])/2,s.centerY,(s.from[1]+s.to[1])/2]} rotation={[0,angle,0]}><Block position={[0,0,0]} size={[s.lengthFt,p.faceFt,p.thicknessFt]} color="#ba9b76"/></group>)}</group>;
+}
+
+/** Distinct horizontal 1x5 slat silhouette; no unverified T&C stock or anchor BOM. */
+export function TcAluminumSlatPrivacy3D({id,from,to,bottom,topFrom,topTo,gapIn,color}:{
+ id:ScreenDoorWall;from:P2;to:P2;bottom:number;topFrom:number;topTo:number;
+ gapIn:2|4|6;color:string;
+}){
+ const layout=planTcAluminumSlatPrivacy({from,to,bottom,topFrom,topTo},gapIn);
+ if(!layout)return null;
+ const angle=-Math.atan2(to[1]-from[1],to[0]-from[0]);
+ return <group name={'tc-aluminum-1x5-privacy-'+id}>
+  {layout.courses.map((y,index)=><group key={index}
+    position={[(from[0]+to[0])/2,y,(from[1]+to[1])/2]} rotation={[0,angle,0]}>
+    <Block position={[0,0,0]} size={[layout.length,layout.faceFt,layout.depthFt]}
+      color={color} metalness={.18} roughness={.5}/>
+  </group>)}
+ </group>;
 }

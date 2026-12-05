@@ -9,6 +9,7 @@ import { ELITE_PRIME_DOOR_HEIGHT_FT } from './elitePrimeDoorGeometry';
 
 export type EliteSunroomFinish='white'|'wheat'|'clay'|'bronze';
 export type EliteSystem='3-thermal'|'2-nonthermal';
+export type EliteWallFinishes={framingColor:EliteSunroomFinish;panelColor:EliteSunroomFinish;windowColor:EliteSunroomFinish};
 export interface EliteSunroomSettings{
  roomSystem:EliteSystem;
  framingColor:EliteSunroomFinish;
@@ -20,6 +21,7 @@ export interface EliteSunroomSettings{
  // optional full-new-structure workflow.
  buildMode:'existing-structure';
  walls:Partial<Record<CoverWallSide,string>>;
+ wallFinishes?:Partial<Record<CoverWallSide,Partial<EliteWallFinishes>>>;
 }
 const adminSunroom=SERVICES.find(service=>service.slug==='sunrooms');
 export function defaultEliteSunroomSettings():EliteSunroomSettings{
@@ -29,16 +31,25 @@ export function defaultEliteSunroomSettings():EliteSunroomSettings{
   framingColor:(d?.framingColor??'white') as EliteSunroomFinish,
   panelColor:(d?.panelColor??'white') as EliteSunroomFinish,
   windowColor:(d?.windowColor??'white') as EliteSunroomFinish,
-  glassType:'clear-insulated',buildMode:'existing-structure',walls:{},
+  glassType:'clear-insulated',buildMode:'existing-structure',walls:{},wallFinishes:{},
  };
 }
 export function currentEliteSunroomSettings(project:ConsultationProject):EliteSunroomSettings{
  const defaults=defaultEliteSunroomSettings(),saved=project.eliteSunroom;
  return {...defaults,...saved,buildMode:'existing-structure',
-  glassType:'clear-insulated',walls:{...saved?.walls}};
+  glassType:'clear-insulated',walls:{...saved?.walls},wallFinishes:{...saved?.wallFinishes}};
+}
+/** A selected wall inherits the room finish until it is explicitly changed. */
+export function eliteWallSettings(settings:EliteSunroomSettings,id:CoverWallSide):EliteSunroomSettings{
+ return {...settings,...settings.wallFinishes?.[id]};
 }
 const roundFt=(ft:number)=>Math.round(ft*1000)/1000;
 const lerp=(a:number,b:number,t:number)=>a+(b-a)*t;
+export function eliteDoorExceedsRoof(section:SunroomSectionConfig):boolean{
+ const door=sunroomDoorRect(section);
+ return !!door&&Math.min(sunroomRoofTopFtAt(section,door.start),
+  sunroomRoofTopFtAt(section,door.end))<ELITE_PRIME_DOOR_HEIGHT_FT+.05;
+}
 /**
  * In Admin Sunrooms a SECTION is the entire physical opening between posts
  * (e.g. a single 11'6" side). Uprights partition that ONE opening into
@@ -70,7 +81,7 @@ export function makeDefaultEliteWallSections(run:RenaissanceWallMeasure):Sunroom
  const uprights=Math.max(0,glazingBays-(includeDoor?2:1));
  return [createSunroomSection(0,{
    id:'elite-'+run.id+'-opening-1',
-   label:run.id+' opening',width:roundFt(available),height:roundFt(upper),
+   label:run.id+' opening',width:roundFt(available),widthSource:'measured',height:roundFt(upper),
    uprights,mainSection:'horizontal-sliders',
    kickSection:'insulated',kickHeight,
    transomType:hasTransom?'picture-window':'none',
@@ -111,7 +122,13 @@ export function copyEliteSectionStyle(source:SunroomSectionConfig,target:Sunroom
 export function eliteWallSections(project:ConsultationProject,run:RenaissanceWallMeasure):SunroomSectionConfig[]{
  const raw=project.eliteSunroom?.walls?.[run.id];
  const saved=typeof raw==='string'&&raw.trim()?parseSunroomSections(raw,0):makeDefaultEliteWallSections(run);
- const sections=run.receiverSurfaces?saved.map(s=>({...s,...run.receiverSurfaces})):saved;
+ // Earlier Studio defaults did not save widthSource. Their generated opening
+ // ID is the only provenance available, so follow the current seated posts.
+ // Explicit custom widths and legacy multi-section layouts remain unchanged.
+ const measured=saved.length===1&&saved[0].widthSource!=='custom'&&
+   (saved[0].widthSource==='measured'||saved[0].id==='elite-'+run.id+'-opening-1');
+ const fitted=measured?[{...saved[0],width:roundFt(run.widthFt),widthSource:'measured' as const}]:saved;
+ const sections=run.receiverSurfaces?fitted.map(s=>({...s,...run.receiverSurfaces})):fitted;
  if(sections.length!==1||run.stairCentersFt?.length!==1)return sections;
  const center=run.stairCentersFt[0],s=sections[0];
  if(Math.abs(s.width-run.widthFt)>.065)return sections;
@@ -155,9 +172,7 @@ export function eliteWallDimensionWarnings(run:RenaissanceWallMeasure,
     'set the left/right transom rise above the common horizontal window head.');
   if(!Number.isFinite(section.width)||section.width<.5||section.height<6)
    warnings.push(run.id+' / '+section.label+': incomplete or invalid width/height.');
-  const door=sunroomDoorRect(section);
-  if(door&&Math.min(sunroomRoofTopFtAt(section,door.start),
-     sunroomRoofTopFtAt(section,door.end))<ELITE_PRIME_DOOR_HEIGHT_FT+.05)
+  if(eliteDoorExceedsRoof(section))
    warnings.push(run.id+' / '+section.label+
     ': door head exceeds the measured roof opening. Increase the cover clearance '+
     'or remove the door before rendering/quoting this wall.');
@@ -193,7 +208,26 @@ export function eliteSunroomTakeoff(project:ConsultationProject,runs:readonly Re
   buildMode:'existing-structure',
   sunroomSections:JSON.stringify(list),
  };
- return {values,sections:list,estimate:calculateEstimate('sunrooms',values),
+ const groups=new Map<string,{finishes:EliteWallFinishes;sections:SunroomSectionConfig[]}>();
+ for(const run of runs){
+  const finishes=eliteWallSettings(settings,run.id);
+  const colors={framingColor:finishes.framingColor,panelColor:finishes.panelColor,windowColor:finishes.windowColor};
+  const key=JSON.stringify(colors),group=groups.get(key)??{finishes:colors,sections:[]};
+  group.sections.push(...eliteWallSections(project,run).map((section,i)=>({
+   ...section,id:run.id+'-'+section.id,label:run.id+' / '+(i+1),
+  })));
+  groups.set(key,group);
+ }
+ const calculated=[...groups.values()].map(group=>calculateEstimate('sunrooms',{
+  ...values,...group.finishes,sunroomSections:JSON.stringify(group.sections),
+ }));
+ const estimate=calculated.length===1?calculated[0]:{
+  summary:calculated.flatMap(result=>result.summary),
+  materials:calculated.flatMap(result=>result.materials),
+  orderNotes:calculated.flatMap(result=>result.orderNotes),
+  validationIssues:calculated.flatMap(result=>result.validationIssues??[]),
+ };
+ return {values,sections:list,estimate:estimate??calculateEstimate('sunrooms',values),
   dimensionWarnings:runs.flatMap(run=>eliteWallDimensionWarnings(
    run,eliteWallSections(project,run)))};
 }

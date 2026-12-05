@@ -306,3 +306,7 @@ button:disabled {cursor:not-allowed;}
   .shell.shell-top-tabs .topbar-mode-actions :is(.small-btn,.theme-toggle) {font-size:12px;line-height:1.2;min-height:44px;padding:6px 9px;}
   .consultations-banner h2 {line-height:1.12;}
 }
+
+.workspace-login{min-height:100dvh;display:grid;place-items:center;padding:1rem;background:var(--bg,#101617)}
+.workspace-login>section{width:min(100%,25rem);border:1px solid var(--border,#425050);border-radius:16px;padding:1.5rem;background:var(--panel,#202929)}
+.workspace-login h1{font-size:1.55rem;margin:1.4rem 0}.workspace-login .consultation-form-two{display:grid;grid-template-columns:1fr;gap:.75rem}.workspace-login a{display:inline-flex;text-decoration:none}

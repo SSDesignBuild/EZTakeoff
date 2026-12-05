@@ -6,6 +6,8 @@ import type { DeckModel } from '../../lib/deckModel';
 import type { ConsultationProject } from '../../lib/consultationProject';
 import type { ConstructionPart,ConstructionConnection } from '../../lib/constructionAssembly';
 import { buildConstructionSkirting } from '../../lib/constructionSkirting';
+import { buildDeckSkirting,type SkirtSide } from '../../lib/deckSkirting';
+import { framingDepthFt } from '../../lib/constructionFraming';
 import { Block,type P2 } from './Primitives';
 
 /** The source polygon is the actual cut face. Two ordered profile faces
@@ -75,12 +77,89 @@ function GateHardware({connection,parts,center}:{connection:ConstructionConnecti
    </group>}
  </group>;
 }
+function latticeTexture(vinyl:boolean){
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=128;
+ const context=canvas.getContext('2d');
+ if(context){
+  const colors=vinyl?['#e5e8e7','#f8faf9']:['#8d6943','#ba976c'];
+  for(const [angle,color] of [[1,colors[0]],[-1,colors[1]]] as const){
+   context.strokeStyle=color;context.lineWidth=13;
+   for(let shift=-256;shift<=256;shift+=64){
+    context.beginPath();
+    context.moveTo(shift,angle===1?0:128);
+    context.lineTo(shift+128,angle===1?128:0);
+    context.stroke();
+   }
+  }
+ }
+ const texture=new THREE.CanvasTexture(canvas);texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+ texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;return texture;
+}
+function LatticePanel({name,points,uv,texture,vinyl}:{
+ name:string;points:[number,number,number][];uv:number[];texture:THREE.Texture;vinyl:boolean;
+}){
+ const geometry=useMemo(()=>{
+  const built=new THREE.BufferGeometry();
+  built.setAttribute('position',new THREE.Float32BufferAttribute(points.flat(),3));
+  built.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  built.setIndex([0,1,2,0,2,3]);built.computeVertexNormals();return built;
+ },[points,uv]);
+ useEffect(()=>()=>geometry.dispose(),[geometry]);
+ return <mesh name={name} geometry={geometry} castShadow receiveShadow>
+  <meshStandardMaterial map={texture} transparent alphaTest={.45} side={THREE.DoubleSide}
+   roughness={vinyl?.58:.85} metalness={0}/>
+ </mesh>;
+}
+/** Open-weave lattice follows each measured grade and leaves access holes open.
+ * The transparent crossed-strip surface is a finish visual, not a supplier BOM. */
+function LatticeSkirting3D({model,center,height,values,lowerTier}:{
+ model:DeckModel;center:P2;height:number;values:ConsultationProject['values'];lowerTier:boolean;
+}){
+ const plan=useMemo(()=>buildDeckSkirting(model.edgeSegments,model.exposedSegments,height,
+  framingDepthFt(model.joistSize)*12,values,lowerTier?'lower':''),[model,height,values,lowerTier]);
+ const vinyl=plan.options.material==='lattice-vinyl';
+ const texture=useMemo(()=>latticeTexture(vinyl),[vinyl]);
+ useEffect(()=>()=>texture.dispose(),[texture]);
+ const topY=height-framingDepthFt(model.joistSize)-model.deckBoardThicknessFt;
+ const spans=(side:SkirtSide)=>{
+  const result:{start:number;end:number}[]=[];
+  let start=0;
+  for(const opening of side.openings){
+   if(opening.offset>start+.001)result.push({start,end:opening.offset});
+   start=Math.max(start,opening.offset+opening.width);
+  }
+  if(start<side.lengthFt-.001)result.push({start,end:side.lengthFt});
+  return result;
+ };
+ if(!plan.enabled||!plan.sides.length)return null;
+ return <group name={vinyl?'vinyl-lattice-skirting':'wood-lattice-skirting'}>
+  {plan.sides.flatMap(side=>{
+   const edge=model.edgeSegments.find(item=>item.index===side.edgeIndex);
+   if(!edge)return [];
+   const ux=(edge.end.x-edge.start.x)/edge.length,uz=(edge.end.y-edge.start.y)/edge.length;
+   const at=(station:number,y:number):[number,number,number]=>[
+    edge.start.x+ux*station-center[0],y,edge.start.y+uz*station-center[1]];
+   const bottom=(station:number)=>topY-side.startHeightFt-
+    (side.endHeightFt-side.startHeightFt)*station/side.lengthFt;
+   return spans(side).map(({start,end},index)=>{
+    const points=[at(start,topY),at(end,topY),at(end,bottom(end)),at(start,bottom(start))];
+    const uv=[start*2,topY*2,end*2,topY*2,end*2,bottom(end)*2,start*2,bottom(start)*2];
+    return <LatticePanel key={side.edgeIndex+'-'+index} name={'lattice-panel-'+side.edgeIndex+'-'+index}
+      points={points} uv={uv} texture={texture} vinyl={vinyl}/>;
+   });
+  })}
+ </group>;
+}
 export function DeckSkirting3D({model,center,height,values,texture,lowerTier=false}:{
  model:DeckModel;center:P2;height:number;lowerTier?:boolean;
  values:ConsultationProject['values'];texture:THREE.Texture|null;
 }){
- const assembly=useMemo(()=>buildConstructionSkirting({id:lowerTier?'L':'M',label:lowerTier?'Lower deck':'Main deck',
-  deck:model,heightFt:height,values}),[model,height,values,lowerTier]);
+ const selected=String(values[lowerTier?'lowerSkirtingMaterial':'skirtingMaterial']??'kdat');
+ const assembly=useMemo(()=>selected.startsWith('lattice-')?{parts:[],connections:[]}:
+  buildConstructionSkirting({id:lowerTier?'L':'M',label:lowerTier?'Lower deck':'Main deck',
+   deck:model,heightFt:height,values}),[model,height,values,lowerTier,selected]);
+ if(selected==='lattice-wood'||selected==='lattice-vinyl')return <LatticeSkirting3D
+   model={model} center={center} height={height} values={values} lowerTier={lowerTier}/>;
  if(!assembly.parts.length)return null;
  const partMap=new Map(assembly.parts.map(part=>[part.id,part]));
  return <group name="exact-deck-and-stair-skirting-from-construction-parts">

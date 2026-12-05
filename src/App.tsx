@@ -1,7 +1,7 @@
+import {WorkspaceAccess,WorkspaceSignOut} from './components/WorkspaceAccess';
 import {ClientReviewPage} from './components/ClientReviewPage';
-import {StaffInvitation} from './components/StaffInvitation';
 import {ConstructionPreferencesDialog} from './components/ConstructionPreferencesDialog';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import { ServiceWorkspacePage } from './pages/ServiceWorkspacePage';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -27,11 +27,23 @@ function WorkspaceChooser(){
   </div>;
 }
 
+function LegacyStaffInvitationNotice(){
+  useEffect(()=>{window.history.replaceState(window.history.state,'','/staff/invite');},[]);
+  return <main className="workspace-login"><section><EZTakeoffLogo decorative wordmark/>
+    <h1>Use your S&amp;S account</h1>
+    <p>Earlier staff invitations used a separate account. That sign-in has been retired from EZTakeoff. Existing library records remain in the private archive for administrator-assisted recovery.</p>
+    <Link className="primary-btn" to="/">Continue to EZTakeoff</Link>
+  </section></main>;
+}
+
 export default function App() {
   const location=useLocation();
   const onSales=location.pathname.startsWith('/consultation');
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [menu,setMenu]=useState<'workspace'|'actions'|null>(null);
+  const menuRef=useRef<HTMLDivElement>(null);
+  const workspaceMenuTrigger=useRef<HTMLButtonElement>(null);
+  const settingsMenuTrigger=useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     return window.localStorage.getItem('sns-workspace-theme') === 'light' ? 'light' : 'dark';
   });
@@ -42,29 +54,43 @@ export default function App() {
     window.localStorage.setItem('sns-workspace-theme', theme);
   }, [theme]);
   useEffect(() => {setMenu(null);}, [location.pathname]);
+  useEffect(()=>{
+    if(!menu)return;
+    const dismiss=(event:Event)=>{
+      const target=event.target;
+      if(!(target instanceof Node)||menuRef.current?.contains(target)||
+        workspaceMenuTrigger.current?.contains(target)||settingsMenuTrigger.current?.contains(target))return;
+      setMenu(null);
+    };
+    document.addEventListener('pointerdown',dismiss);
+    document.addEventListener('focusin',dismiss);
+    return ()=>{
+      document.removeEventListener('pointerdown',dismiss);
+      document.removeEventListener('focusin',dismiss);
+    };
+  },[menu]);
 
+  if(location.pathname==='/quote-review')return <ClientReviewPage estimator/>;
   if(location.pathname==='/review')return <ClientReviewPage/>;
-  if(location.pathname==='/staff/invite')return <StaffInvitation/>;
+  if(location.pathname==='/staff/invite')return <LegacyStaffInvitationNotice/>;
   return (
-    <div className={'shell workspace-app'+(onSales?' shell--studio':'')}>
+    <WorkspaceAccess><div className={'shell workspace-app'+(onSales?' shell--studio':'')}>
       <a href="#workspace-content" className="workspace-skip">Skip to workspace</a>
       <header className="workspace-header" onKeyDown={event=>{if(event.key==='Escape')setMenu(null);}}>
-        <button type="button" className="workspace-icon-button" aria-label="Workspace menu" aria-expanded={menu==='workspace'}
+        <button ref={workspaceMenuTrigger} type="button" className="workspace-icon-button" aria-label="Workspace menu" aria-expanded={menu==='workspace'}
           onClick={()=>setMenu(current=>current==='workspace'?null:'workspace')}><WorkspaceIcon name="menu"/></button>
         <Link className="workspace-wordmark ez-brand-home" to="/" aria-label="EZTakeoff home">
           <EZTakeoffLogo decorative wordmark/>
         </Link>
-        <Link className="workspace-icon-button" to={(onSales?location.pathname+location.search:'/consultation')+'#studio-sync'}
-          aria-label="Save and sync"><WorkspaceIcon name="cloud"/></Link>
-        <button type="button" className="workspace-icon-button" aria-label="Workspace settings" aria-expanded={menu==='actions'}
+        <button ref={settingsMenuTrigger} type="button" className="workspace-icon-button" aria-label="Workspace settings" aria-expanded={menu==='actions'}
           onClick={()=>setMenu(current=>current==='actions'?null:'actions')}><WorkspaceIcon name="more"/></button>
-        {menu&&<div className={'workspace-header-menu workspace-header-menu--'+menu}>
+        {menu&&<div ref={menuRef} className={'workspace-header-menu workspace-header-menu--'+menu}>
           {menu==='workspace'&&<>
             <Link to="/consultation">Sales Consultation</Link>
             <Link to="/service/decks">Admin Takeoff</Link>
           </>}
           <button type="button" onClick={()=>{setMenu(null);setSettingsOpen(true);}}>Construction settings</button>
-          <ThemeToggle theme={theme} onToggle={()=>{setTheme(current=>current==='light'?'dark':'light');setMenu(null);}}/>
+          <WorkspaceSignOut/><ThemeToggle theme={theme} onToggle={()=>{setTheme(current=>current==='light'?'dark':'light');setMenu(null);}}/>
         </div>}
       </header>
 
@@ -72,12 +98,13 @@ export default function App() {
       <main className="main-panel" id="workspace-content" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<WorkspaceChooser/>} />
+          <Route path="/staff/library" element={<ConsultationStudio/>} />
           <Route path="/consultation" element={<ConsultationStudio/>} />
           <Route path="/consultation/from-estimator/:estimatorDesignId" element={<ConsultationStudio/>} />
           <Route path="/consultation/:projectId" element={<ConsultationStudio/>} />
           <Route path="/service/:serviceSlug" element={<ServiceWorkspacePage />} />
         </Routes>
       </main>
-    </div>
+    </div></WorkspaceAccess>
   );
 }

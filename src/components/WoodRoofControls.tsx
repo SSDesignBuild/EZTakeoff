@@ -5,6 +5,7 @@ import {readWoodAttachment,readWoodTransfer,recordWoodMemberSchedule,woodAttachm
 import {readWoodRoof,woodScheduleKey,type WoodValues,type WoodRoofPlan} from '../lib/woodRoofModel';
 import {WOOD_FRAMING_SECTIONS,readWoodStock} from '../lib/woodRoofStock';
 import {readWoodLayers} from '../lib/woodRoofLayers';
+import {woodRoomSetbacks} from '../lib/woodPartialRoom';
 import {GABLE_INFILL,readWoodCoordination} from '../lib/woodRoofCoordination';
 import {UNION_SIGNATURE_200,UNION_PROFILES} from '../lib/woodRoofCatalog';
 import {DraftNumberInput} from './DraftNumberInput';
@@ -31,6 +32,15 @@ export function WoodUpperOpeningCards({model,onValuesChange}:{model?:WoodRoofPla
  }));
 }
 
+export function WoodRoomSetbackControls({values,onValuesChange}:{values:WoodValues;onValuesChange:(f:(v:WoodValues)=>WoodValues)=>void}){
+ const roof=readWoodRoof(values),setbacks=woodRoomSetbacks(values);
+ return <div className="wood-room-setbacks">{(['left','right','front'] as const).map(side=>{
+  const field='woodRoom'+side[0].toUpperCase()+side.slice(1)+'InsetFt';
+  return <label key={side}>From {side} post line (ft)<DraftNumberInput data-wood-field={field} value={setbacks?.[side]??0}
+   min={0} max={side==='front'?roof.depth:roof.width} step={.25} onValueChange={n=>onValuesChange(v=>({...v,[field]:n}))}/></label>;
+ })}</div>;
+}
+
 export function WoodRoofControls({values,onValuesChange,studio=false,studioView='roof',model,hideEnclosureChoice=false,placementFields}:{studioView?:'roof'|'room'|'lighting'|'engineering';values:WoodValues;onValuesChange:(f:(v:WoodValues)=>WoodValues)=>void;studio?:boolean;model?:WoodRoofPlan|null;hideEnclosureChoice?:boolean;placementFields?:ReactNode}){
  const c=model?.config??readWoodRoof(values),d=readWoodLayers(values),q=readWoodCoordination(values),dr=readWoodDrainage(values),brace=readWoodBracing(values),set=(key:string,val:string|number|boolean)=>onValuesChange(v=>({...v,[key]:val}));
  const sel=(key:string,label:string,val:string,choices:readonly string[])=><label>{label}<select data-wood-field={key} value={val} onChange={e=>set(key,e.target.value)}>{choices.map(o=><option key={o} value={o}>{o.replace(/-/g,' ')}</option>)}</select></label>;
@@ -51,7 +61,7 @@ export function WoodRoofControls({values,onValuesChange,studio=false,studioView=
  const groups=<>{!studio&&<p className="consultation-visual-note">Verify member size, bearing, attachment, load path and fastener schedules before ordering.</p>}
  {group(0,"Structure & placement",<><div className="form-grid organized-config-grid">
  {sel('woodRoofShape','Roof shape',c.shape,['lean-to','gable'])}
- {num('woodWidthFt','Frame width (ft)',c.width,4,48)}{num('woodDepthFt','Frame depth (ft)',c.depth,4,40)}{num('woodClearHeightFt','Low beam clearance (ft)',c.clearHeight,6,16)}{num('woodPitch','Rise per 12 in',c.pitch,.25,12)}{num('woodEaveFt','Eave overhang (ft)',c.eave,0,3)}{num('woodRakeFt','Rake overhang (ft)',c.rake,0,3)}
+ {num('woodWidthFt','Frame width (ft)',c.width,4,48)}{num('woodDepthFt','Frame depth (ft)',c.depth,4,40)}{num('woodClearHeightFt','Low beam clearance (ft)',c.clearHeight,6,16)}{num('woodPitch','Rise per 12 in',c.pitch,.25,12)}{num('woodLeftOverhangFt','Left overhang (ft)',c.left,0,3)}{num('woodRightOverhangFt','Right overhang (ft)',c.right,0,3)}{num('woodFrontOverhangFt','Front overhang (ft)',c.front,0,3)}{(c.mount==='freestanding'||c.shape==='gable')&&num('woodRearOverhangFt','Rear overhang (ft)',c.rear,0,3)}
  {!studio&&<>{sel('woodPostSize','Posts',c.postSize,['6x6','8x8'])}{sel('woodPostBearing','Eave beam bearing',c.postBearing,['notched','top'])}{sel('woodBeamSize','Beam ply',c.beamSize,['2x8','2x10','2x12'])}{num('woodBeamPlies','Beam plies',c.beamPlies,2,3,1)}{num('woodPostBays','Support bays per beam',c.bays,1,8,1)}{sel('woodRafterSize','Rafters',c.rafterSize,['2x6','2x8','2x10','2x12'])}{sel('woodRafterSpacing','Max rafter spacing (in)',c.spacingIn,['12','16','24'])}</>}
  {!studio&&flag('woodAutomaticMembers','Use matching reviewed member sizes automatically',values.woodAutomaticMembers===true||values.woodAutomaticMembers==='true')}
  {!studio&&c.shape==='gable'&&<fieldset><legend>Clear front gable</legend>{flag('woodClearFrontGable','Carry the front ridge above a clear entrance',transfer.requested)}{transferFields}</fieldset>}
@@ -90,6 +100,7 @@ export function WoodRoofControls({values,onValuesChange,studio=false,studioView=
  {c.cover==='membrane'&&color('woodMembraneColor','Membrane finish (sample)',d.membraneColor)}
  {c.cover!=='polycarbonate'?<>{sel('woodSheathingIn','Sheathing thickness (in)',String(d.sheathingIn),['0.4375','0.5','0.625','0.75'])}{num('woodBlockingDepthIn','Edge blocking depth (in)',d.blockingDepthIn,1.5,11.25)}{txt('woodSheathingSku','Reviewed sheathing product / span rating')}</>:<>
  {sel('woodPolySystem','Cover Your Pergola system',d.polySystem,['Hercules','Apollo'])}{sel('woodPolyColor','Polycarbonate color',d.polyColor,['Clear','Bronze','Ice White'])}{d.polySystem==='Apollo'&&<>{num('woodApolloCoverageIn','Supplier confirmed installed coverage (in)',d.polyWidthIn,0,96)}{num('woodApolloThicknessMm','Supplier confirmed thickness (mm)',d.polyThicknessMm,0,32)}</>}{num('woodPolySupportSpacingIn','Max purlin spacing (in)',d.polyMaxSpacingIn,6,d.polySystem==='Apollo'?24:36,1)}{num('woodPolySupportWidthIn','Purlin face (in actual)',d.polySupportWidthIn,1.5,5.5)}{num('woodPolySupportDepthIn','Purlin depth (in actual)',d.polySupportDepthIn,1.5,5.5)}
+ <p className="muted">The translucent roof stays visible for design review. Panel ordering stays on hold if these dimensions do not match the supplier system.</p>
  </>}
  </div></>,true)}
  {group(2,"Ceiling",<div className="form-grid organized-config-grid">
@@ -118,6 +129,7 @@ export function WoodRoofControls({values,onValuesChange,studio=false,studioView=
  </div>)}
  {group(3,"Screen room / Elite sunroom",<><div className="form-grid organized-config-grid">{!hideEnclosureChoice&&sel('woodEnclosure','Enclosure',c.enclosure,['none','screen','sunroom'])}
  {c.enclosure!=='none'&&<>{!studio&&sel('woodEnclosureColor','Enclosure finish',q.finish,c.enclosure==='sunroom'?['White','Bronze','Sandstone']:['White','Bronze','Sandstone','Black'])}
+ {!studio&&<details><summary>Room setbacks</summary><WoodRoomSetbackControls values={values} onValuesChange={onValuesChange}/></details>}
  {!studio&&['front','left','right','rear'].map(side=><label key={side}><input type="checkbox" checked={q.sides.includes(side as typeof q.sides[number])} disabled={side==='rear'&&c.mount!=='freestanding'} onChange={e=>set('woodEnclosureSides',e.target.checked?[...q.sides,side].join(','):q.sides.filter(s=>s!==side).join(','))}/>{side} wall</label>)}
  {!studio&&<><label>Entry opening<select value={q.doorBay} onChange={e=>set('woodEnclosureDoorBay',e.target.value)}><option value="none">No entry selected</option>{model?.coordination.runs.map(r=><option key={r.id} value={r.id}>{r.id.replace(':bay-',' bay ')} · {r.widthFt.toFixed(2)} ft</option>)}{q.doorBay!=='none'&&!model?.coordination.runs.some(r=>r.id===q.doorBay)&&<option value={q.doorBay}>Saved entry — review missing bay</option>}</select></label>{q.doorBay!=='none'&&num('woodEnclosureDoorPercent','Entry center along bay (%)',q.doorPercent,0,100,1)}</>}
  {c.enclosure==='screen'?num('woodScreenBayIn','Maximum requested screen bay (in)',q.maxScreenBayIn,12,96,1):<>{!studio&&sel('woodEliteSystem','Elite wall system',q.eliteSystem,['2-nonthermal','3-thermal'])}{num('woodEnclosureKickFt','Default kick panel height (ft)',q.kickFt,0,3)}{num('woodSunroomMainHeadFt','Default level window head (ft)',q.mainHeadFt,5,14)}</>}

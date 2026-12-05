@@ -1,3 +1,4 @@
+import {straightHanger} from '../../lib/supplierHardware';
 import { oneSidedPostFootprints } from '../../lib/postBearing';
 import { useMemo, useEffect } from 'react';
 import * as THREE from 'three';
@@ -26,11 +27,13 @@ function FlatFinishNailer({piece,center,top}:{piece:DeckFinishSupportPiece;cente
     <meshStandardMaterial color="#b6976d" roughness={.82}/>
   </mesh>;
 }
-export function DeckStructure3D({model,center,height}:{
-  model:DeckModel;center:P2;height:number;
+export function DeckStructure3D({model,center,height,selectedHanger}:{
+  model:DeckModel;center:P2;height:number;selectedHanger?:string;
 }){
   const boardThickness=model.deckBoardThicknessFt;
   const joistD=framingDepthFt(model.joistSize);
+  const standard=straightHanger(model.joistSize);
+  const catalogHanger=!selectedHanger || selectedHanger.trim().toUpperCase()===standard?.sku ? standard : null;
   const beamD=framingDepthFt(model.beamMemberSize);
   const joistTop=height-boardThickness;
   const joistBottom=joistTop-joistD;
@@ -78,11 +81,11 @@ export function DeckStructure3D({model,center,height}:{
       {model.hardware.joistEnds.map(c=>{
         const joist=joists.find(j=>j.id===c.joistId);if(!joist)return null;
         const p=c.point,atFrom=Math.hypot(p.x-joist.from.x,p.y-joist.from.y)<Math.hypot(p.x-joist.to.x,p.y-joist.to.y),other=atFrom?joist.to:joist.from;
-        const a=Math.atan2(other.y-p.y,other.x-p.x),seat=Math.min(2/12,joist.lengthFt/4),w=joist.widthFt,th=.05/12,h=joistD*.82,flange=.9/12;
+        const a=Math.atan2(other.y-p.y,other.x-p.x),seat=Math.min((catalogHanger?.seatIn??2)/12,joist.lengthFt/4),w=catalogHanger?catalogHanger.widthIn/12:joist.widthFt,th=.05/12,h=catalogHanger?catalogHanger.heightIn/12:joistD*.82,flange=.9/12;
         // Generic formed U-seat with side and face flanges, sized to actual
         // members. Skewed members keep a location marker, not a square hanger.
         if(c.angled)return <mesh key={c.id} name="skewed-hanger-location" position={[p.x-center[0],joistBottom+.055,p.y-center[1]]}><boxGeometry args={[.19,.11,.19]}/><meshStandardMaterial color="#929b9e" metalness={.7} roughness={.48}/></mesh>;
-        return <group key={c.id} name="joist-hanger-location-formed-seat" position={[p.x-center[0],joistBottom,p.y-center[1]]} rotation={[0,-a,0]}>
+        return <group key={c.id} name="joist-hanger-location-formed-seat" userData={{candidateModel:catalogHanger?.sku,geometry:catalogHanger?"catalog seat width, depth and height; schematic flanges":"schematic connection location"}} position={[p.x-center[0],joistBottom,p.y-center[1]]} rotation={[0,-a,0]}>
           <mesh position={[seat/2,-th/2,0]}><boxGeometry args={[seat,th,w+2*th]}/><meshStandardMaterial color="#aab2b6" metalness={.7} roughness={.45}/></mesh>
           {[-1,1].map(sign=><group key={sign}><mesh position={[seat/2,h/2,sign*(w+th)/2]}><boxGeometry args={[seat,h,th]}/><meshStandardMaterial color="#aab2b6" metalness={.7} roughness={.45}/></mesh><mesh position={[th/2,h/2,sign*(w/2+flange/2)]}><boxGeometry args={[th,h,flange]}/><meshStandardMaterial color="#b1b9bd" metalness={.7} roughness={.45}/></mesh></group>)}
         </group>;

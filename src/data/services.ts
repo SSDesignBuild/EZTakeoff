@@ -159,6 +159,9 @@ export const SERVICES: ServiceDefinition[] = [
       spindleType: 'black-round',
       drinkRail: false,
       drinkRailMaterial: 'match',
+      graspableHandrailEnabled: false,
+      graspableHandrailSide: 'left',
+      graspableHandrailColor: 'black',
       woodDrinkRailSize: '2x6',
       railingSystem: 'standard',
       railingMaxPanelFt: '8',
@@ -440,9 +443,15 @@ export const SERVICES: ServiceDefinition[] = [
         { label: 'Perimeter-light caps', value: 'perimeter-light' },
         { label: 'Indirect down-light caps', value: 'indirect-light' },
       ] },
-      { key: 'railingManufacturerConfirmed', label: 'Manufacturer/distributor railing kit and span compatibility verified for ordering', type: 'boolean', showIf: { key: 'railingSystem', equals: 'timbertech-ire' }, helper: 'Required before exporting the supplier order. Review actual panel lengths, compatible caps/lighting, and post conditions.' },
       { key: 'drinkRail', label: 'Add drink rail (standard systems)', type: 'boolean', showIf: { key: 'railingSystem', equals: 'standard' } },
       { key: 'drinkRailMaterial', label: 'Drink rail board style', type: 'select', options: DECK_BOARD_STYLE_WITH_MATCH_OPTIONS },
+      { key: 'graspableHandrailEnabled', label: 'Add separate graspable stair handrail', type: 'boolean' },
+      { key: 'graspableHandrailSide', label: 'Graspable handrail side', type: 'select', showIf: { key: 'graspableHandrailEnabled', equals: true }, options: [
+        { label: 'Left', value: 'left' }, { label: 'Right', value: 'right' }, { label: 'Both', value: 'both' },
+      ] },
+      { key: 'graspableHandrailColor', label: 'Graspable handrail finish', type: 'select', showIf: { key: 'graspableHandrailEnabled', equals: true }, options: [
+        { label: 'Black', value: 'black' }, { label: 'White', value: 'white' }, { label: 'Bronze', value: 'bronze' },
+      ] },
       { key: 'woodDrinkRailSize', label: 'Pressure-treated wood drink rail board size', type: 'select', showIf: { key: 'railingType', equals: 'wood' }, helper: 'Applies when Add drink rail is enabled for standard wood railing. Uses 8/12/16/20 ft pressure-treated stock and computes actual individual cuts.', options: [
         { label: '5/4×6 pressure-treated decking board', value: '5/4x6' },
         { label: '2×6 pressure-treated', value: '2x6' },
@@ -456,6 +465,8 @@ export const SERVICES: ServiceDefinition[] = [
         { label: '1x5 KDAT (8/12/16/20)', value: 'kdat' },
         { label: 'Composite (16/20)', value: 'composite' },
         { label: 'PVC (16/20)', value: 'pvc' },
+        { label: 'Wood lattice · measured panel area', value: 'lattice-wood' },
+        { label: 'Vinyl lattice · measured panel area', value: 'lattice-vinyl' },
       ] },
       { key: 'lowerSkirtingOrientation', label: 'Lower tier skirting direction', type: 'select', showIf: { key: 'lowerSkirtingEnabled', equals: true }, options: [
         { label: 'Vertical', value: 'vertical' }, { label: 'Horizontal', value: 'horizontal' },
@@ -470,6 +481,8 @@ export const SERVICES: ServiceDefinition[] = [
         { label: '1x5 KDAT pressure-treated (8/12/16/20 ft)', value: 'kdat' },
         { label: 'Composite skirting boards (16/20 ft)', value: 'composite' },
         { label: 'PVC skirting boards (16/20 ft)', value: 'pvc' },
+        { label: 'Wood lattice · measured panel area', value: 'lattice-wood' },
+        { label: 'Vinyl lattice · measured panel area', value: 'lattice-vinyl' },
       ] },
       { key: 'skirtingColor', label: 'Skirting finish color / product', type: 'text', showIf: { key: 'skirtingEnabled', equals: true }, helper: 'Enter the exact product/color; do not mix finishes in a stock order.' },
       { key: 'skirtingOrientation', label: 'Skirting board orientation', type: 'select', showIf: { key: 'skirtingEnabled', equals: true }, options: [

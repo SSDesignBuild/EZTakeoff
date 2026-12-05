@@ -4,9 +4,11 @@ const {load,renderedMeshes}=require('./lib/three-mesh-test.cjs');
 const {buildDeckModel}=load('src/lib/deckModel');
 const {buildConstructionAssembly}=load('src/lib/constructionAssembly');
 const {planRimPlies,planJoistCuts,framingDepthFt}=load('src/lib/constructionFraming');
+const {framingDrawingCodes}=load('src/lib/framingDrawingCodes');
 const {planDeckFinishSupport}=load('src/lib/deckFinishSupport');
 const {FINISH_SUPPORT_SCREW_NAME}=load('src/lib/deckFinishSupportCarriers');
 const {planPhysicalDeckBoards}=load('src/lib/deckPhysicalFinish');
+const {deriveDeckingLabelPlan,deckingLabelForLength}=load('src/lib/deckingLabels');
 const {triangulateDeckFace}=load('src/lib/deckSurfaceClipping');
 const {calculateEstimate}=load('src/lib/estimate');
 const {DeckStructure3D}=load('src/components/visual3d/DeckStructure3D');
@@ -83,7 +85,7 @@ function verify(v,{square=false,mesh=false,name}={}){
  }
  const byId=new Map(assembly.parts.map(p=>[p.id,p]));
  for(const c of assembly.connections.filter(c=>['flat-support-bearing','support-carrier-end'].includes(c.kind))){
-  assert.equal(c.holePattern,null);assert.equal(c.hardware.length,1);assert.equal(c.hardware[0].name,FINISH_SUPPORT_SCREW_NAME);assert.equal(c.hardware[0].quantity,2);
+  assert.equal(c.holePattern,null);assert.equal(c.hardware.length,1);assert.equal(c.hardware[0].name,'3 in exterior framing screws');assert.equal(c.hardware[0].quantity,2);
   for(const id of c.partIds){const part=byId.get(id);assert.ok(part,`${c.id} links a physical part`);assert.ok(inside(c.point,part.footprint),`${c.id} point lies on ${id}`);
    assert.ok(c.point.z>=part.zBottom-1e-7&&c.point.z<=part.zTop+1e-7,`${c.id} actualZ contact with ${id}`);}
   if(c.kind==='flat-support-bearing'){const [flat,carrier]=c.partIds.map(id=>byId.get(id));near(flat.zBottom,carrier.zTop,'Actual vertical seating');}
@@ -170,13 +172,42 @@ assert.ok(planDeckFinishSupport({...buildDeckModel(values()),joistSize:'2x4',fin
 const multiValues=values({pictureFrameCount:3,breakerBoardCount:2,multiTierEnabled:true,lowerDeckShape:JSON.stringify(rect(8,6,4,12)),lowerDeckHeight:3,
  lowerPictureFrameCount:2,lowerBreakerBoardCount:1,lowerStairCount:0});
 const multi=buildConstructionAssembly(multiValues),estimate=calculateEstimate('decks',multiValues);
+for(const tier of multi.tiers){
+ const labels=deriveDeckingLabelPlan(tier.deck),frames=planPhysicalDeckBoards(tier.deck).filter(p=>p.kind==='picture-frame');
+ const byEdge=new Map();
+ for(const frame of frames){const label=deckingLabelForLength(labels,'picture-frame',frame.course,frame.lengthFt,frame.edgeIndex);
+  assert.ok(label,`${tier.id}-${frame.id} has a drawing/stock cut label`);
+  const edge=frame.edgeIndex;const set=byEdge.get(edge)??new Set();set.add(label);byEdge.set(edge,set);
+ }
+ for(const [edge,labelsOnEdge] of byEdge)for(const [other,labelsOnOther] of byEdge)
+  if(edge!==other)assert.ok([...labelsOnEdge].every(label=>!labelsOnOther.has(label)),
+   `${tier.id} opposite picture-frame sides retain distinct drawing letters`);
+}
+const drawingRefs=new Map(multi.tiers.flatMap(tier=>[...framingDrawingCodes(tier.deck,tier.id).byCutId]
+ .map(([cutId,code])=>[tier.id+'-'+cutId,code])));
+const framingCuts=estimate.materials.filter(r=>r.category==='Framing'&&r.cutPlan)
+ .flatMap(r=>r.cutPlan.boards.flatMap(b=>b.cuts));
+assert.deepEqual(framingCuts.map(c=>c.id).sort(),multi.parts.filter(p=>['rim','joist','beam'].includes(p.kind)).map(p=>p.id).sort(),
+ 'Every physical framing member has exactly one matching stock cut ID');
+for(const cut of framingCuts)assert.ok(cut.location.includes('Drawing cut '+drawingRefs.get(cut.id)),
+ `${cut.id} plan A/B/C mark matches its stock cut location`);
+assert.ok(estimate.materials.some(r=>r.category==='Framing'&&/M-[JBR]-[A-Z]+/.test(r.cutPlan?.label??'')),
+ 'Framing purchase rows display their plan cut codes');
+const lowerRims=multi.parts.filter(p=>p.tierId==='L'&&p.kind==='rim');
+const lowerNailers=multi.parts.filter(p=>p.tierId==='L'&&p.kind==='flat-nailer');
+assert.ok(lowerNailers.length,'Fixture installs lower-tier flat picture-frame nailers');
+for(const nailer of lowerNailers)for(const rim of lowerRims)
+ near(overlap(nailer.footprint,rim.footprint),0,`${nailer.id} remains snug inside ${rim.id}`,2e-6);
 const stockRows=estimate.materials.filter(r=>/flat finish support nailers|lowered finish-support carriers/.test(r.name));
 const cutIds=stockRows.flatMap(r=>r.cutPlan.boards.flatMap(b=>b.cuts.map(c=>c.id)));
 assert.deepEqual(cutIds.sort(),multi.parts.filter(p=>['flat-nailer','support-carrier'].includes(p.kind)).map(p=>p.id).sort(),'Main/lower physical inventory matches combined cut purchases exactly once');
 for(const row of stockRows)for(const board of row.cutPlan.boards){
  near(board.stockLengthFt*12,board.cuts.reduce((n,c)=>n+c.lengthFt*12+row.cutPlan.kerfIn,0)+row.cutPlan.trimIn+board.remainderIn,'Cut/kerf/trim/offcut conservation');
 }
-const ordered=estimate.materials.filter(r=>r.name===FINISH_SUPPORT_SCREW_NAME).reduce((n,r)=>n+r.quantity,0);
-near(ordered,multi.connections.filter(c=>['flat-support-bearing','support-carrier-end'].includes(c.kind)).reduce((n,c)=>n+c.hardware[0].quantity,0),'Actual main/lower attachment allowance purchased once');
+assert.ok(!estimate.materials.some(r=>r.name===FINISH_SUPPORT_SCREW_NAME));
+const ordered=estimate.materials.find(r=>r.name==='3 in exterior framing screws').quantity;
+near(ordered,Math.ceil(multi.tiers.reduce((n,t)=>
+ n+t.deck.frameAssemblyFastenerAllowance+t.deck.finishSupport.attachmentScrews,0)/365),
+ 'Actual main/lower flat-support attachments included in selected framing-screw boxes once');
 assert.ok(!estimate.materials.some(r=>/gap cover|closure board|phantom/i.test(r.name)));
 console.log(`PASS ${cases} framing cases; staggered full-depth corner plies, full-bay PF/breaker backing, end/splice carriers, cavity clearance, ${connectionsChecked} physical contacts, ${meshesChecked} actual Three meshes and main/lower stock/screw parity`);

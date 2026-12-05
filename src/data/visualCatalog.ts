@@ -48,6 +48,8 @@ export interface RailVisualProduct {
   colors:readonly string[];
   infills:readonly RailInfill[];
   topWidthIn:number;topHeightIn:number;postWidthIn:number;
+  /** Maximum published nominal panel length; unspecified styles stay at 6 ft pending verification. */
+  maxPanelFt?:6|8;
   takeoffSystem:'timbertech-ire'|'standard-unverified';
 }
 const TT_IRX='https://www.timbertech.com/product/impressionrail-express/';
@@ -59,17 +61,17 @@ export const railVisualProducts:readonly RailVisualProduct[]=[
     geometry:'ire-classic',summary:'Powder-coated aluminum, Classic milled top rail, rectangular balusters',
     sourcePage:TT_IRX,colors:['black','white','dark-bronze'],
     infills:['aluminum','midrail','glass','horizontal-cable','vertical-cable'],
-    topWidthIn:2.5,topHeightIn:2.3,postWidthIn:3,takeoffSystem:'timbertech-ire'}),
+    topWidthIn:2.5,topHeightIn:2.3,postWidthIn:3,maxPanelFt:8,takeoffSystem:'timbertech-ire'}),
   withId({id:'tt-ire-modern',label:'Impression Rail Express · Modern',manufacturer:'TimberTech',family:'metal',
     geometry:'ire-modern',summary:'Slim 2.25 in contemporary top profile; open views',
     sourcePage:TT_IRX,colors:['black','white','dark-bronze'],
     infills:['aluminum','midrail','glass','horizontal-cable','vertical-cable'],
-    topWidthIn:2.25,topHeightIn:1.8,postWidthIn:3,takeoffSystem:'timbertech-ire'}),
+    topWidthIn:2.25,topHeightIn:1.8,postWidthIn:3,maxPanelFt:8,takeoffSystem:'timbertech-ire'}),
   withId({id:'tt-ire-drink',label:'Impression Rail Express · Drink Rail',manufacturer:'TimberTech',family:'metal',
     geometry:'ire-drink',summary:'3 in posts and compatible full-profile square-shoulder deck-board top',
     sourcePage:TT_IRX,colors:['black','white','dark-bronze'],
     infills:['aluminum','horizontal-cable','vertical-cable'],
-    topWidthIn:5.5,topHeightIn:2.7,postWidthIn:3,takeoffSystem:'timbertech-ire'}),
+    topWidthIn:5.5,topHeightIn:2.7,postWidthIn:3,maxPanelFt:8,takeoffSystem:'timbertech-ire'}),
   withId({id:'tt-statement',label:'Statement Rail · PVC',manufacturer:'TimberTech',family:'pvc',
     geometry:'pvc-statement',summary:'White PVC, narrow 2.75 in graspable top, square or black round infill',
     sourcePage:'https://www.timbertech.com/product/statement-rail/',colors:['white'],
@@ -110,8 +112,8 @@ export const railVisualProducts:readonly RailVisualProduct[]=[
     sourcePage:TT_PVC,colors:['white','black','kona'],infills:['square-white','square-black','round-black'],
     topWidthIn:3.3,topHeightIn:2.8,postWidthIn:5,takeoffSystem:'standard-unverified'}),
   withId({id:'sns-wood-pickets',label:'S&S · Pressure-treated wood pickets',manufacturer:'S&S Design Build',family:'wood',
-    geometry:'wood-picket',summary:'PT 4x4 railing posts, wood pickets, 2x cap and rails',
-    sourcePage:'',colors:['pressure-treated'],infills:['wood-picket'],topWidthIn:5.5,topHeightIn:1.5,postWidthIn:4,
+    geometry:'wood-picket',summary:'PT 4x4 posts and 2x rails; choose wood pickets or black round balusters',
+    sourcePage:'',colors:['pressure-treated'],infills:['wood-picket','round-black'],topWidthIn:5.5,topHeightIn:1.5,postWidthIn:4,
     takeoffSystem:'standard-unverified'}),
   withId({id:'sns-wood-round',label:'S&S · Wood rail / black round balusters',manufacturer:'S&S Design Build',family:'wood',
     geometry:'wood-round-aluminum',summary:'PT frame with black round aluminum balusters and 2x wood top',
@@ -119,7 +121,7 @@ export const railVisualProducts:readonly RailVisualProduct[]=[
     takeoffSystem:'standard-unverified'}),
 ];
 // Preserve archived IDs for existing saved projects and their material scope.
-export const retiredRailIds = new Set(['tt-statement','tt-pinnacle','tt-premier','tt-trademark']);
+export const retiredRailIds = new Set(['tt-statement','tt-pinnacle','tt-premier','tt-trademark','sns-wood-round']);
 export const selectableRailProducts = railVisualProducts.filter(p=>!retiredRailIds.has(p.id));
 export const getRailVisualProduct=(id:unknown):RailVisualProduct=>
   railVisualProducts.find((product)=>product.id===id)??railVisualProducts[0];

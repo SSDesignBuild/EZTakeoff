@@ -9,7 +9,7 @@ import {segmentInWoodSurface} from './studioWoodRoof';
 import {housePlacement,readPhotoHouse} from './photoHouseModel';
 export type SitePoint=DeckPoint;
 export type SiteSource={kind:'county-gis'|'survey'|'manual';name:string;date:string;reference:string;parcelId:string;address:string};
-export type SitePlan={version:1;boundary:SitePoint[];source:SiteSource;origin?:[number,number];placement:{x:number;y:number;degrees:number};rules:Record<string,{feet:number;reference:string}>;house?:SitePoint[];houseReference?:string};
+export type SitePlan={version:1;boundary:SitePoint[];source:SiteSource;origin?:[number,number];placement:{x:number;y:number;degrees:number};rules:Record<string,{feet:number;reference:string}>;house?:SitePoint[];houseLookupDismissed?:boolean;houseReference?:string};
 export type SiteFeature={id:string;label:string;points:SitePoint[];kind:'deck'|'stairs'|'roof'|'concrete'};
 const EPS=1e-7;
 const cross=(a:SitePoint,b:SitePoint,c:SitePoint)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
@@ -49,11 +49,26 @@ export function parcelChoices(input:unknown,query=''):ParcelChoice[]{
  }return matches;
 }
 export function importParcel(choice:ParcelChoice,source:SiteSource):SitePlan{const g=(choice.feature as any)?.geometry;const rings=g?.type==='MultiPolygon'?(g.coordinates?.length===1?g.coordinates[0]:null):g?.coordinates;if(!Array.isArray(rings)||rings.length!==1)throw Error('Select one contiguous parcel without holes; use a surveyed boundary for complex lots.');const ring=rings[0];if(!Array.isArray(ring)||ring.length<4||ring.length>1025||!ring.every((p:any)=>Array.isArray(p)&&typeof p[0]==='number'&&typeof p[1]==='number'&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85))throw Error('Expected WGS84 longitude/latitude GeoJSON (EPSG:4326).');const origin=[ring[0][0],ring[0][1]] as [number,number];const boundary=validateBoundary(ring.map((p:number[])=>wgs84ToLocal(p[0],p[1],origin)));if(Math.max(...boundary.map(p=>Math.hypot(p.x,p.y)))>10000)throw Error('Parcel extent is too large for local plan measurement; select a smaller survey area.');return {version:1,boundary,origin,source:{...source,parcelId:choice.id,address:choice.address||source.address},placement:{x:boundary.reduce((n,p)=>n+p.x,0)/boundary.length,y:boundary.reduce((n,p)=>n+p.y,0)/boundary.length,degrees:0},rules:{}};}
-export function parseSitePlan(raw:unknown):SitePlan|null{try{const s=typeof raw==='string'?JSON.parse(raw):raw as any;if(s?.version!==1||!s.source||!['county-gis','survey','manual'].includes(s.source.kind))return null;const boundary=validateBoundary(s.boundary);if(!s.placement||!['x','y','degrees'].every(k=>typeof s.placement[k]==='number'&&Number.isFinite(s.placement[k])))return null;const rules:SitePlan['rules']={};for(const [k,v] of Object.entries(s.rules??{})){const r=v as any;if(/^\d+$/.test(k)&&Number(k)<boundary.length&&typeof r.feet==='number'&&Number.isFinite(r.feet)&&r.feet>=0&&r.feet<=10000&&typeof r.reference==='string'&&r.reference.trim())rules[k]={feet:r.feet,reference:r.reference.slice(0,250)};}if(Math.abs(s.placement.x)>100000||Math.abs(s.placement.y)>100000)return null;const source:SiteSource={kind:s.source.kind,name:txt(s.source.name),date:txt(s.source.date,30),reference:txt(s.source.reference,250),parcelId:txt(s.source.parcelId),address:txt(s.source.address)};if(!source.name.trim()||!source.reference.trim()||!source.date.trim())return null;const house=s.house?validateBoundary(s.house):undefined;const origin=Array.isArray(s.origin)&&s.origin.length===2&&s.origin.every((x:unknown)=>typeof x==='number'&&Number.isFinite(x))&&Math.abs(s.origin[0])<=180&&Math.abs(s.origin[1])<=85?s.origin as [number,number]:undefined;return {version:1,boundary,source,origin,house,houseReference:house&&typeof s.houseReference==='string'?txt(s.houseReference,400):undefined,placement:{x:s.placement.x,y:s.placement.y,degrees:s.placement.degrees%360},rules};}catch{return null;}}
+export function parseSitePlan(raw:unknown):SitePlan|null{try{const s=typeof raw==='string'?JSON.parse(raw):raw as any;if(s?.version!==1||!s.source||!['county-gis','survey','manual'].includes(s.source.kind))return null;const boundary=validateBoundary(s.boundary);if(!s.placement||!['x','y','degrees'].every(k=>typeof s.placement[k]==='number'&&Number.isFinite(s.placement[k])))return null;const rules:SitePlan['rules']={};for(const [k,v] of Object.entries(s.rules??{})){const r=v as any;if(/^\d+$/.test(k)&&Number(k)<boundary.length&&typeof r.feet==='number'&&Number.isFinite(r.feet)&&r.feet>=0&&r.feet<=10000&&typeof r.reference==='string'&&r.reference.trim())rules[k]={feet:r.feet,reference:r.reference.slice(0,250)};}if(Math.abs(s.placement.x)>100000||Math.abs(s.placement.y)>100000)return null;const source:SiteSource={kind:s.source.kind,name:txt(s.source.name),date:txt(s.source.date,30),reference:txt(s.source.reference,250),parcelId:txt(s.source.parcelId),address:txt(s.source.address)};if(!source.name.trim()||!source.reference.trim()||!source.date.trim())return null;const house=s.house?validateBoundary(s.house):undefined;const origin=Array.isArray(s.origin)&&s.origin.length===2&&s.origin.every((x:unknown)=>typeof x==='number'&&Number.isFinite(x))&&Math.abs(s.origin[0])<=180&&Math.abs(s.origin[1])<=85?s.origin as [number,number]:undefined;return {version:1,boundary,source,origin,house,...(s.houseLookupDismissed===true?{houseLookupDismissed:true}:{}),houseReference:house&&typeof s.houseReference==='string'?txt(s.houseReference,400):undefined,placement:{x:s.placement.x,y:s.placement.y,degrees:s.placement.degrees%360},rules};}catch{return null;}}
 export function transformSitePoint(p:SitePoint,t:SitePlan['placement']):SitePoint{const r=t.degrees*Math.PI/180;return {x:t.x+p.x*Math.cos(r)-p.y*Math.sin(r),y:t.y+p.x*Math.sin(r)+p.y*Math.cos(r)};}
 export function sitePointOnDrawing(p:SitePoint,t:SitePlan['placement']):SitePoint{
  const x=p.x-t.x,y=p.y-t.y,r=t.degrees*Math.PI/180;
  return {x:x*Math.cos(r)+y*Math.sin(r),y:y*Math.cos(r)-x*Math.sin(r)};
+}
+/** Center the selected deck attachment edge on a mapped facade, with the deck outside the house. */
+export function alignDesignToHouse(deck:SitePoint[],deckEdge:number,house:SitePoint[],wall:number):SitePlan['placement'] {
+ const edge=(polygon:SitePoint[],index:number)=>{
+  if(!Number.isInteger(index)||index<0||index>=polygon.length||polygon.length<3)throw Error('Select a mapped wall and a deck attachment edge.');
+  const a=polygon[index],b=polygon[(index+1)%polygon.length];
+  if(Math.hypot(b.x-a.x,b.y-a.y)<.1)throw Error('The selected wall is too short.');
+  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,angle:Math.atan2(b.y-a.y,b.x-a.x)};
+ };
+ const winding=(points:SitePoint[])=>Math.sign(edges(points).reduce((sum,[a,b])=>sum+a.x*b.y-b.x*a.y,0));
+ const source=edge(deck,deckEdge),target=edge(house,wall);
+ const turn=target.angle-source.angle+(winding(deck)===winding(house)?Math.PI:0);
+ const degrees=Math.atan2(Math.sin(turn),Math.cos(turn))*180/Math.PI;
+ const center=transformSitePoint(source,{x:0,y:0,degrees});
+ return {x:target.x-center.x,y:target.y-center.y,degrees};
 }
 /** Keep existing buildings separate from proposed work in the setback schedule. */
 export function photoHouseOnSite(project:ConsultationProject,site:SitePlan){

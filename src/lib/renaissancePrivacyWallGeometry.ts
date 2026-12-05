@@ -74,6 +74,22 @@ export function planRenaissancePrivacyInfill(
   if (length < 1 || !courses.length) return null;
   return { length, height, courses, setback: Math.max(.105, PRIVACY_RECEIVER_DEPTH_IN / 12 + .02) };
 }
+/** T&C aluminum 1x5 slat concept within the measured opening. The selected
+ * clear spacing is a design input; stock, anchors, wind spans and approved
+ * actual extrusion dimensions remain supplier details. */
+export function planTcAluminumSlatPrivacy(
+ extent:NonNullable<ReturnType<typeof privacyWallExtent>>,gapIn:2|4|6,
+){
+ const length=Math.hypot(extent.to[0]-extent.from[0],extent.to[1]-extent.from[1]);
+ const height=Math.min(extent.topFrom,extent.topTo)-extent.bottom;
+ const faceFt=5/12,depthFt=1/12,clearanceFt=1/12;
+ if(length<1||height<faceFt+2*clearanceFt||![2,4,6].includes(gapIn))return null;
+ const courses:number[]=[];
+ for(let center=extent.bottom+clearanceFt+faceFt/2;
+     center+faceFt/2<=extent.bottom+height-clearanceFt+.00001 && courses.length<100;
+     center+=faceFt+gapIn/12)courses.push(center);
+ return {length,height,faceFt,depthFt,courses};
+}
 export function privacyWallHasDesign(sideGaps:Partial<Record<'front'|'left'|'right'|'rear',PrivacyWallClearGapIn>>|undefined){
   return !!sideGaps&&Object.values(sideGaps).some(g=>[2,4,6].includes(Number(g)));
 }

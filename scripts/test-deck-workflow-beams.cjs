@@ -60,8 +60,10 @@ const estimation=calculateEstimate('decks',structural);
 assert.ok(estimation.materials.some((m)=>m.name==='8x8 wood posts'));
 assert.ok(estimation.materials.some((m)=>m.name==='18 in x 48 in Sonotubes'&&m.quantity===deck.footingTubeCount));
 assert.ok(estimation.materials.some((m)=>m.name==='Concrete mix'&&m.quantity===deck.concreteBags));
-assert.ok(estimation.materials.some((m)=>m.name==='Connector-rated structural fastener screws'));
-assert.ok(!estimation.materials.some((m)=>m.name==='Structural joist-hanger connector nails'));
+assert.ok(!estimation.materials.some((m)=>m.name==='Connector-rated structural fastener screws'||
+  m.name==='Structural joist-hanger connector nails'),'Unscheduled connector counts are not fabricated');
+assert.ok(estimation.orderNotes.some(note=>note.includes('Installer purchase hold: no arbitrary connector nails or screws')),
+  'The selected connector-screw preference remains editable while unspecified hardware awaits an approved schedule');
 assert.ok(estimation.materials.some((m)=>m.name==='2x12 joist'));
 const lower=buildLowerTierDeckModel({...structural,multiTierEnabled:true,lowerDeckHeight:3,
   lowerDeckShape:JSON.stringify([{x:0,y:0},{x:8,y:0},{x:8,y:6},{x:0,y:6}]),lowerCustomBeamYs:JSON.stringify([0,4])});

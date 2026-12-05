@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { createSunroomSection, parseSunroomSections } from '../lib/sectioning';
 import type { SunroomSectionConfig } from '../lib/types';
-import { sunroomDoorWidthFeet } from '../lib/sunroomSectionGeometry';
+import { sunroomDoorWidthFeet,sunroomHasTransom } from '../lib/sunroomSectionGeometry';
 import { RoomActions, RoomHeader, RoomMeasuredSummary, RoomSectionPicker, RoomSettingsCarousel, RoomSettingsGroup } from './RoomConfiguration';
 import { SERVICES } from '../data/services';
 import { FieldRenderer } from './FieldRenderer';
+import { DraftNumberInput } from './DraftNumberInput';
 
 type Values = Record<string, string | number | boolean>;
 interface Props {
@@ -56,6 +57,12 @@ export function SunroomSectionEditor({
   const sections = parseSunroomSections(values.sunroomSections, onePhysicalOpening ? 1 : 3);
   const selected = Math.min(preferredIndex, sections.length - 1);
   const section = sections[selected];
+  const hasKick=section.kickSection!=='none'&&Number(section.kickHeight)>0;
+  const hasTransom=sunroomHasTransom(section);
+  const uprightModeDisplay=section.uprightMode==='all'
+    ?hasKick&&hasTransom?'all':hasKick?'main-kick':hasTransom?'main-transom':'main-only'
+    :section.uprightMode==='main-kick'&&!hasKick||section.uprightMode==='main-transom'&&!hasTransom
+      ?'main-only':section.uprightMode;
   const maxDoorOffset = Math.max(0, (section.width - sunroomDoorWidthFeet(section)) * 12);
   const updateSections = (next: SunroomSectionConfig[]) => {
     onValuesChange(current => ({
@@ -81,12 +88,12 @@ export function SunroomSectionEditor({
     setSelected(Math.max(0, selected - 1));
   };
 
-  const summary = `${Number(section.width.toFixed(2))} × ${Number(section.height.toFixed(2))} ft · ${section.uprights} ${section.uprights===1?'upright':'uprights'} · ${section.uprightMode==='all'?'Main + kick + transom':section.uprightMode.replace(/-/g,' + ')}`;
+  const summary = `${Number(section.width.toFixed(2))} × ${Number(section.height.toFixed(2))} ft · ${section.uprights} ${section.uprights===1?'upright':'uprights'} · ${uprightModeDisplay==='all'?'Main + kick + transom':uprightModeDisplay.replace(/-/g,' + ')}`;
   const selector=<RoomSectionPicker label="Select sunroom section" selected={selected} onSelect={setSelected}
     sections={sections.map((item, index) => ({ id: index, label: item.label }))} />;
   const dimensions=<>
-    <label className="form-field"><span>{onePhysicalOpening?'Clear width between posts (ft)':'Width (ft)'}</span><input type="number" step="0.1" value={section.width} onChange={e=>updateSection({width:Number(e.target.value)})}/></label>
-    <label className="form-field"><span>{onePhysicalOpening?'Height at high roof end (ft)':'Height (ft)'}</span><input type="number" step="0.1" value={section.height} onChange={e=>updateSection({height:Number(e.target.value)})}/></label>
+    <label className="form-field"><span>{onePhysicalOpening?'Clear width between posts (ft)':'Width (ft)'}</span><DraftNumberInput step="0.1" value={section.width} onValueChange={width=>updateSection({width})}/></label>
+    <label className="form-field"><span>{onePhysicalOpening?'Height at high roof end (ft)':'Height (ft)'}</span><DraftNumberInput step="0.1" value={section.height} onValueChange={height=>updateSection({height})}/></label>
   </>;
   return (
     <section className={'room-config room-config--reference'+(onePhysicalOpening?'':' content-card')}>
@@ -97,18 +104,18 @@ export function SunroomSectionEditor({
         {projectGroups}
         <RoomSettingsGroup title="Layout" slot="layout" summary={section.uprights + (section.uprights===1?' upright · ':' uprights · ') + section.mainSection.replace(/-/g, ' ')}>
           {!onePhysicalOpening&&dimensions}
-          <label className="form-field"><span>Uprights</span><input type="number" step="1" min="0" value={section.uprights} onChange={(e)=>updateSection({uprights:Number(e.target.value)})} /></label>
-          <label className="form-field"><span>Upright coverage</span><select value={section.uprightMode} onChange={(e)=>updateSection({uprightMode:e.target.value as SunroomSectionConfig['uprightMode']})}><option value="main-only">Main only</option><option value="main-kick">Main + kick</option><option value="main-transom">Main + transom</option><option value="all">Main + kick + transom</option></select></label>
+          <label className="form-field"><span>Uprights</span><DraftNumberInput step="1" min="0" value={section.uprights} onValueChange={uprights=>updateSection({uprights})} /></label>
+          {(hasKick||hasTransom)&&<label className="form-field"><span>Upright coverage</span><select value={uprightModeDisplay} onChange={(e)=>updateSection({uprightMode:e.target.value as SunroomSectionConfig['uprightMode']})}><option value="main-only">Main only</option>{hasKick&&<option value="main-kick">Main + kick</option>}{hasTransom&&<option value="main-transom">Main + transom</option>}{hasKick&&hasTransom&&<option value="all">Main + kick + transom</option>}</select></label>}
           <label className="form-field"><span>Main section</span><select value={section.mainSection} onChange={(e)=>updateSection({mainSection:e.target.value as SunroomSectionConfig['mainSection']})}><option value="horizontal-sliders">Horizontal sliders (standard)</option><option value="double-horizontal-sliders">Double horizontal sliders · 4 panels</option><option value="vertical-sliders">Vertical sliders</option><option value="casement">Casement windows</option><option value="picture-window">Picture window · fixed</option><option value="panel">Solid panel</option></select></label>
           <label className="form-field"><span>Transom</span><select value={section.transomType} onChange={(e)=>updateSection({transomType:e.target.value as SunroomSectionConfig['transomType']})}><option value="auto">Auto based on existing layout</option><option value="none">None</option><option value="panel">Panel</option><option value="picture-window">Picture window · fixed</option><option value="horizontal-sliders">Horizontal slider</option><option value="double-horizontal-sliders">Double horizontal slider</option><option value="vertical-sliders">Vertical slider</option><option value="casement">Casement</option></select></label>
-          <div className="room-transom-pair">
-            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[0].replace(' end','')+' rise (ft)':'Left transom height (ft)'}</span><input type="number" aria-label={onePhysicalOpening?transomEndLabels[0]+' transom rise (ft)':undefined} step="0.01" min="0" value={Math.round(section.leftTransomHeight*100)/100} onChange={(e)=>updateSection({leftTransomHeight:Number(e.target.value)})} /></label>
-            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[1].replace(' end','')+' rise (ft)':'Right transom height (ft)'}</span><input type="number" aria-label={onePhysicalOpening?transomEndLabels[1]+' transom rise (ft)':undefined} step="0.01" min="0" value={Math.round(section.rightTransomHeight*100)/100} onChange={(e)=>updateSection({rightTransomHeight:Number(e.target.value)})} /></label>
-          </div>
+          {hasTransom&&<div className="room-transom-pair">
+            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[0].replace(' end','')+' rise (ft)':'Left transom height (ft)'}</span><DraftNumberInput aria-label={onePhysicalOpening?transomEndLabels[0]+' transom rise (ft)':undefined} step="0.01" min="0" value={Math.round(section.leftTransomHeight*100)/100} onValueChange={leftTransomHeight=>updateSection({leftTransomHeight})} /></label>
+            <label className="form-field"><span>{onePhysicalOpening?transomEndLabels[1].replace(' end','')+' rise (ft)':'Right transom height (ft)'}</span><DraftNumberInput aria-label={onePhysicalOpening?transomEndLabels[1]+' transom rise (ft)':undefined} step="0.01" min="0" value={Math.round(section.rightTransomHeight*100)/100} onValueChange={rightTransomHeight=>updateSection({rightTransomHeight})} /></label>
+          </div>}
         </RoomSettingsGroup>
         <RoomSettingsGroup title="Kick panel" slot="kick" summary={section.kickSection === 'none' ? 'None' : section.kickHeight + ' ft · ' + section.kickSection.replace(/-/g, ' ')}>
-          <label className="form-field"><span>Kick section</span><select value={section.kickSection} onChange={(e)=>updateSection({kickSection:e.target.value as SunroomSectionConfig['kickSection']})}><option value="none">None</option><option value="insulated">Insulated panel</option><option value="panel">Panel</option><option value="window">Picture window (legacy)</option><option value="picture-window">Picture window · fixed</option><option value="horizontal-sliders">Horizontal slider</option><option value="double-horizontal-sliders">Double horizontal slider</option><option value="vertical-sliders">Vertical slider</option><option value="casement">Casement</option></select></label>
-          <label className="form-field"><span>Kick panel height (ft)</span><input type="number" step="0.1" min="0" value={section.kickHeight} onChange={(e)=>updateSection({kickHeight:Number(e.target.value)})} /></label>
+          <label className="form-field"><span>Kick section</span><select value={section.kickSection==='window'?'picture-window':section.kickSection==='panel'?'insulated':section.kickSection} onChange={(e)=>updateSection({kickSection:e.target.value as SunroomSectionConfig['kickSection']})}><option value="none">None</option><option value="insulated">Insulated panel</option><option value="picture-window">Picture window · fixed</option><option value="horizontal-sliders">Horizontal slider</option><option value="double-horizontal-sliders">Double horizontal slider</option><option value="vertical-sliders">Vertical slider</option><option value="casement">Casement</option></select></label>
+          {section.kickSection!=='none'&&<label className="form-field"><span>Kick panel height (ft)</span><DraftNumberInput step="0.1" min="0" value={section.kickHeight} onValueChange={kickHeight=>updateSection({kickHeight})} /></label>}
         </RoomSettingsGroup>
         <RoomSettingsGroup title="Door" slot="door" summary={section.doorType === 'none' ? 'None' : section.doorType === 'single' ? 'Prime full-view entry' : 'Sliding glass'}>
           <label className="form-field"><span>Door</span><select value={section.doorType} onChange={(e)=>updateSection({doorType:e.target.value as SunroomSectionConfig['doorType']})}><option value="none">None</option><option value="single">Elite Prime Full View entry · outswing</option><option value="slider">Legacy sliding glass door 6' x 6'8" · verify unit</option></select></label>
@@ -124,7 +131,7 @@ export function SunroomSectionEditor({
           <option value="left">Left hinge</option><option value="right">Right hinge</option>
         </select></label>
     </>}
-    {section.doorType !== 'none' && <><label className="form-field"><span>Door placement</span><select value={section.doorPlacement} onChange={(e)=>updateSection({doorPlacement:e.target.value as SunroomSectionConfig['doorPlacement']})}><option value="left">Left edge</option><option value="center">Center</option><option value="right">Right edge</option><option value="custom">Custom offset</option></select></label><label className="form-field"><span>Door left offset (in)</span><input type="number" min="0" max={maxDoorOffset} step="1" value={section.doorPlacement === 'custom' ? section.doorOffsetInches : section.doorPlacement === 'right' ? maxDoorOffset : section.doorPlacement === 'center' ? Math.round(maxDoorOffset / 2) : 0} onChange={(e)=>updateSection({doorPlacement:'custom',doorOffsetInches:Math.max(0, Math.min(maxDoorOffset, Number(e.target.value) || 0))})} /></label><label className="form-field"><span>Above-door section</span><select value={section.doorAboveSection} onChange={(e)=>updateSection({doorAboveSection:e.target.value as SunroomSectionConfig['doorAboveSection']})}><option value="window">Window</option><option value="panel">Panel</option><option value="none">Open / no fill</option></select></label></>}
+    {section.doorType !== 'none' && <><label className="form-field"><span>Door placement</span><select value={section.doorPlacement} onChange={(e)=>updateSection({doorPlacement:e.target.value as SunroomSectionConfig['doorPlacement']})}><option value="left">Left edge</option><option value="center">Center</option><option value="right">Right edge</option><option value="custom">Custom offset</option></select></label><label className="form-field"><span>Door left offset (in)</span><DraftNumberInput min="0" max={maxDoorOffset} step="1" value={section.doorPlacement === 'custom' ? section.doorOffsetInches : section.doorPlacement === 'right' ? maxDoorOffset : section.doorPlacement === 'center' ? Math.round(maxDoorOffset / 2) : 0} onValueChange={doorOffsetInches=>updateSection({doorPlacement:'custom',doorOffsetInches:Math.max(0, Math.min(maxDoorOffset, doorOffsetInches))})} /></label><label className="form-field"><span>Above-door section</span><select value={section.doorAboveSection} onChange={(e)=>updateSection({doorAboveSection:e.target.value as SunroomSectionConfig['doorAboveSection']})}><option value="window">Window</option><option value="panel">Panel</option><option value="none">Open / no fill</option></select></label></>}
         </RoomSettingsGroup>
         <RoomSettingsGroup title="Attachments" wide summary={[section.bottomAttach, section.topAttach, section.leftAttach, section.rightAttach].join(' · ')}>
           <label className="form-field"><span>Bottom attaches to</span><select disabled={fixedAttachments} value={section.bottomAttach} onChange={(e)=>updateSection({bottomAttach:e.target.value as SunroomSectionConfig['bottomAttach']})}>{section.bottomAttach === 'unverified' && <option value="unverified">Unverified surface</option>}{attachOptions.map((option)=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>

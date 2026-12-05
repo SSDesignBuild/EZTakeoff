@@ -8,7 +8,7 @@ module.exports = function loadProjectTs(file) {
   if (!/\.tsx?$/.test(full)) full += fs.existsSync(full + '.ts') ? '.ts' : '.tsx';
   if (cache.has(full)) return cache.get(full).exports;
   const entry = { exports: {} }; cache.set(full, entry);
-  const js = ts.transpileModule(fs.readFileSync(full, 'utf8'), { compilerOptions: {
+  const js = ts.transpileModule(fs.readFileSync(full, 'utf8'), { fileName: full, compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
     esModuleInterop: true, resolveJsonModule: true, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;

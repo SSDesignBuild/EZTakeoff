@@ -8,7 +8,7 @@ import { DECK_GAP_FT } from './deckBoardDimensions';
 
 export interface StairProfilePoint {stationFt:number;elevationFt:number;}
 export interface StairPhysicalGeometry {
-  widthFt:number;runFt:number;riseFt:number;treadDepthFt:number;treads:number;
+  widthFt:number;runFt:number;riseFt:number;totalRiseFt:number;destinationFt:number;riserCount:number;treadDepthFt:number;treads:number;
   treadFaceFt:number;treadThicknessFt:number;nosingFt:number;
   treadMaterial:string;riserMaterial:string;
   riserIsFascia:boolean;
@@ -32,8 +32,11 @@ export function stairProfileCutLengthFt(profile:readonly StairProfilePoint[],ris
 export function planConstructionStair(model:DeckModel,placement:StairPlacement,heightFt:number,
  values:Record<string,string|number|boolean>):StairPhysicalGeometry|null{
   const frame=stairFlightFrame(model,placement,[0,0]);
-  if(!frame||model.stairTreadsPerRun<1||heightFt<=0)return null;
-  const treads=model.stairTreadsPerRun,runFt=model.stairRunFt,treadDepthFt=runFt/treads,riseFt=heightFt/model.stairRisers;
+  const destination=placement.destination,destinationFt=destination?.elevationFt??0;
+  const risers=destination?.risers??model.stairRisers,treads=destination?.treads??model.stairTreadsPerRun;
+  const runFt=destination?.runFt??model.stairRunFt,totalRiseFt=heightFt-destinationFt;
+  if(!frame||treads<1||risers<1||runFt<=0||totalRiseFt<=0)return null;
+  const treadDepthFt=runFt/treads,riseFt=totalRiseFt/risers;
   const same=!values.stairTreadStyle||values.stairTreadStyle==='match';
   const material=same?values.deckingMaterial:values.stairTreadStyle;
   const dimensions=resolveBoardDimensions(material,{faceIn:Number(values.stairTreadFaceIn??(same?values.deckBoardFaceIn:undefined)),
@@ -62,16 +65,16 @@ export function planConstructionStair(model:DeckModel,placement:StairPlacement,h
   // Lower edge is the uncut edge of actual dressed 2x12 stock. Clip its toe
   // at grade; exact bearing/notch connection design is recorded separately.
   const slope=riseFt/treadDepthFt,lower0=heightFt-treadThicknessFt-stringerDepthFt*Math.sqrt(1+slope*slope);
-  const toe=Math.max(0,Math.min(runFt,lower0/slope));
-  stringerProfile.push({stationFt:runFt,elevationFt:Math.max(0,lower0-slope*runFt)});
-  if(toe>0&&toe<runFt)stringerProfile.push({stationFt:toe,elevationFt:0});
-  stringerProfile.push({stationFt:0,elevationFt:Math.max(0,lower0)});
+  const toe=Math.max(0,Math.min(runFt,(lower0-destinationFt)/slope));
+  stringerProfile.push({stationFt:runFt,elevationFt:Math.max(destinationFt,lower0-slope*runFt)});
+  if(toe>0&&toe<runFt)stringerProfile.push({stationFt:toe,elevationFt:destinationFt});
+  stringerProfile.push({stationFt:0,elevationFt:Math.max(destinationFt,lower0)});
   const treadBoards=Array.from({length:treads},(_,step)=>Array.from({length:boardCount},(_,board)=>{
     const endFt=(step+1)*treadDepthFt+nosingFt-board*(treadFaceFt+DECK_GAP_FT),topFt=heightFt-(step+1)*riseFt;
     const rearFace=step*treadDepthFt+riserThicknessFt;
     return {step,board,startFt:closed?Math.max(endFt-treadFaceFt,rearFace):endFt-treadFaceFt,endFt,topFt,bottomFt:topFt-treadThicknessFt};
   }).filter(board=>board.endFt-board.startFt>1e-7)).flat();
-  const risers=riserStyle==='open'?[]:Array.from({length:model.stairRisers},(_,step)=>{
+  const riserPieces=riserStyle==='open'?[]:Array.from({length:risers},(_,step)=>{
     const bottom=heightFt-(step+1)*riseFt,top=heightFt-step*riseFt-(step===0?model.deckBoardThicknessFt:treadThicknessFt);
     const faceFt=riserDimensions.faceIn/12,pieces:StairPhysicalGeometry['risers']=[];
     for(let start=bottom,board=0;start<top-1e-8;start+=faceFt+(fasciaRisers?0:DECK_GAP_FT),board++){
@@ -79,7 +82,7 @@ export function planConstructionStair(model:DeckModel,placement:StairPlacement,h
     }
     return pieces;
   }).flat();
-  return {widthFt:frame.widthFt,runFt,riseFt,treadDepthFt,treads,treadFaceFt,treadThicknessFt,nosingFt,coverageNotes,treadMaterial:String(material),riserMaterial,riserIsFascia:fasciaRisers,
+  return {widthFt:frame.widthFt,runFt,riseFt,totalRiseFt,destinationFt,riserCount:risers,treadDepthFt,treads,treadFaceFt,treadThicknessFt,nosingFt,coverageNotes,treadMaterial:String(material),riserMaterial,riserIsFascia:fasciaRisers,
     stringerThicknessFt,stringerDepthFt,stringerStations:planStairStringerFaceStations(frame.widthFt,Math.max(2,Math.ceil(frame.widthFt)+1)),
-    stringerProfile,stringerCutLengthFt:stairProfileCutLengthFt(stringerProfile,slope),at,treadBoards,risers};
+    stringerProfile,stringerCutLengthFt:stairProfileCutLengthFt(stringerProfile,slope),at,treadBoards,risers:riserPieces};
 }

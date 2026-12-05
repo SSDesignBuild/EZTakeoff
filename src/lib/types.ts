@@ -101,6 +101,8 @@ export interface SunroomSectionConfig {
   id: string;
   label: string;
   width: number;
+  /** Studio Elite openings follow measured posts unless the width was explicitly edited. */
+  widthSource?: 'measured' | 'custom';
   height: number;
   uprights: number;
   uprightMode: SunroomUprightMode;

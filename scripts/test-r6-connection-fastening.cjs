@@ -38,7 +38,10 @@ const hangerHolds=order=>order.validationIssues.filter(issue=>issue.includes('st
 assert.deepEqual(hangerHolds(mixedOrder).map(issue=>issue.split(' straight')[0]),['Lower deck']);
 assert.equal(mixedOrder.materials.find(row=>row.name===scheduled.straightHangerHeaderNail).quantity,mainTier.joistHangers*4);
 const otherConnections=[mainTier,lowerTier].reduce((total,tier)=>total+tier.angledJoistHangers+tier.postBases+tier.lateralLoadBrackets+tier.rafterTies,0);
-assert.equal(mixedOrder.materials.find(row=>row.name==='Connector nails for other unscheduled hardware').quantity,(otherConnections+lowerTier.joistHangers)*10);
+assert.ok(otherConnections+lowerTier.joistHangers>0);
+assert.ok(!mixedOrder.materials.some(row=>/unscheduled.*connector|connector nails for other/i.test(row.name)));
+assert.ok(mixedOrder.orderNotes.some(note=>note.includes('Installer purchase hold:')&&
+ note.includes(`${lowerTier.joistHangers} straight hangers outside the verified LUS schedule`)));
 const lowerReviewed=calculateEstimate('decks',{...mixedTiers,straightHangerSize:'2x10'});
 assert.deepEqual(hangerHolds(lowerReviewed).map(issue=>issue.split(' straight')[0]),['Main deck']);
 const sameSize=calculateEstimate('decks',{...mixedTiers,lowerCustomBeamYs:'[0.5,7,14]'});
@@ -50,10 +53,16 @@ for(const boardRun of ['width','projection'])for(const points of [rect(),rect(26
  const byId=new Map(a.parts.map(p=>[p.id,p]));const cs=a.connections.filter(c=>c.kind==='flat-nailer-direct');assert.equal(cs.length,p.connections.length);assert.equal(new Set(cs.map(c=>c.id)).size,cs.length);
  for(const c of cs){assert.equal(c.partIds.length,2);for(const id of c.partIds){const part=byId.get(id);assert.ok(part);assert.ok(onBoundary(c.point,part.footprint),id+' true shared edge');assert.ok(c.point.z>=part.zBottom-1e-7&&c.point.z<=part.zTop+1e-7);}assert.equal(c.holePattern,null);contacts++;}
  assert.equal(planDirectFinishSupport([p.pieces[0]],[]).connections.length,0);assert.ok(planDirectFinishSupport([p.pieces[0]],[]).issues.length);
- const order=calculateEstimate('decks',v);assert.ok(!order.materials.some(r=>r.name.includes('lowered finish-support carriers')));assert.equal(order.materials.find(r=>r.name===FINISH_SUPPORT_SCREW_NAME).quantity,cs.length*2);
+ const order=calculateEstimate('decks',v);assert.ok(!order.materials.some(r=>r.name.includes('lowered finish-support carriers')));
+ assert.ok(!order.materials.some(r=>r.name===FINISH_SUPPORT_SCREW_NAME),'Unreviewed flat-support fasteners fold into the selected frame box');
+ assert.equal(order.materials.find(r=>r.name==='3 in exterior framing screws').quantity,
+  Math.ceil((m.frameAssemblyFastenerAllowance+p.attachmentScrews)/365));
 }
 const multi=vals({multiTierEnabled:true,lowerDeckShape:JSON.stringify(rect(8,6,4,12)),lowerDeckHeight:3,lowerPictureFrameCount:2,lowerBreakerBoardCount:1,lowerStairCount:0});
-const ma=buildConstructionAssembly(multi),me=calculateEstimate('decks',multi);assert.ok(ma.tiers.length===2);assert.ok(ma.connections.some(c=>c.kind==='flat-nailer-direct'&&c.tierId==='L'));assert.equal(me.materials.find(r=>r.name===FINISH_SUPPORT_SCREW_NAME).quantity,ma.connections.filter(c=>c.kind==='flat-nailer-direct').length*2);
+const ma=buildConstructionAssembly(multi),me=calculateEstimate('decks',multi);assert.ok(ma.tiers.length===2);assert.ok(ma.connections.some(c=>c.kind==='flat-nailer-direct'&&c.tierId==='L'));
+assert.ok(!me.materials.some(r=>r.name===FINISH_SUPPORT_SCREW_NAME));
+assert.equal(me.materials.find(r=>r.name==='3 in exterior framing screws').quantity,
+ Math.ceil(ma.tiers.reduce((sum,tier)=>sum+tier.deck.frameAssemblyFastenerAllowance+tier.deck.finishSupport.attachmentScrews,0)/365));
 for(const height of [3,5,8]){
  const v=vals({deckHeight:height,stairCount:1,stairEdgeIndex:2,stairWidth:4,stairOffset:4}),a=buildConstructionAssembly(v),m=a.tiers[0].deck,p=m.stairPlacements[0],st=planConstructionStair(m,p,height,v),s=planDeckStairSupport(m,p,st,height);assert.equal(s.header.length,2);
  const h=a.parts.filter(p=>p.kind==='stair-header');assert.equal(h.length,2);headers+=h.length;h.forEach(p=>{near(p.dressed.widthIn,1.5,'header ply width');near((p.zTop-p.zBottom)*12,7.25,'header depth');near(p.cutLengthFt,4,'header cut');});

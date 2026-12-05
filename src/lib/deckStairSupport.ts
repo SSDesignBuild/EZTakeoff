@@ -32,7 +32,7 @@ export function planDeckStairSupport(deck:DeckModel,placement:StairPlacement,sta
  // stringers within its scope. Not a blanket current-code approval.
  const reviewMaxFt=6,spans=Math.max(1,Math.ceil(stair.runFt/reviewMaxFt-EPS)),stations=Array.from({length:spans-1},(_,i)=>stair.runFt*(i+1)/spans);
  if(stations.length)issues.push(`Cut stringer horizontal run ${stair.runFt.toFixed(3)} ft exceeds the 6-ft DCA6 review reference. Required intermediate support/landing review at plan stations ${stations.map(x=>x.toFixed(3)+' ft').join(', ')} from the top. Use the engineering review export for proposed beam, post, footing and bearing setout. Purchasing quantities withheld until the applicable design and connection schedule are reviewed.`);
- if(heightFt>12+EPS)issues.push('Stair rise exceeds the 12-ft DCA6 intermediate-landing reference; review adopted code and redesign the flight rather than merely inserting a beam.');
+ if(stair.totalRiseFt>12+EPS)issues.push('Stair rise exceeds the 12-ft DCA6 intermediate-landing reference; review adopted code and redesign the flight rather than merely inserting a beam.');
  notes.push('Confirm actual stair lower bearing/foundation, frost depth, soil and guard attachment. A landing slab alone does not establish an approved stringer footing. AWC DCA6 Figures 28, 31, 34 are review references, subject to adopted code and project conditions.');
  return {header,stations,issues,notes};
 }

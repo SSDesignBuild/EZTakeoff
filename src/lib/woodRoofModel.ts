@@ -1,3 +1,4 @@
+import {roofHangerIssue} from './supplierHardware';
 import {planWoodBraces,planWoodDrainage,readWoodBracing,readWoodDrainage} from './woodRoofServices';
 import type {EstimateResult, MaterialItem} from './types';
 import type {WoodSheathingFastener} from './woodSheathingFasteners';
@@ -27,9 +28,16 @@ export function readWoodTransfer(v:WoodValues){
   product:String(v.woodTransferProduct??'').trim(),reference:String(v.woodTransferRef??'').trim(),spanFt:numeric(v.woodTransferSpanFt,0,0,60)};
 }
 export function readWoodRoof(v:WoodValues){
- return {enabled:bool(v.woodRoofEnabled),shape:choice(v.woodRoofShape,['lean-to','gable'] as const,'lean-to'),mount:choice(v.woodRoofMount,['freestanding','wall','fascia','roofline'] as const,'freestanding'),
+ const shape=choice(v.woodRoofShape,['lean-to','gable'] as const,'lean-to');
+ const legacyEave=numeric(v.woodEaveFt,1,0,3),legacyRake=numeric(v.woodRakeFt,1,0,3);
+ const left=numeric(v.woodLeftOverhangFt,shape==='gable'?legacyEave:legacyRake,0,3),right=numeric(v.woodRightOverhangFt,shape==='gable'?legacyEave:legacyRake,0,3);
+ const front=numeric(v.woodFrontOverhangFt,shape==='gable'?legacyRake:legacyEave,0,3);
+ const rear=numeric(v.woodRearOverhangFt,shape==='gable'?legacyRake:legacyEave,0,3);
+ const rakeStart=shape==='gable'?rear:left,rakeEnd=shape==='gable'?front:right;
+ const eaveStart=shape==='gable'?left:rear,eaveEnd=shape==='gable'?right:front;
+ return {enabled:bool(v.woodRoofEnabled),shape,left,right,front,rear,rakeStart,rakeEnd,eaveStart,eaveEnd,mount:choice(v.woodRoofMount,['freestanding','wall','fascia','roofline'] as const,'freestanding'),
  width:numeric(v.woodWidthFt,16,4,48),depth:numeric(v.woodDepthFt,12,4,40),clearHeight:numeric(v.woodClearHeightFt,8,6,16),pitch:numeric(v.woodPitch,3,.25,12),
- eave:numeric(v.woodEaveFt,1,0,3),rake:numeric(v.woodRakeFt,1,0,3),postSize:choice(v.woodPostSize,['6x6','8x8'] as const,'6x6'),
+ eave:Math.max(eaveStart,eaveEnd),rake:Math.max(rakeStart,rakeEnd),postSize:choice(v.woodPostSize,['6x6','8x8'] as const,'6x6'),
  rafterSize:choice(v.woodRafterSize,['2x6','2x8','2x10','2x12'] as const,'2x8'),beamSize:choice(v.woodBeamSize,['2x8','2x10','2x12'] as const,'2x10'),
  postBearing:choice(v.woodPostBearing,['top','notched'] as const,'top'),beamPlies:numeric(v.woodBeamPlies,2,2,3)===3?3:2,spacingIn:choice(String(v.woodRafterSpacing??'16'),['12','16','24'] as const,'16'),
  bays:Math.round(numeric(v.woodPostBays,2,1,8)),cover:choice(v.woodRoofCover,['metal','shingles','membrane','polycarbonate'] as const,'metal'),
@@ -44,7 +52,7 @@ export function readWoodRoof(v:WoodValues){
  postBaseSku:String(v.woodPostBaseSku??'').trim(),postBaseFastener:String(v.woodPostBaseFastener??'').trim(),postBaseFasteners:Math.floor(numeric(v.woodPostBaseFasteners,0,0,100)),beamPostSku:String(v.woodBeamPostSku??'').trim(),beamPostFastener:String(v.woodBeamPostFastener??'').trim(),beamPostFasteners:Math.floor(numeric(v.woodBeamPostFasteners,0,0,100)),rafterSku:String(v.woodRafterSku??'').trim(),rafterFastener:String(v.woodRafterFastener??'').trim(),rafterFasteners:Math.floor(numeric(v.woodRafterFasteners,0,0,100)),
  };
 }
-export function woodScheduleKey(v:WoodValues){const c=readWoodRoof(v);return JSON.stringify([readWoodTransfer(v),c.shape,c.mount,c.width,c.depth,c.clearHeight,c.pitch,c.eave,c.rake,c.postSize,c.rafterSize,c.beamSize,c.beamPlies,c.postBearing,c.spacingIn,c.bays,c.cover,c.metalProfile,c.ceiling,c.postWrap,c.beamWrap,c.gableEnd,c.enclosure,c.base,c.x,c.z,c.baseY,c.species,c.grade,c.ledgerSize,c.ledgerRef,String(v.woodSurfaceSignature??''),c.fans,c.lights,c.outlets,c.fascia,c.soffit,c.gutter,c.approvedRef,c.rafterSpan,c.beamSpan,c.ridgeSpan,c.postBaseSku,c.postBaseFastener,c.postBaseFasteners,c.beamPostSku,c.beamPostFastener,c.beamPostFasteners,c.rafterSku,c.rafterFastener,c.rafterFasteners,String(v.woodDesignLoads??''),String(v.woodJurisdiction??''),readWoodLayers(v),readWoodStock(v),readWoodCoordination(v),String(v.woodEliteSettings??''),String(v.woodScreenWallOptions??''),String(v.woodScreenEntries??''),readWoodAttachment(v),readWoodDrainage(v),readWoodBracing(v)]);}
+export function woodScheduleKey(v:WoodValues){const c=readWoodRoof(v);return JSON.stringify([readWoodTransfer(v),c.shape,c.mount,c.width,c.depth,c.clearHeight,c.pitch,c.eave,c.rake,...(c.eaveStart!==c.eaveEnd||c.rakeStart!==c.rakeEnd?[c.eaveStart,c.eaveEnd,c.rakeStart,c.rakeEnd]:[]),c.postSize,c.rafterSize,c.beamSize,c.beamPlies,c.postBearing,c.spacingIn,c.bays,c.cover,c.metalProfile,c.ceiling,c.postWrap,c.beamWrap,c.gableEnd,c.enclosure,c.base,c.x,c.z,c.baseY,c.species,c.grade,c.ledgerSize,c.ledgerRef,String(v.woodSurfaceSignature??''),c.fans,c.lights,c.outlets,c.fascia,c.soffit,c.gutter,c.approvedRef,c.rafterSpan,c.beamSpan,c.ridgeSpan,c.postBaseSku,c.postBaseFastener,c.postBaseFasteners,c.beamPostSku,c.beamPostFastener,c.beamPostFasteners,c.rafterSku,c.rafterFastener,c.rafterFasteners,String(v.woodDesignLoads??''),String(v.woodJurisdiction??''),readWoodLayers(v),readWoodStock(v),readWoodCoordination(v),String(v.woodEliteSettings??''),String(v.woodScreenWallOptions??''),String(v.woodScreenEntries??''),readWoodAttachment(v),readWoodDrainage(v),readWoodBracing(v)]);}
 // Store only the member choices and their reviewed reference. Every other project
 // input must reproduce the captured schedule key before the selection can be reused.
 const memberFields=['woodRafterSize','woodBeamSize','woodBeamPlies','woodPostSize','woodApprovedRef','woodApprovedRafterSpan','woodApprovedBeamSpan','woodApprovedRidgeSpan'] as const;
@@ -103,7 +111,7 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
  const surveySeats=c.shape==='gable'?[survey.leftSeatY,survey.ridgeSeatY,survey.rightSeatY]:[survey.leanSeatY];
  // Surveyed receiving members are existing interfaces, not new lumber or an
  // assumed structural house. Input elevations are in the same datum as baseY.
- const validSurvey=!!survey.reference&&survey.seatDepthIn!==null&&survey.seatDepthIn>=1.5&&survey.seatDepthIn<=12&&survey.receiverDepthIn!==null&&survey.receiverDepthIn>=1.5&&survey.receiverDepthIn<=24&&surveySeats.every((y,i)=>y!==null&&Math.abs(y-expectedSeats[i])<=1/192)&&(c.shape!=='lean-to'||survey.seatDepthIn/12*p<rd/cos-1/192)&&(c.shape!=='gable'||(c.rake===0&&survey.seatDepthIn/12<=(D-2*half)/c.bays+half-ps/2&&survey.seatWidthIn!==null&&survey.seatWidthIn>=c.beamPlies*1.5&&survey.seatWidthIn<=24));
+ const validSurvey=!!survey.reference&&survey.seatDepthIn!==null&&survey.seatDepthIn>=1.5&&survey.seatDepthIn<=12&&survey.receiverDepthIn!==null&&survey.receiverDepthIn>=1.5&&survey.receiverDepthIn<=24&&surveySeats.every((y,i)=>y!==null&&Math.abs(y-expectedSeats[i])<=1/192)&&(c.shape!=='lean-to'||survey.seatDepthIn/12*p<rd/cos-1/192)&&(c.shape!=='gable'||(c.rakeStart===0&&survey.seatDepthIn/12<=(D-2*half)/c.bays+half-ps/2&&survey.seatWidthIn!==null&&survey.seatWidthIn>=c.beamPlies*1.5&&survey.seatWidthIn<=24));
  if(needsSurvey&&!validSurvey){
   issues.push('Requested attachment geometry and load path are unresolved. No substitute freestanding framing or order quantities generated. Supply surveyed bearing dimensions/reference and matching absolute receiving elevations. '+expectedSeats.map(y=>y.toFixed(4)+' ft').join(' / ')+(c.shape==='gable'?'; set rake to 0 for rear wall attachment.':'')+'.');
   const coordination=planWoodCoordination(values,{config:c,parts,faces},false);
@@ -171,7 +179,7 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
    else link('beam-post',[post.id,...beamIds],vec((low+high)/2,top-bd,t));
   }
  }
- const roofRanges=c.shape==='gable'?[[-c.eave,W/2],[W/2,W+c.eave]]:[[wall?0:-c.eave,D+c.eave]];
+ const roofRanges=c.shape==='gable'?[[-c.eaveStart,W/2],[W/2,W+c.eaveEnd]]:[[wall?0:-c.eaveStart,D+c.eaveEnd]];
  const rafters=stations(tw/2,along-tw/2,Number(c.spacingIn)/12);
  // Individual solid rafters with plumb ends and exact flat bearing seats.
  for(const t of rafters)for(const [u0,u1] of roofRanges){
@@ -193,8 +201,8 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
  // flashing are supplier schedule items, not guessed stock allowances.
  for(const [u0,u1] of roofRanges){
   const top=(u:number)=>roofBottom(u)+rd/cos;
-  const corners=[vec(u0,top(u0),-c.rake),vec(u0,top(u0),along+c.rake),vec(u1,top(u1),along+c.rake),vec(u1,top(u1),-c.rake)] as WoodRoofFace['corners'];
-  const length=along+2*c.rake,slopeLen=dist(corners[0],corners[3]),face={id:'WR-'+(faces.length+1),corners:corners.map(v=>local(...v)) as WoodRoofFace['corners'],lengthFt:length,slopeLengthFt:slopeLen,areaSqFt:length*slopeLen};faces.push(face);
+  const corners=[vec(u0,top(u0),-c.rakeStart),vec(u0,top(u0),along+c.rakeEnd),vec(u1,top(u1),along+c.rakeEnd),vec(u1,top(u1),-c.rakeStart)] as WoodRoofFace['corners'];
+  const length=along+c.rakeStart+c.rakeEnd,slopeLen=dist(corners[0],corners[3]),face={id:'WR-'+(faces.length+1),corners:corners.map(v=>local(...v)) as WoodRoofFace['corners'],lengthFt:length,slopeLengthFt:slopeLen,areaSqFt:length*slopeLen};faces.push(face);
 
  }
  const areaSqFt=faces.reduce((n,f)=>n+f.areaSqFt,0);
@@ -214,7 +222,12 @@ export function planWoodRoof(values:WoodValues):WoodRoofPlan{
  const bay=(along-2*half)/c.bays,rafterSpan=c.shape==='gable'?W/2-half:D-half-(wall?tw/2:half);
  if(!schedule)issues.push('No current project-specific approved span/connection schedule. Select species, grade, loads, member sizes and attachment details with a qualified designer.');
  else {if(c.rafterSpan<rafterSpan-1e-8)issues.push('Rafter bearing span exceeds supplied approved schedule.');if(c.beamSpan<bay-1e-8)issues.push('Eave beam bay exceeds supplied approved schedule.');if(c.shape==='gable'&&c.ridgeSpan<bay-1e-8)issues.push('Structural ridge beam bay exceeds supplied approved schedule.');}
- for(const [kind,sku,fastener,count] of [['post-base',c.postBaseSku,c.postBaseFastener,c.postBaseFasteners],['beam-post',c.beamPostSku,c.beamPostFastener,c.beamPostFasteners],['rafter-bearing',c.rafterSku,c.rafterFastener,c.rafterFasteners]] as const){const n=contacts.filter(x=>x.kind===kind).length;if(schedule&&sku&&fastener&&count){addMat(sku,'approved connectors',n,'ea',kind+' — '+c.approvedRef);addMat(fastener,'approved fasteners',n*count,'ea',`${count} per ${kind} connector per supplied schedule`);}else issues.push('Missing approved '+kind+' connector and fastener schedule; no fabricated quantity.');}
+ for(const [kind,sku,fastener,count] of [['post-base',c.postBaseSku,c.postBaseFastener,c.postBaseFasteners],['beam-post',c.beamPostSku,c.beamPostFastener,c.beamPostFasteners],['rafter-bearing',c.rafterSku,c.rafterFastener,c.rafterFasteners]] as const){const n=contacts.filter(x=>x.kind===kind).length;
+  if(kind==='rafter-bearing' && n){
+    const fit=roofHangerIssue(sku,c.rafterSize,c.pitch,'top-bearing',bd*12,bw*12);
+    if(fit){issues.push(fit);continue;}
+  }
+  if(schedule&&sku&&fastener&&count){addMat(sku,'approved connectors',n,'ea',kind+' — '+c.approvedRef);addMat(fastener,'approved fasteners',n*count,'ea',`${count} per ${kind} connector per supplied schedule`);}else issues.push('Missing approved '+kind+' connector and fastener schedule; no fabricated quantity.');}
  if(wall){issues.push(`${c.mount} attachment uses ${needsSurvey?'surveyed existing receiver':'a proposed high-side top-bearing ledger'} and front support row. Verify backing, anchorage, flashing and lateral/uplift path. Do not anchor to brick veneer or siding. Receiving structure is not a purchase quantity.`);if(!needsSurvey){issues.push('Ledger anchor quantity is withheld pending a selected anchor layout, embedment and substrate.');if(!c.ledgerRef)issues.push('Existing structural backing and surveyed wall attachment reference not supplied.');}}
  if(attached&&c.shape==='gable'){issues.push('Rear eave and ridge beam ends use measured receiving seats, not unsupported rear columns. Existing roof intersection, backing, flashing, valley/roofline tie-in and uplift/lateral connection details remain separate project items.');const count=contacts.filter(r=>r.kind==='existing-bearing').length;if(schedule&&survey.hardwareSku&&survey.fastenerSku&&survey.fastenersEach){addMat(survey.hardwareSku,'approved connectors',count,'ea','Surveyed rear bearing connector per supplied schedule');addMat(survey.fastenerSku,'approved fasteners',count*survey.fastenersEach,'ea',`${survey.fastenersEach} per surveyed rear bearing`);}else issues.push('Rear receiving-seat connector and fastener schedule to specify.');}
  if(c.base!=='ground')issues.push('Roof posts impose concentrated loads on deck/slab. Verify continuous independent foundation load path; no assumed support from surface boards or slab.');

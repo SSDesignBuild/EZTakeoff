@@ -7,6 +7,7 @@ export const PICTURE_FRAME_OVERHANG_ALLOWANCE_FT = 2 / 12;
 export interface DeckingLabelGroup {
   kind: 'field' | 'picture-frame' | 'breaker';
   course: number;
+  edgeIndex?:number;
   cutLength: number;
   count: number;
   label: string;
@@ -23,7 +24,8 @@ export interface DeckingLabelPlan {
 // 20ft full-length cut. Round UP to 1/16in for safe installer length.
 const roundLen = (value:number) =>
   Math.min(20-(0.125+0.25)/12-.01,Math.ceil((value-1e-9)*192)/192);
-const keyOf = (kind: DeckingLabelGroup['kind'], course: number, length: number) => `${kind}:${course}:${roundLen(length).toFixed(2)}`;
+const keyOf = (kind: DeckingLabelGroup['kind'], course: number, length: number, edgeIndex?:number) =>
+  `${kind}:${course}:${edgeIndex??'-'}:${roundLen(length).toFixed(5)}`;
 
 const alphaLabel = (index: number) => {
   let n = Math.max(0, Math.floor(index));
@@ -64,10 +66,14 @@ export function deriveDeckingLabelPlan(deck: DeckModel): DeckingLabelPlan {
 
   const physical=planPhysicalDeckBoards(deck);
   for (let course = 0; course < deck.pictureFrameCount; course += 1) {
-    groupedLengths(physical.filter(board=>board.kind==='picture-frame'&&board.course===course).map(board=>board.lengthFt)).forEach(({cutLength,count})=>{
-      const label=alphaLabel(cursor++);pictureFrameLabels[keyOf('picture-frame',course,cutLength)]=label;
-      groups.push({kind:'picture-frame',course,cutLength,count,label});
-    });
+    const edges=[...new Set(physical.filter(board=>board.kind==='picture-frame'&&board.course===course)
+      .map(board=>board.edgeIndex).filter((edge):edge is number=>edge!==undefined))].sort((a,b)=>a-b);
+    for(const edgeIndex of edges)
+      groupedLengths(physical.filter(board=>board.kind==='picture-frame'&&board.course===course&&board.edgeIndex===edgeIndex)
+        .map(board=>board.lengthFt)).forEach(({cutLength,count})=>{
+        const label=alphaLabel(cursor++);pictureFrameLabels[keyOf('picture-frame',course,cutLength,edgeIndex)]=label;
+        groups.push({kind:'picture-frame',course,edgeIndex,cutLength,count,label});
+      });
   }
   for (let course = 0; course < deck.breakerBoardCount; course += 1) {
     groupedLengths(physical.filter(board=>board.kind==='breaker'&&board.course===course).map(board=>board.lengthFt)).forEach(({cutLength,count})=>{
@@ -79,8 +85,8 @@ export function deriveDeckingLabelPlan(deck: DeckModel): DeckingLabelPlan {
   return { groups, fieldLabels, pictureFrameLabels, breakerLabels };
 }
 
-export function deckingLabelForLength(plan: DeckingLabelPlan, kind: DeckingLabelGroup['kind'], course: number, length: number) {
-  const key = keyOf(kind, course, length);
+export function deckingLabelForLength(plan: DeckingLabelPlan, kind: DeckingLabelGroup['kind'], course: number, length: number, edgeIndex?:number) {
+  const key = keyOf(kind, course, length,edgeIndex);
   if (kind === 'field') return plan.fieldLabels[key] ?? '';
   if (kind === 'picture-frame') return plan.pictureFrameLabels[key] ?? '';
   return plan.breakerLabels[key] ?? '';

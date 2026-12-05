@@ -1,4 +1,5 @@
 import {useMemo,useEffect} from 'react';
+import {DoubleSide,FrontSide} from 'three';
 import type {WoodSolid} from '../../lib/woodRoofModel';
 import {woodGrainTexture,woodSolidBatches} from '../../lib/woodRoofMesh';
 /** One mesh per material group for opaque members. Transparent sheets remain
@@ -12,5 +13,5 @@ export function WoodParts3D({parts}:{parts:WoodSolid[]}){
  useEffect(()=>()=>texture?.dispose(),[texture]);
  useEffect(()=>()=>boardTexture?.dispose(),[boardTexture]);
  useEffect(()=>()=>batches.forEach(b=>b.geometry.dispose()),[batches]);
- return <>{batches.map(b=><mesh key={b.key} name={b.key} userData={{partIds:b.partIds}} geometry={b.geometry} castShadow={!b.transparent} receiveShadow><meshStandardMaterial color={b.color} map={b.boardFace?boardTexture:b.grain?texture:null} vertexColors={b.boardFace} metalness={b.metal?.35:0} roughness={b.metal?.45:.84} transparent={b.transparent} opacity={b.opacity} depthWrite={!b.transparent}/></mesh>)}</>;
+ return <>{batches.map(b=><mesh key={b.key} name={b.key} userData={{partIds:b.partIds}} geometry={b.geometry} castShadow={!b.transparent} receiveShadow><meshStandardMaterial color={b.color} map={b.boardFace?boardTexture:b.grain?texture:null} vertexColors={b.boardFace} metalness={b.metal?.35:0} roughness={b.metal?.45:.84} transparent={b.transparent} opacity={b.opacity} depthWrite={!b.transparent} side={b.transparent?DoubleSide:FrontSide}/></mesh>)}</>;
 }

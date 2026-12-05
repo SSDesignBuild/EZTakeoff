@@ -1,3 +1,4 @@
+import {accountStorageKey} from './workspaceAccount';
 import {planStudioWoodRoof} from './studioWoodRoof';
 import {wallLabel,wallSystem,wallTreatment} from './enclosurePerimeter';
 import type { ConsultationProject } from './consultationProject';
@@ -25,7 +26,7 @@ const browserStore=():Store=>{
   if(typeof window==='undefined')throw new Error('Open this takeoff from the browser workspace.');
   return window.localStorage;
 };
-export const consultationTakeoffStorageKey=(id:string)=>PREFIX+id;
+export const consultationTakeoffStorageKey=(id:string)=>accountStorageKey(PREFIX+id);
 export const consultationTakeoffReturnHref=(snapshot:Pick<ConsultationTakeoffSnapshot,'sourceProjectId'>)=>
   '/consultation/'+encodeURIComponent(snapshot.sourceProjectId)+'?stage=render';
 
@@ -75,7 +76,7 @@ export function consultationTakeoffScopeNotes(project:ConsultationProject):strin
   const notes=[
     'Patio cover selection: '+cover.name+'; '+(project.coverRoofStyle==='gable'?'gable':'studio / lean-to')+
     '; '+(project.coverMount==='freestanding'?'freestanding':'wall-attached')+'; '+framing+' framing; frame '+project.coverColor+
-    (solid?'; roof '+(project.coverRoofColor??'White')+'; ceiling '+(project.coverCeilingFinish??'White'):'')+'.',
+    (solid?'; roof '+(project.coverRoofFinish==='shingles'?'asphalt shingles over insulated panel':project.coverRoofFinish==='metal'?(project.coverMetalStyle==='ribbed'?'ribbed metal':'standing-seam metal')+' over insulated panel':project.coverRoofColor??'White')+'; ceiling '+(project.coverCeilingFinish??'White'):'')+'.',
   ];
   const size=(value:number|undefined,fallback:string)=>Number.isFinite(value)&&Number(value)>0?value+' ft':fallback;
   const receiver=resolveCoverReceiver(buildDeckModel(project.values),project,Math.max(.35,Math.min(26,Number(project.values.deckHeight??5))));

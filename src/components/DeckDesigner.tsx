@@ -5,7 +5,11 @@ import { housePlacement,readPhotoHouse,retainedOpenings,retainedSections } from 
 import { parseSitePlan,sitePointOnDrawing } from '../lib/propertySitePlan';
 import { DeckPoint, LockedPostPoint } from '../lib/types';
 import { planStairFootprints } from '../lib/stairPlanGeometry';
-import { readSiteConcreteAreas, planSiteConcrete, slabEdgePoint, slabOutline, translateSlabCorners, type SiteConcreteArea } from '../lib/siteConcrete';
+import { exactDeckNextPoint,exactDeckRectangleFourth,parseDeckCoordinateFt,parseDeckLengthFt,
+  type DeckTurn,type FirstDeckDirection } from '../lib/exactDeckDrawing';
+import { readSiteConcreteAreas, planSiteConcrete, slabEdgeBowFt, slabEdgePoint, slabEdgeSplitParameter, slabOutline, splitSlabEdge,
+  maxSlabCornerRoundFt, translateSlabCorners, DEFAULT_SITE_CONCRETE_GRAVEL_BASE_IN,
+  DEFAULT_SITE_CONCRETE_MIX_PSI, type SiteConcreteArea } from '../lib/siteConcrete';
 import { ExactBeamPostLayout, ExactSupportPost, evenlySpacedPosts, parseExactPostLayouts, shiftPostLayoutIndices } from '../lib/exactPostLayouts';
 
 const GRID_SIZE = 1 / 12;
@@ -73,10 +77,11 @@ const polygonPerimeter = (points: DeckPoint[]) => points.length < 2 ? 0 : points
 
 
 const feetAndInches = (value: number) => {
-  const totalInches = Math.round(value * 12);
+  const sign=value<0?'-':'';
+  const totalInches = Math.round(Math.abs(value) * 12);
   const feet = Math.floor(totalInches / 12);
   const inches = totalInches % 12;
-  return inches ? `${feet}' ${inches}"` : `${feet}'`;
+  return inches ? `${sign}${feet}' ${inches}"` : `${sign}${feet}'`;
 };
 
 const snapPointFromAnchor = (anchor: DeckPoint, point: DeckPoint, previous?:DeckPoint) => {
@@ -137,7 +142,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
     return {
       ...values,
       deckShape: values.lowerDeckShape,
-      deckHeight: values.lowerDeckHeight || values.deckHeight,
+      deckHeight: values.lowerDeckHeight ?? values.deckHeight,
       deckingType: values.lowerUseCustomSettings ? (values.lowerDeckingType || values.deckingType) : values.deckingType,
       railingType: values.lowerUseCustomSettings ? (values.lowerRailingType || values.railingType) : values.railingType,
       pictureFrameCount: values.lowerUseCustomSettings ? (values.lowerPictureFrameCount ?? values.pictureFrameCount) : values.pictureFrameCount,
@@ -164,8 +169,8 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
       .map(wall=>houseWallPlanReference(wall,settings.roofDepthFt,settings.soffitFt));
     if(photo&&placement){
       const openings=retainedOpenings(photo);
-      retainedSections(photo).forEach((s,i)=>walls.push({edgeIndex:photo.edge,from:placement.point(s.from,0),to:placement.point(s.to,0),roof:placement.footprints[i],
-        openings:openings.filter(o=>o.box.right>s.from&&o.box.left<s.to).map(o=>({kind:o.kind,measurement:'photo-inferred',from:placement.point(Math.max(o.box.left,s.from),0),to:placement.point(Math.min(o.box.right,s.to),0)}))}));
+      retainedSections(photo).forEach((s,i)=>{const offset=s.frontOffsetFt??0;walls.push({edgeIndex:photo.edge,from:placement.point(s.from,offset),to:placement.point(s.to,offset),roof:placement.footprints[i],
+        openings:openings.filter(o=>o.box.right>s.from&&o.box.left<s.to).map(o=>({kind:o.kind,measurement:'photo-inferred',from:placement.point(Math.max(o.box.left,s.from),offset),to:placement.point(Math.min(o.box.right,s.to),offset)}))});});
     }
     return walls;
   },[activeDeckValues,activeTier,model]);
@@ -202,6 +207,15 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   const [activeStairIndex, setActiveStairIndex] = useState(0);
   const [drawingSequence, setDrawingSequence] = useState(points.length === 0);
   const [previewPoint, setPreviewPoint] = useState<DeckPoint | null>(null);
+  const [exactInputOpen,setExactInputOpen]=useState(false);
+  const [exactLength,setExactLength]=useState('');
+  const [exactStartX,setExactStartX]=useState('');
+  const [exactStartY,setExactStartY]=useState('');
+  const [exactFirstDirection,setExactFirstDirection]=useState<FirstDeckDirection>('east');
+  const [exactTurn,setExactTurn]=useState<DeckTurn>('right');
+  const [exactFeedback,setExactFeedback]=useState('');
+  const exactLengthRef=useRef<HTMLInputElement|null>(null);
+  useEffect(()=>{if(exactInputOpen)exactLengthRef.current?.focus();},[exactInputOpen]);
   const [zoom, setZoom] = useState(1);
   const [lotView,setLotView]=useState(true);
   const site=useMemo(()=>parseSitePlan(values.propertySitePlan),[values.propertySitePlan]);
@@ -305,6 +319,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
       { x: 0, y: projection },
     ];
     setDrawingSequence(false);
+    setExactInputOpen(false);
     updateShape(next, null);
   };
   const updateNumberArray = (key: string, next: number[]) => commitChange((current) => ({ ...current, [key]: JSON.stringify(next.map((value) => snap(value))) }));
@@ -376,6 +391,41 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
     setDrawingSequence(false);
     setSelectedIndex(null);
     setPreviewPoint(null);
+    setExactInputOpen(false);
+    setExactLength('');
+  };
+  const closeExactDrawing=()=>{
+    if(points.length<3){setExactFeedback('Place at least three points before closing the deck.');return;}
+    const fourth=exactDeckRectangleFourth(points);
+    if(fourth){
+      commitChange(current=>({...current,[activeShapeKey]:JSON.stringify([...points,fourth])}));
+      setDrawingSequence(false);setSelectedIndex(null);setPreviewPoint(null);
+      setExactInputOpen(false);setExactLength('');setExactFeedback('Rectangle completed at exact right angles.');
+    }else{
+      finishDrawing();setExactFeedback('Deck outline closed at the first point.');
+    }
+  };
+  const commitExactSegment=()=>{
+    const length=parseDeckLengthFt(exactLength);
+    if(length===null){setExactFeedback('Enter whole inches, such as 10 ft, 6 in, 0.5, or 1 ft 6 in. Bare decimals are feet.');return;}
+    const point=exactDeckNextPoint(points,length,exactFirstDirection,exactTurn);
+    if(!point){setExactFeedback('Place P1 and keep each side longer than zero before entering a dimension.');return;}
+    const next=[...points,point];
+    commitChange(current=>({...current,[activeShapeKey]:JSON.stringify(next)}));
+    setSelectedIndex(next.length-1);setPreviewPoint(null);setExactLength('');
+    setExactFeedback('Placed P'+next.length+' at '+feetAndInches(length)+'. Enter the next side, or press Enter with an empty field to close.');
+    exactLengthRef.current?.focus();
+  };
+  const openExactInput=()=>{
+    if(points.length===1){setExactStartX(String(points[0].x));setExactStartY(String(points[0].y));}
+    setExactFeedback('');setExactInputOpen(true);
+  };
+  const commitExactStart=()=>{
+    if(points.length!==1)return;
+    const x=parseDeckCoordinateFt(exactStartX),y=parseDeckCoordinateFt(exactStartY);
+    if(x===null||y===null){setExactFeedback('Enter P1 coordinates in feet or inches, such as 0, 6 in, or -1 ft.');return;}
+    commitChange(current=>({...current,[activeShapeKey]:JSON.stringify([{x,y}])}));
+    setExactFeedback('P1 placed at X '+feetAndInches(x)+' and Y '+feetAndInches(y)+'.');
   };
 
   const handleCanvasClick = (event: MouseEvent<SVGSVGElement>) => {
@@ -392,7 +442,10 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
       return;
     }
     if (mode === 'points') {
-      if (drawingSequence) appendPoint({ x: clamp(point.x, limits.minX, limits.maxX), y: clamp(point.y, limits.minY, limits.maxY) });
+      if (drawingSequence){
+        appendPoint({ x: clamp(point.x, limits.minX, limits.maxX), y: clamp(point.y, limits.minY, limits.maxY) });
+        event.currentTarget.focus();
+      }
       return;
     }
     // An alternative to drag, useful on touchscreens and in browsers that
@@ -492,7 +545,8 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
     if (!concreteDraft || concreteDraft.length < 3) return;
     const area: SiteConcreteArea = {id: 'concrete-' + crypto.randomUUID(),
       name: 'Concrete ' + (concreteAreas.length + 1), points: concreteDraft,
-      thicknessIn: 4, elevationFt: .055};
+      thicknessIn: 4, elevationFt: .055,wireMesh:true,fiberMesh:true,
+      gravelBaseIn:DEFAULT_SITE_CONCRETE_GRAVEL_BASE_IN,mixPsi:DEFAULT_SITE_CONCRETE_MIX_PSI};
     const candidate = [...concreteAreas, area];
     const plan = planSiteConcrete({...values, siteConcreteAreas: JSON.stringify(candidate)});
     if (plan.areas.length !== candidate.length) {
@@ -512,6 +566,17 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
   const updateConcretePoint = (index: number, axis: 'x' | 'y', value: number) => {
     if (!activeConcrete || !Number.isFinite(value)) return;
     updateConcrete({points: activeConcrete.points.map((point, i) => i === index ? {...point, [axis]: snap(value)} : point)});
+  };
+  const insertConcretePoint=(index:number)=>{
+    if(!activeConcrete||activeConcrete.points.length>=128)return;
+    const points=splitSlabEdge(activeConcrete.points,index);
+    if(points.length===activeConcrete.points.length){
+      setConcreteFeedback('Shorten the rounded corner trims before inserting a point on this edge.');
+      return;
+    }
+    updateConcrete({points});
+    setConcretePointIndex(index+1);
+    setConcreteFeedback('Point inserted on edge '+(index+1)+'; the curved edge keeps its shape.');
   };
   const selectStairEdge = (edgeIndex: number) => commitChange((current) => {
     if (activeStairIndex <= 0) return { ...current, [tierKey('stairEdgeIndex')]: edgeIndex, [tierKey('stairOffset')]: 0, stairCount: Math.max(1, Number(current.stairCount ?? 0)) };
@@ -815,13 +880,17 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
       let corner={...a};
       if(drag.kind==='curve'){
         if(!length)return;
-        corner.bowFt=snap(clamp(((point.y-a.y)*dx-(point.x-a.x)*dy)/length,-1000,1000));
+        // The dragged handle is the actual quadratic midpoint. An explicit
+        // control lets either half of a previously split curve move on its own.
+        corner.curveControl={x:snap(2*point.x-(a.x+b.x)/2),y:snap(2*point.y-(a.y+b.y)/2)};
+        delete corner.bowFt;
       }else{
         const count=area.points.length;
         const snapped=snapPointFromAnchor(area.points[(i-1+count)%count],point,area.points[(i-2+count)%count]);
         corner={...corner,x:clamp(snapped.x,-10000,10000),y:clamp(snapped.y,-10000,10000)};
       }
-      if(corner.x===a.x&&corner.y===a.y&&corner.bowFt===a.bowFt)return;
+      if(corner.x===a.x&&corner.y===a.y&&corner.bowFt===a.bowFt&&
+        corner.curveControl?.x===a.curveControl?.x&&corner.curveControl?.y===a.curveControl?.y)return;
       const next={...area,points:area.points.map((p,index)=>index===i?corner:p)};
       onValuesChange(current=>({...current,siteConcreteAreas:JSON.stringify(concreteAreas.map(item=>item.id===area.id?next:item))}));
       return;
@@ -930,8 +999,8 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
         </div>
       </div>
       <div className="designer-mode-row tidy-mode-row">
-        <button type="button" className={activeTier === 'main' ? 'secondary-btn mode-btn active' : 'ghost-btn mode-btn'} onClick={() => { setActiveTier('main'); setMode('points'); setSelectedIndex(null); setDrawingSequence(mainPoints.length === 0); }}>Main deck shape</button>
-        {lowerTierEnabled && <button type="button" className={activeTier === 'lower' ? 'secondary-btn mode-btn active' : 'ghost-btn mode-btn'} onClick={() => { setActiveTier('lower'); setMode('points'); setSelectedIndex(null); setDrawingSequence(lowerPoints.length === 0); }}>Lower tier shape</button>}
+        <button type="button" className={activeTier === 'main' ? 'secondary-btn mode-btn active' : 'ghost-btn mode-btn'} onClick={() => { setActiveTier('main'); setMode('points'); setSelectedIndex(null); setDrawingSequence(mainPoints.length === 0); setExactInputOpen(false); }}>Main deck shape</button>
+        {lowerTierEnabled && <button type="button" className={activeTier === 'lower' ? 'secondary-btn mode-btn active' : 'ghost-btn mode-btn'} onClick={() => { setActiveTier('lower'); setMode('points'); setSelectedIndex(null); setDrawingSequence(lowerPoints.length === 0); setExactInputOpen(false); }}>Lower tier shape</button>}
         {(['points', 'house', 'beams', 'posts', 'railing', 'stairs', ...(allowSiteConcrete ? ['concrete'] : [])] as EditMode[]).map((item) => (
           <button key={item} type="button" className={mode === item ? 'secondary-btn mode-btn active' : 'ghost-btn mode-btn'} onClick={() => setMode(item)}>
             {item === 'points' ? (drawingSequence ? 'Draw footprint' : 'Edit points') : item === 'house' ? 'Pick house sides' : item === 'railing' ? 'Pick railing edges' : item === 'stairs' ? 'Place stairs' : item === 'beams' ? 'Move beams' : item === 'concrete' ? 'Draw concrete' : 'Edit posts'}
@@ -944,8 +1013,14 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
         <div className="deck-canvas-wrap centered-canvas-wrap full-grid-canvas-wrap">
           <div className="designer-scroll-shell fixed-canvas-shell no-scroll-shell">
           {points.length === 0 && <div className="empty-designer-state"><p>Click anywhere on the canvas to place point P1. Each next click places the next corner. Click back on P1 to close the shape.</p></div>}
-          {drawingSequence && points.length > 0 && <div className="empty-designer-state drawing-hint drawing-hint-bottom"><p>Place point P{points.length + 1}. When ready, click P1 to close the deck. Live segment: {previewDelta ? `${feetAndInches(previewDelta.distance)} · ΔX ${feetAndInches(Math.abs(previewDelta.dx))} · ΔY ${feetAndInches(Math.abs(previewDelta.dy))}` : lastTouchSpan!==null&&points.length>1?'Last segment '+feetAndInches(lastTouchSpan):'Touch and drag or move the pointer to measure'}</p></div>}
-          <svg ref={svgRef} viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`} className="deck-canvas" style={mode==='concrete'||drawingSequence&&mode==='points'?{touchAction:'none'}:undefined}
+          {drawingSequence && points.length > 0 && <div className="empty-designer-state drawing-hint drawing-hint-bottom"><p>Place point P{points.length + 1}. Press Enter for an exact side; Shift+Enter or P1 closes the outline. Live segment: {previewDelta ? `${feetAndInches(previewDelta.distance)} · ΔX ${feetAndInches(Math.abs(previewDelta.dx))} · ΔY ${feetAndInches(Math.abs(previewDelta.dy))}` : lastTouchSpan!==null&&points.length>1?'Last segment '+feetAndInches(lastTouchSpan):'Touch and drag or move the pointer to measure'}</p></div>}
+          <svg ref={svgRef} tabIndex={0} viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`} className="deck-canvas" style={mode==='concrete'||drawingSequence&&mode==='points'?{touchAction:'none'}:undefined}
+            onKeyDown={event=>{
+              if(mode!=='points'||!drawingSequence||event.key!=='Enter')return;
+              event.preventDefault();
+              if(event.shiftKey)closeExactDrawing();
+              else if(points.length)openExactInput();
+            }}
             onPointerDown={event=>{
               suppressTouchClick.current=false;
               if(!event.isPrimary||event.pointerType==='mouse'||!drawingSequence||mode!=='points'||(event.target as Element).closest('.deck-point'))return;
@@ -957,7 +1032,7 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
               if(touchDrawing.current!==event.pointerId)return;
               const point=fromClientToModelPoint(event.clientX,event.clientY);
               if(point)appendPoint({x:clamp(point.x,limits.minX,limits.maxX),y:clamp(point.y,limits.minY,limits.maxY)});
-              touchDrawing.current=null;suppressTouchClick.current=true;setPreviewPoint(null);
+              touchDrawing.current=null;suppressTouchClick.current=true;setPreviewPoint(null);event.currentTarget.focus();
             }}
             onPointerCancel={event=>{if(touchDrawing.current===event.pointerId){touchDrawing.current=null;setPreviewPoint(null);}}}
             onClick={handleCanvasClick} onPointerMove={handlePointerMove} onPointerLeave={() => setPreviewPoint(null)} onLostPointerCapture={event => {
@@ -1168,10 +1243,18 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
             {mode === 'concrete' && activeConcrete && !concreteDraft && activeConcrete.points.map((point, index) => {
               const p = toSvgPoint(point);
               const midpoint=toSvgPoint(slabEdgePoint(point,activeConcrete.points[(index+1)%activeConcrete.points.length],.5));
+              const insertAt=toSvgPoint(slabEdgePoint(point,activeConcrete.points[(index+1)%activeConcrete.points.length],
+                slabEdgeSplitParameter(activeConcrete.points,index)));
               return <g key={'concrete-point-' + index}>
                 <circle cx={midpoint.x} cy={midpoint.y} r={7} fill="#ffd98a" stroke="#54401b" strokeWidth={2}
                   style={{cursor:'grab',touchAction:'none'}} aria-label={'Curve edge '+(index+1)}
                   onPointerDown={event=>startConcreteDrag(event,index,'curve')}><title>Drag to curve this edge</title></circle>
+                <rect x={insertAt.x-5} y={insertAt.y-5} width={10} height={10} rx={2}
+                  fill="#fff" stroke="#136c7c" strokeWidth={2} role="button" tabIndex={0}
+                  aria-label={'Insert concrete point on edge '+(index+1)}
+                  style={{cursor:'pointer'}} onClick={event=>{event.stopPropagation();insertConcretePoint(index);}}
+                  onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();insertConcretePoint(index);}}}>
+                  <title>Insert point on this edge without changing its curve</title></rect>
                 <circle cx={p.x} cy={p.y} r={concretePointIndex === index ? 9 : 7}
                   fill={concretePointIndex === index ? '#dfb95f' : '#136c7c'} stroke="#ffffff" strokeWidth={2}
                   style={{cursor:'move',touchAction:'none'}} role="button" tabIndex={0}
@@ -1199,6 +1282,50 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
           </div>
         </div>
         <div className="deck-designer-controls organized-controls">
+          {mode==='points'&&drawingSequence&&points.length>0&&<div className="callout-box compact-card">
+            <h4>Exact next side</h4>
+            {!exactInputOpen?<button type="button" className="secondary-btn block-btn"
+              onClick={openExactInput}>Enter exact dimension</button>:<>
+              <p className="muted">Bare decimals are feet: 0.5 = 6 in; 1.5 = 1 ft 6 in. You can also type 6 in or 10 ft 6 in.</p>
+              {points.length===1&&<div className="form-grid compact-grid">
+                <label className="form-field">P1 X from drawing origin<input aria-label="Exact deck start X" type="text"
+                  value={exactStartX} onChange={event=>setExactStartX(event.target.value)} placeholder="0 or 6 in"
+                  onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();commitExactStart();}}}/></label>
+                <label className="form-field">P1 Y from drawing origin<input aria-label="Exact deck start Y" type="text"
+                  value={exactStartY} onChange={event=>setExactStartY(event.target.value)} placeholder="0 or 6 in"
+                  onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();commitExactStart();}}}/></label>
+                <button type="button" className="ghost-btn small-btn" onClick={commitExactStart}>Set P1 location</button>
+              </div>}
+              <div className="form-grid compact-grid">
+                <label className="form-field">Side length<input ref={exactLengthRef} aria-label="Exact deck side length"
+                  type="text" inputMode="decimal" placeholder="10 ft or 6 in" value={exactLength}
+                  onChange={event=>setExactLength(event.target.value)}
+                  onKeyDown={event=>{
+                    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setExactInputOpen(false);return;}
+                    if(event.key!=='Enter')return;
+                    event.preventDefault();event.stopPropagation();
+                    if(event.shiftKey||!exactLength.trim())closeExactDrawing();
+                    else commitExactSegment();
+                  }}/></label>
+                {points.length===1?<label className="form-field">First side direction<select aria-label="Exact first side direction"
+                  value={exactFirstDirection} onChange={event=>setExactFirstDirection(event.target.value as FirstDeckDirection)}>
+                  <option value="east">Right on plan</option><option value="south">Down on plan</option>
+                  <option value="west">Left on plan</option><option value="north">Up on plan</option>
+                </select></label>:<label className="form-field">Turn from last side<select aria-label="Exact next side turn"
+                  value={exactTurn} onChange={event=>setExactTurn(event.target.value as DeckTurn)}>
+                  <option value="right">Right 90°</option><option value="left">Left 90°</option>
+                  <option value="straight">Continue straight</option>
+                </select></label>}
+              </div>
+              <div className="tag-row">
+                <button type="button" className="secondary-btn small-btn" onClick={commitExactSegment}>Place exact side</button>
+                <button type="button" className="ghost-btn small-btn" disabled={points.length<3} onClick={closeExactDrawing}>
+                  {points.length===3&&exactDeckRectangleFourth(points)?'Complete rectangle & close':'Close outline'}</button>
+                <button type="button" className="ghost-btn small-btn" onClick={()=>setExactInputOpen(false)}>Cancel</button>
+              </div>
+            </>}
+            {exactFeedback&&<p role="status" className="deck-designer-feedback">{exactFeedback}</p>}
+          </div>}
           {mode === 'points' && <div className="callout-box compact-card"><h4>Selected point</h4>{selectedIndex === null ? <p className="muted">{drawingSequence ? 'Keep drawing the footprint, then click P1 to close it.' : 'Click a point in the drawing to fine-tune it.'}</p> : <div className="stack-list"><div className="form-grid compact-grid"><label className="form-field"><span>X (ft)</span><input type="number" step={GRID_SIZE} value={points[selectedIndex].x} onChange={(event) => updatePoint(selectedIndex, 'x', Number(event.target.value))} /><small>{feetAndInches(points[selectedIndex].x)}</small></label><label className="form-field"><span>Y (ft)</span><input type="number" step={GRID_SIZE} value={points[selectedIndex].y} onChange={(event) => updatePoint(selectedIndex, 'y', Number(event.target.value))} /><small>{feetAndInches(points[selectedIndex].y)}</small></label></div><div className="point-nudge-grid"><span className="muted">Move by inches</span><div className="point-nudge-row"><button type="button" className="ghost-btn small-btn" onClick={() => nudgeSelectedPoint('x', -1)}>X −1"</button><button type="button" className="ghost-btn small-btn" onClick={() => nudgeSelectedPoint('x', 1)}>X +1"</button><button type="button" className="ghost-btn small-btn" onClick={() => nudgeSelectedPoint('y', -1)}>Y −1"</button><button type="button" className="ghost-btn small-btn" onClick={() => nudgeSelectedPoint('y', 1)}>Y +1"</button></div></div><button type="button" className="secondary-btn block-btn" onClick={removeSelected}>Remove point</button></div>}</div>}
           {mode === 'points' && <div className="callout-box compact-card"><h4>Tier drawing</h4><p className="muted">Draw the main/upper deck first. Turn on Add lower deck tier to draw and edit a separate lower deck with its own stairs, railing, beams, and posts.</p><div className="tag-row"><span className="tag">Main: {mainPoints.length >= 3 ? `${feetAndInches(polygonArea(mainPoints))} sf` : 'not closed'}</span>{lowerTierEnabled && <span className="tag">Lower: {lowerPoints.length >= 3 ? `${feetAndInches(polygonArea(lowerPoints))} sf` : 'not closed'}</span>}</div></div>}
           {mode === 'points' && <div className="callout-box compact-card"><h4>Quick rectangle</h4><div className="form-grid compact-grid"><label className="form-field"><span>Width (ft)</span><input type="number" step={1} min={1} value={Number(values.quickWidth ?? 16)} onChange={(event) => commitChange((current) => ({ ...current, quickWidth: Number(event.target.value) }))} /></label><label className="form-field"><span>Projection (ft)</span><input type="number" step={1} min={1} value={Number(values.quickProjection ?? 12)} onChange={(event) => commitChange((current) => ({ ...current, quickProjection: Number(event.target.value) }))} /></label><button type="button" className="ghost-btn block-btn" onClick={applyRectangle}>Apply rectangle</button></div></div>}
@@ -1391,6 +1518,20 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
                   value={activeConcrete.thicknessIn} onChange={event => updateConcrete({thicknessIn:Number(event.target.value)})}/></label>
                 <label className="form-field">Top above grade (ft)<input aria-label="Concrete top elevation" type="number" min={-10} max={20} step={.05}
                   value={activeConcrete.elevationFt} onChange={event => updateConcrete({elevationFt:Number(event.target.value)})}/></label>
+                <label className="form-field">Gravel base (in)<input aria-label="Concrete gravel base depth" type="number" min={0} max={24} step={.5}
+                  value={activeConcrete.gravelBaseIn??DEFAULT_SITE_CONCRETE_GRAVEL_BASE_IN}
+                  onChange={event=>updateConcrete({gravelBaseIn:Number(event.target.value)})}/></label>
+                <label className="form-field">Concrete mix (PSI)<select aria-label="Concrete mix PSI"
+                  value={activeConcrete.mixPsi??DEFAULT_SITE_CONCRETE_MIX_PSI}
+                  onChange={event=>updateConcrete({mixPsi:Number(event.target.value) as 4000|4500|5000})}>
+                  <option value={4000}>4,000 PSI</option><option value={4500}>4,500 PSI</option><option value={5000}>5,000 PSI</option>
+                </select></label>
+              </div>
+              <div className="tag-row">
+                <label className="form-field"><input type="checkbox" checked={activeConcrete.wireMesh??true}
+                  onChange={event=>updateConcrete({wireMesh:event.target.checked})}/> Wire mesh reinforcement</label>
+                <label className="form-field"><input type="checkbox" checked={activeConcrete.fiberMesh??true}
+                  onChange={event=>updateConcrete({fiberMesh:event.target.checked})}/> Fiber mesh in concrete</label>
               </div>
               <label className="form-field">Edit corner<select aria-label="Concrete selected corner"
                 value={concretePointIndex ?? ''} onChange={event => setConcretePointIndex(event.target.value === '' ? null : Number(event.target.value))}>
@@ -1399,17 +1540,27 @@ export function DeckDesigner({ values, onValuesChange, allowSiteConcrete = false
               </select></label>
               {concretePointIndex !== null && activeConcrete.points[concretePointIndex] && <>
                 <button type="button" className="secondary-btn small-btn"
-                  disabled={activeConcrete.points.length>=128||!!activeConcrete.points[concretePointIndex].bowFt}
-                  title={activeConcrete.points[concretePointIndex].bowFt?'Set this edge curve to zero before inserting a corner':undefined}
-                  onClick={()=>{
-                    const i=concretePointIndex,a=activeConcrete.points[i],b=activeConcrete.points[(i+1)%activeConcrete.points.length];
-                    const next=[...activeConcrete.points];next.splice(i+1,0,slabEdgePoint(a,b,.5));
-                    updateConcrete({points:next});setConcretePointIndex(i+1);
-                  }}>Insert corner on next straight edge</button>
+                  disabled={activeConcrete.points.length>=128}
+                  onClick={()=>insertConcretePoint(concretePointIndex)}>Insert point on next edge</button>
                 <label className="form-field">Curve to next corner (ft)
-                  <input type="number" step=".25" value={activeConcrete.points[concretePointIndex].bowFt??0}
-                    onChange={event=>updateConcrete({points:activeConcrete.points.map((p,i)=>i===concretePointIndex?{...p,bowFt:Number(event.target.value)}:p)})}/>
+                  <input type="number" step=".25" value={Number(slabEdgeBowFt(activeConcrete.points[concretePointIndex],
+                    activeConcrete.points[(concretePointIndex+1)%activeConcrete.points.length]).toFixed(3))}
+                    onChange={event=>updateConcrete({points:activeConcrete.points.map((p,i)=>i===concretePointIndex?
+                      {...p,bowFt:Number(event.target.value),curveControl:undefined}:p)})}/>
                 </label>
+                <label className="form-field">Corner treatment<select aria-label="Concrete corner treatment"
+                  value={(activeConcrete.points[concretePointIndex].roundFt??0)>0?'rounded':'sharp'}
+                  onChange={event=>updateConcrete({points:activeConcrete.points.map((p,i)=>i===concretePointIndex?
+                    {...p,roundFt:event.target.value==='rounded'?Math.min(1,maxSlabCornerRoundFt(activeConcrete.points,i)):0}:p)})}>
+                  <option value="sharp">Sharp</option><option value="rounded">Rounded</option>
+                </select></label>
+                {(activeConcrete.points[concretePointIndex].roundFt??0)>0&&<label className="form-field">
+                  Rounded corner edge trim (ft)<input aria-label="Concrete corner trim distance" type="number" min={0}
+                    max={maxSlabCornerRoundFt(activeConcrete.points,concretePointIndex)} step={GRID_SIZE}
+                    value={activeConcrete.points[concretePointIndex].roundFt??0}
+                    onChange={event=>updateConcrete({points:activeConcrete.points.map((p,i)=>i===concretePointIndex?
+                      {...p,roundFt:Number(event.target.value)}:p)})}/>
+                </label>}
                 <div className="form-grid compact-grid">
                   <label className="form-field">Corner X (ft)<input aria-label="Concrete corner X" type="number" step={GRID_SIZE}
                     value={activeConcrete.points[concretePointIndex].x}

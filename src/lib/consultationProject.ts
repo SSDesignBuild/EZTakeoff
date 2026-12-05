@@ -1,3 +1,4 @@
+import {accountStorageKey} from './workspaceAccount';
 import { projectConstructionPreferences,type PreferenceValues } from './constructionPreferences';
 import type { WallSectionChoice } from './enclosurePerimeter';
 import { SERVICES } from '../data/services';
@@ -39,6 +40,8 @@ export interface ConsultationProject {
   kind: ProjectKind;
   client: ConsultationClient;
   ghlContactId?: string;
+  /** Intended association until the first authenticated quote_designs save. */
+  pendingEstimatorQuoteId?: string;
   values: Record<string,string|number|boolean>;
   coverFamily: CoverFamily;
   coverColor: CoverColor; // Legacy field, retained as the aluminum FRAME finish.
@@ -46,11 +49,19 @@ export interface ConsultationProject {
   coverRoofColor?: CoverRoofColor;
   coverCeilingFinish?: CoverCeilingFinish;
   coverRoofStyle?: 'studio'|'gable';
+  /** Selected visual roof covering over Renaissance insulated panels. */
+  coverRoofFinish?: 'panel'|'shingles'|'metal';
+  /** Approximate color for visualization; confirm the actual supplier shingle. */
+  coverShingleColor?: string;
+  coverMetalStyle?: 'standing-seam'|'ribbed';
+  coverMetalColor?: string;
   coverShadePercent?: number;
   coverLouverAngle?: number;
   coverFraming?: 'standard'|'hd'|'wide'|'wide-insert';
   coverMount?: 'wall-attached'|'freestanding';
   coverScreenStyle?: 'none'|'dolce-open-view'|'dolce-standard'|'lumino-sunroom'|'elite-add-a-room';
+  /** Tuff screen is included in the screen-room LF service; Suntex is an upgrade. */
+  coverScreenFabric?:'tuff'|'suntex-80'|'suntex-90';
   /** Sales Elite Add-A-Room: same Admin inputs, per-Renaissance-wall section JSON. */
   eliteSunroom?:EliteSunroomSettings;
   coverAccentEnd?: 'straight'|'curved'; // Truss/tail end finish on Fresco, Classico, Aria and Contempo.
@@ -62,7 +73,7 @@ export interface ConsultationProject {
   coverPrivacyWallGaps?: Partial<Record<ScreenDoorWall,0|2|4|6>>;
   /** Locate the selected privacy assembly on the deck-interior or exterior face. */
   coverPrivacyMount?: Partial<Record<ScreenDoorWall,'center'|'inside'|'outside'>>;
-  coverPrivacyMaterial?: Partial<Record<ScreenDoorWall,'aluminum'|'wood-1x6'>>;
+  coverPrivacyMaterial?: Partial<Record<ScreenDoorWall,'aluminum'|'wood-1x6'|'tc-1x5'>>;
   coverPrivacyWoodPostSize?: Partial<Record<ScreenDoorWall,'4x4'|'6x6'>>;
   coverPrivacyWoodBayFt?: Partial<Record<ScreenDoorWall,number>>;
   /** Candidate guard transition reference, bound to exact panel dimensions. */
@@ -89,16 +100,28 @@ export interface ConsultationProject {
   coverProjectionFt?: number;
   coverHeightFt?: number;
   coverSideOverhangFt?: number;
+  coverFlushFront?:boolean;
+  coverLeftOverhangFt?:number;
+  coverRightOverhangFt?:number;
+  coverExtendLeftFt?:number;
+  coverExtendRightFt?:number;
+  coverExtendFrontFt?:number;
+  roomLeftInsetFt?:number;
+  roomRightInsetFt?:number;
+  roomFrontInsetFt?:number;
   coverFrontOverhangFt?: number;
   photoPresent: boolean;
   calibration: PhotoCalibration;
   estimatingResponse: EstimateResponse | null;
 }
 export interface EstimateTier {
-  id: string; name: string; price: number; currency: 'USD';
+  id: string; name: string; price: number; financingPrice?: number; currency: 'USD';
   scope: string; includedOptions: string[];
 }
+export interface EstimateService {name:string;unit:string;quantity:number;unitPrice:number;total:number;}
 export interface EstimateResponse {
+  services?:EstimateService[];
+  financingEnabled: boolean;
   schemaVersion: 1;
   projectId: string;
   requestRevision: number;
@@ -123,8 +146,8 @@ export const makeConsultationProject = (id: string, preferences?:PreferenceValue
     railingVisualId:'tt-ire-modern',
     railingType:'aluminum',railingSystem:'timbertech-ire',
     railingTopProfile:'modern',railingColor:'black',railingInfill:'aluminum'},
-  coverFamily:'none',coverColor:'White',coverScreenColor:'match',coverRoofColor:'White',coverCeilingFinish:'White',coverRoofStyle:'studio',coverShadePercent:65,coverLouverAngle:12,
-  coverFraming:'standard',coverMount:'wall-attached',coverScreenStyle:'none',
+  coverFamily:'none',coverColor:'White',coverScreenColor:'match',coverRoofColor:'White',coverCeilingFinish:'White',coverRoofStyle:'studio',coverRoofFinish:'panel',coverShingleColor:'#4c4b49',coverMetalStyle:'standing-seam',coverMetalColor:'#57595b',coverShadePercent:65,coverLouverAngle:12,
+  coverFraming:'standard',coverMount:'wall-attached',coverScreenStyle:'none',coverScreenFabric:'tuff',
   coverAccentEnd:'straight',coverTrussMount:'flush',coverScreenUprights:{front:2,left:1,right:1,rear:2},
   coverScreenRailTreatment:'integrated-kick',coverPrivacyWallGaps:{front:0,left:0,right:0,rear:0},
   coverPrivacyMount:{front:'center',left:'center',right:'center',rear:'center'},coverDoorEnabled:true,
@@ -139,16 +162,18 @@ export const makeConsultationProject = (id: string, preferences?:PreferenceValue
 const valid=(p:unknown):p is ConsultationProject=>
   !!p && typeof p==='object' && (p as ConsultationProject).schemaVersion===1 &&
   typeof (p as ConsultationProject).id==='string' && typeof (p as ConsultationProject).values==='object';
-export const loadConsultations = (): ConsultationProject[] => {
+export const loadConsultations = (legacy=false): ConsultationProject[] => {
   try {
-    const stored=JSON.parse(window.localStorage.getItem(KEY)??'[]') as unknown;
+    const stored=JSON.parse(window.localStorage.getItem(legacy?KEY:accountStorageKey(KEY))??'[]') as unknown;
     if(!Array.isArray(stored))return [];
     return stored.filter(valid).map((p)=>({
       ...p,coverScreenColor:p.coverScreenColor??'match',coverRoofColor:p.coverRoofColor??'White',coverCeilingFinish:p.coverCeilingFinish??'White',
-      coverRoofStyle:p.coverRoofStyle??'studio',coverShadePercent:p.coverShadePercent??65,
+      coverRoofStyle:p.coverRoofStyle??'studio',coverRoofFinish:p.coverRoofFinish==='shingles'||p.coverRoofFinish==='metal'?p.coverRoofFinish:'panel',coverShingleColor:p.coverShingleColor??'#4c4b49',
+      coverMetalStyle:p.coverMetalStyle==='ribbed'?'ribbed':'standing-seam',coverMetalColor:/^#[0-9a-f]{6}$/i.test(p.coverMetalColor??'')?p.coverMetalColor:'#57595b',coverShadePercent:p.coverShadePercent??65,
       coverLouverAngle:p.coverLouverAngle??12,
       coverFraming:p.coverFraming??'standard',coverMount:p.coverMount??'wall-attached',
       coverScreenStyle:p.coverScreenStyle==='lumino-sunroom'?'none':(p.coverScreenStyle??'none'),
+      coverScreenFabric:p.coverScreenFabric==='suntex-80'||p.coverScreenFabric==='suntex-90'?p.coverScreenFabric:'tuff',
       coverAccentEnd:p.coverAccentEnd??(['Contempo','Classico'].includes(p.coverFamily)?'curved':'straight'),
       coverTrussMount:p.coverTrussMount??'flush',
       coverScreenUprights:{front:2,left:1,right:1,rear:2,...p.coverScreenUprights},
@@ -175,7 +200,7 @@ export const loadConsultations = (): ConsultationProject[] => {
 };
 export const saveConsultations=(projects:ConsultationProject[])=>{
   const safe=projects.slice(0,100);
-  window.localStorage.setItem(KEY,JSON.stringify(safe));
+  window.localStorage.setItem(accountStorageKey(KEY),JSON.stringify(safe));
 };
 export const updateConsultation=(previous:ConsultationProject,changes:Partial<ConsultationProject>): ConsultationProject=>{
   const {estimatingResponse:_,...rest}=changes;

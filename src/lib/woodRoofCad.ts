@@ -2,9 +2,10 @@ import {cadScheduleText} from './cadScheduleText';
 import {planWoodRoof,woodScheduleKey,type WoodValues,type WoodSolid,type WoodPoint,type WoodRoofPlan} from './woodRoofModel';
 import {CAD_SHEET_WIDTH,CAD_SHEET_HEIGHT,dimension,text,rect,wrapped,poly,line,cadFeet,type CadLayer,type CadPoint,type ConstructionDrawingSet,type ConstructionSheet} from './constructionCadScene';
 import {readWoodLayers} from './woodRoofLayers';
+import {woodRoomSetbacks} from './woodPartialRoom';
 import {woodRunEntry,type WoodGableOpening} from './woodRoofCoordination';
 import {screenRunPieces,screenEntriesForRun,screenEndReceivers} from './screenWallScope';
-import {wallChairRail,wallTreatment,wallUprights} from './enclosurePerimeter';
+import {wallChairRail,wallTreatment,wallKickHeightFt,wallUprights} from './enclosurePerimeter';
 import {dolceScreenStyleSetout,planDolceScreenProfile} from './renaissanceDetailGeometry';
 import {eliteWallSections} from './eliteSunroomStudio';
 import {sunroomMainTopFt,sunroomUprightMembers,sunroomWindowOpenings,sunroomKickHeightFt} from './sunroomSectionGeometry';
@@ -106,6 +107,30 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
  // Detailed measured wall setout, with a separate sheet per bay. Geometry
  // uses the same frame, window/door opening and upright functions as 3D/BOM.
  const coordinationIds:string[]=[];
+ const inset=woodRoomSetbacks(values);
+ if(inset&&q.runs.length){
+  const c=m.config,scale=chooseScale(c.width,c.depth),f=864/scale,s=sheet('W-RM','Inset room setout',scale);
+  const at=([x,z]:[number,number])=>({x:100+(x-c.x)*f,y:142+(z-c.z)*f});
+  poly(s,m.footprint.map(at),'HIDDEN',true);
+  for(const p of m.parts.filter(p=>p.kind==='post')){
+   const x=p.vertices.map(v=>v[0]),z=p.vertices.map(v=>v[2]),l=Math.min(...x),r=Math.max(...x),a=Math.min(...z),b=Math.max(...z);
+   s.entities.push({type:'polyline',closed:true,points:[at([l,a]),at([r,a]),at([r,b]),at([l,b])],sourcePartId:p.id,layer:'POSTS',graphicRole:'part-outline'});
+  }
+  for(const run of q.runs){
+   const id='WE-'+run.id.toUpperCase(),a=at(run.from),b=at(run.to);
+   s.entities.push({type:'line',a,b,sourcePartId:id,layer:'RIMS',graphicRole:'part-outline'});
+   text(s,(a.x+b.x)/2+5,(a.y+b.y)/2-5,run.id.replace(':bay-',' '),8,'TAGS');
+  }
+  for(const corner of q.corners){
+   coordinationIds.push(corner.id);
+   s.entities.push({type:'polyline',closed:true,points:corner.footprint.map(at),sourcePartId:corner.id,layer:'POSTS',graphicRole:'part-outline'});
+  }
+  text(s,45,98,'Setbacks from post centerlines    Left '+cadFeet(inset.left*12)+'    Right '+cadFeet(inset.right*12)+'    Front '+cadFeet(inset.front*12),10);
+  text(s,45,681,'Heavy lines show the enclosed bays. Refer to each bay elevation for clear sizes and door stations.',9);
+  s.views=[{id:'W-RM-plan',projection:'plan',axis:'x',modelOrigin:{x:c.x,y:c.z},originPaper:at([c.x,c.z]),pointsPerFt:f,
+   partIds:s.entities.flatMap(e=>e.sourcePartId?[e.sourcePartId]:[]),connectionIds:[]}];
+  sheets.push(s);
+ }
  for(const [index,r] of q.runs.entries()){
   const L=r.widthFt,h0=r.topFrom-r.bottomY,h1=r.topTo-r.bottomY,H=Math.max(h0,h1),scale=chooseScale(L,H),f=864/scale;
   const s=sheet('W-E'+String(index+1).padStart(2,'0'),`${q.screenRuns.includes(r)?'Screen':'Elite'} ${r.id.replace(':bay-',' bay ')} — measured elevation`,scale);
@@ -126,7 +151,7 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
    const chairRail=wallChairRail(q.project,r.id);
    for(const [i,p] of layout.pieces.entries()){
     const a=station(p.from),b=station(p.to),id=prefix+'-P'+(i+1);
-    const style=dolceScreenStyleSetout(b-a,false,treatment,chairRail);
+    const style=dolceScreenStyleSetout(b-a,false,treatment,chairRail,wallKickHeightFt(q.project,r.id));
     outline(id,[at(a,0),at(b,0),at(b,p.topTo-r.bottomY),at(a,p.topFrom-r.bottomY)]);
     const profile=planDolceScreenProfile({...p,bottomFt:r.bottomY,topFromFt:p.topFrom,topToFt:p.topTo,openView:false,
       interiorUprights:p.uprights,screenBottomOffsetFt:style.kickHeightFt});
@@ -134,8 +159,9 @@ export function buildWoodRoofReviewDrawings(values:WoodValues,model?:WoodRoofPla
      const x=a+u.alongFt;
      frame(id+'-U'+(j+1),x-1/12,x+1/12,0,head(x-1/12),head(x+1/12));
     });
-    if(style.kickHeightFt)frame(id+'-KICK',a,b,0,style.kickHeightFt);
-    if(style.railHeightFt)frame(id+'-RAIL',a,b,style.railHeightFt-.06,style.railHeightFt+.06);
+    const actualKick=profile?.screenBottomOffsetFt??0,railHeight=treatment==='integrated-kick'?actualKick:style.railHeightFt;
+    if(actualKick)frame(id+'-KICK',a,b,0,actualKick);
+    if(railHeight)frame(id+'-RAIL',a,b,railHeight-.06,railHeight+.06);
     for(const [j,position] of style.picketStationsFt.entries()){
      const x=a+position;
      frame(id+'-PICKET-'+(j+1),x-.0275,x+.0275,.11,2.99);

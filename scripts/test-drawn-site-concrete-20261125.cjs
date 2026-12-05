@@ -18,6 +18,51 @@ assert.ok(curvedPlan.areas[0].points.length>4,'Shared plan contains the curve ou
 assert.equal(concrete.readSiteConcreteAreas(JSON.stringify([curved]))[0].points[0].bowFt,-2,'Saved editable curve survives readback');
 const badCurve={...curved,points:curved.points.map((p,i)=>i? p:{...p,bowFt:Infinity})};
 assert.ok(concrete.validateSiteConcreteArea(badCurve).length,'Non-finite curve cannot be ordered');
+const splitAt=.35,split=concrete.splitSlabEdge(curved.points,0,splitAt);
+assert.equal(split.length,5,'A point can be inserted on the curved edge');
+for(const t of [0,.1,.4,.75,1]){
+ const original=concrete.slabEdgePoint(curved.points[0],curved.points[1],t);
+ const segment=t<=splitAt?concrete.slabEdgePoint(split[0],split[1],t/splitAt):
+   concrete.slabEdgePoint(split[1],split[2],(t-splitAt)/(1-splitAt));
+ approx(segment.x,original.x,'Curve subdivision preserves X at every station');
+ approx(segment.y,original.y,'Curve subdivision preserves Y at every station');
+}
+const splitPlan=concrete.planSiteConcrete(withAreas([{...curved,points:split}]));
+assert.equal(splitPlan.canQuantify,true);
+assert.ok(Math.abs(splitPlan.totalAreaSqFt-curvedPlan.totalAreaSqFt)<.02,'Inserting a curved-edge point keeps quoted area');
+assert.equal(splitPlan.areas[0].setoutCorners.length,5,'Crew setout retains editable vertices rather than sampled tessellation');
+assert.deepEqual(concrete.readSiteConcreteAreas(concrete.serializeSiteConcreteAreas([{...curved,points:split}]))[0].points,
+ split,'Save/reopen preserves both quadratic controls and the inserted station');
+const rounded=area('Rounded',rectangle(0,0,10,8).map((point,i)=>({...point,roundFt:i===0?4:0})));
+const roundedPlan=concrete.planSiteConcrete(withAreas([rounded]));
+assert.equal(roundedPlan.canQuantify,true);
+assert.ok(roundedPlan.areas[0].areaSqFt<80,'Independent rounded corner changes the actual shared surface');
+assert.equal(roundedPlan.areas[0].setoutCorners.filter(point=>point.roundFt).length,1);
+const roundSplit=concrete.splitSlabEdge(rounded.points,0);
+assert.equal(concrete.planSiteConcrete(withAreas([{...rounded,points:roundSplit}])).canQuantify,true,
+ 'Insertion moves outside the rounded trim and keeps the slab buildable');
+assert.ok(Math.abs(concrete.planSiteConcrete(withAreas([{...rounded,points:roundSplit}])).totalAreaSqFt-
+ roundedPlan.totalAreaSqFt)<.02,'Inserting beside a rounded corner keeps measured area');
+const roundedBorder={...rounded,borderStampId:'sikastamp-4-x-4-granite-border-3-row',borderWidthIn:6};
+const roundedBorderPlan=concrete.planSiteConcrete(withAreas([roundedBorder]));
+assert.equal(roundedBorderPlan.canQuantify,true);
+approx(roundedBorderPlan.areas[0].fieldFinishAreaSqFt+roundedBorderPlan.areas[0].borderFinishAreaSqFt,
+ roundedBorderPlan.areas[0].areaSqFt,'Rounded border, surface and quantity share one outline');
+const specified={...curved,wireMesh:true,fiberMesh:false,gravelBaseIn:6,mixPsi:5000};
+const specifiedArea=concrete.planSiteConcrete(withAreas([specified])).areas[0];
+assert.equal(concrete.readSiteConcreteAreas(concrete.serializeSiteConcreteAreas([specified]))[0].mixPsi,5000,
+ 'Save/reopen preserves selected concrete construction specifications');
+approx(specifiedArea.wireMeshSqFt,specifiedArea.areaSqFt);
+approx(specifiedArea.fiberMeshCuYd,0);
+approx(specifiedArea.gravelCuYd,specifiedArea.areaSqFt*.5/27);
+assert.equal(specifiedArea.mixPsi,5000);
+for(const bad of [{...specified,mixPsi:6000},{...specified,gravelBaseIn:-1},
+ {...specified,points:specified.points.map((p,i)=>i? p:{...p,roundFt:100})}])
+ assert.equal(concrete.planSiteConcrete(withAreas([bad])).canQuantify,false,'Invalid construction setout blocks quantities');
+const schedule=load('src/lib/siteConcretePlanLayout').concreteSchedulePages([specifiedArea],
+ (text,size)=>text.length*size*.55).flatMap(page=>page.rows.flatMap(row=>row.lines.map(line=>line.text))).join(' ');
+assert.ok(schedule.includes('5,000 PSI mix')&&schedule.includes('6 in gravel'));
+assert.ok(schedule.includes('C1 setout')&&schedule.includes('curve midpoint'),'Crew schedule contains measured curve stations');
 
 const decorated=area('Four curved edges',rectangle(0,0,16,12).map((p,i)=>({...p,bowFt:i%2===0?-3:-2})));
 decorated.borderStampId='sikastamp-4-x-4-granite-border-3-row';
