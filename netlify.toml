@@ -4,6 +4,9 @@
   command = "npm run assets:sync && npm test && npm run build && npm run browser:ci"
   publish = "dist"
 
+[functions]
+  node_bundler = "esbuild"
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
