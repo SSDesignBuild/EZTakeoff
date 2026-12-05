@@ -6,12 +6,17 @@ The owner-provided `Sub Paysheet - Sub Pay Price Sheet.pdf` is the source of
 truth for the schedule. Its screen-framing, motorized-unit,
 electrical, custom-extra, patio-cover, sunroom, decking and outdoor-living
 rows are transcribed into `src/lib/subPay.ts` as `SUB_PAY_RATES` with
-`SUB_PAY_SCHEDULE_REVISION = 2`. The original seed is in
+`SUB_PAY_SCHEDULE_REVISION = 3`. The original seed is in
 `supabase/migrations/20261204090000_sub_pay_private.sql`.
 Owner updates are applied by `20261204100000_sub_pay_schedule_revision2.sql`:
 3-inch insulated cover is $8, Picture Frame is $5, Add Drink Rail is $10,
 Aluminum Railing is $25, Wrap Post and beams is $5, and Privacy Wall uses
-the `Sqft length x height` unit.
+the `Sqft length x height` unit. `20261204110000_sub_pay_schedule_revision3.sql`
+adds the owner-provided rates: Fresco is $10/sqft, Aria is $8/sqft, Solé is
+$12/sqft, measured screen/enclosure labor uses the Renaissance Screen Framing
+rate of $20/PLF, and concrete at or below 400 sqft is $10/sqft. The separate
+Motorized Units rows remain reserved for a future motorized-shade design scope;
+Solé is not treated as a motorized-unit bracket.
 
 This is internal compensation data. It must not be placed in
 `design_json`, `quote_designs`, client-review snapshots, presentation payloads

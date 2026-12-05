@@ -1,4 +1,5 @@
 import {buildDeckModel,buildLowerTierDeckModel} from './deckModel';
+import {planRenaissanceCoverWalls} from './renaissanceCoverWallLayout';
 import type {ConsultationProject} from './consultationProject';
 import type {MaterialItem} from './types';
 
@@ -21,7 +22,7 @@ export interface SubPaySchedule {
   rates:SubPayRate[];
 }
 
-export const SUB_PAY_SCHEDULE_REVISION = 2;
+export const SUB_PAY_SCHEDULE_REVISION = 3;
 export const SUB_PAY_RATES:readonly SubPayRate[] = [
   {key:'screen-framing',category:'Screen Framing',item:'Renaissance Screen Framing',unit:'PLF',unitPay:20},
   {key:'screen-8ft-framing',category:'Screen Framing',item:'Screen at 8\' high w/ 2x2" framing',unit:'PLF',unitPay:25},
@@ -64,6 +65,9 @@ export const SUB_PAY_RATES:readonly SubPayRate[] = [
   {key:'patio-flat-non-insulated',category:'Patio Covers',item:'Flat Pan / Non-insulated Wheat/White',unit:'Per sqft',unitPay:4},
   {key:'patio-insulated-3',category:'Patio Covers',item:'3" Insulated Cover',unit:'Per sqft',unitPay:8},
   {key:'patio-insulated-6',category:'Patio Covers',item:'6" Insulated Cover',unit:'Per sqft',unitPay:10},
+  {key:'patio-fresco',category:'Patio Covers',item:'Fresco patio cover',unit:'Per sqft',unitPay:10},
+  {key:'patio-aria',category:'Patio Covers',item:'Aria patio cover',unit:'Per sqft',unitPay:8},
+  {key:'patio-sole',category:'Patio Covers',item:'Solé patio cover',unit:'Per sqft',unitPay:12},
   {key:'patio-structural-gutter-beam',category:'Patio Covers',item:'Structural Gutter & Beam 24\'',unit:'Each',unitPay:200},
   {key:'patio-column-10x10',category:'Patio Covers',item:'10x10 Column',unit:'each',unitPay:100},
   {key:'patio-column-8x8',category:'Patio Covers',item:'8x8 Column',unit:'each',unitPay:90},
@@ -102,6 +106,7 @@ export const SUB_PAY_RATES:readonly SubPayRate[] = [
   {key:'deck-graspable-handrail',category:'Decking',item:'Graspable Handrail',unit:'linear foot',unitPay:3},
   {key:'deck-wrap-post-beams',category:'Decking',item:'Wrap Post and beams',unit:'PLF',unitPay:5},
   {key:'outdoor-concrete-large',category:'Outdoor Living',item:'Concrete > 400sqft',unit:'Per sqft',unitPay:8},
+  {key:'outdoor-concrete-small',category:'Outdoor Living',item:'Concrete 400sqft or less',unit:'Per sqft',unitPay:10},
   {key:'outdoor-concrete-steps',category:'Outdoor Living',item:'Concrete Steps 4\' Wide',unit:'each',unitPay:115},
   {key:'outdoor-pavers',category:'Outdoor Living',item:'Pavers',unit:'Per sqft',unitPay:6},
   {key:'outdoor-firepit',category:'Outdoor Living',item:'Firepit',unit:'each',unitPay:345},
@@ -278,41 +283,38 @@ export function calculateSubPay(project:ConsultationProject,handoff:SubPayHandof
   const coverPanelThickness=Number(project.values.panelThickness??3);
   const width=amount(project.coverWidthFt),projection=amount(project.coverProjectionFt);
   const coverArea=round2(width>0&&projection>0?width*projection:area);
-  const motorizedSize=Math.max(width,projection);
+  const deckHeight=Math.max(.35,Math.min(26,Number(project.values.deckHeight??5)));
+  const coverPlan=project.coverFamily!=='none'
+    ?planRenaissanceCoverWalls(main,project,[(main.minX+main.maxX)/2,(main.minY+main.maxY)/2],deckHeight)
+    :null;
+  const measuredScreenPlf=round2((coverPlan?.screenRuns??[]).reduce((sum,run)=>sum+run.widthFt,0));
   if(project.coverFamily!=='none'){
     if(coverFamily==='sole'){
-      add('patio-louvered',coverArea,'derived:cover-area');
-      const size=Math.max(width,projection);
-      if(size>0&&size<10)add('motorized-under-10',1,'derived:cover-motorized-unit');
-      else if(size>16&&size<22)add('motorized-16-to-22',1,'derived:cover-motorized-unit');
-      else unmapped.push('Solé motorized unit does not fit either paysheet width bracket (<10 ft or >16 ft and <22 ft).');
-    }else if(project.coverRoofStyle==='gable')add('patio-gabled-aluminum',coverArea,'derived:cover-area');
+      add('patio-sole',coverArea,'derived:cover-area');
+    }else if(coverFamily==='fresco')add('patio-fresco',coverArea,'derived:cover-area');
+    else if(coverFamily==='aria')add('patio-aria',coverArea,'derived:cover-area');
+    else if(project.coverRoofStyle==='gable')add('patio-gabled-aluminum',coverArea,'derived:cover-area');
     else if(['moderno','contempo','classico'].includes(coverFamily))add(coverPanelThickness===6?'patio-insulated-6':'patio-insulated-3',coverArea,'derived:cover-area');
     else {
       const reason=`${project.coverFamily} patio cover has no exact paysheet row; confirm whether it should be paid as flat pan, pergola, or another approved row.`;
       unmapped.push(reason); addUnpriced({category:'Patio Covers',item:`${project.coverFamily} patio cover`,unit:'Per sqft',quantity:coverArea,reason});
     }
   }
-  if(coverFamily==='sole'&&!(motorizedSize>0&&motorizedSize<10)&&!(motorizedSize>16&&motorizedSize<22)){
-    const reason='Solé motorized unit does not fit either paysheet width bracket (<10 ft or >16 ft and <22 ft).';
-    const prior=unmapped.findIndex(item=>item.includes('motorized unit does not fit'));
-    if(prior>=0)unmapped[prior]=reason;
-    addUnpriced({category:'Motorized Units',item:'Solé motorized unit outside current width brackets',unit:'each',quantity:1,reason});
-  }
   if(project.values.woodRoofEnabled===true||project.values.woodRoofEnabled==='true')
     add('patio-custom-wood',area,'derived:custom-wood-structure');
   if(project.coverScreenStyle&&project.coverScreenStyle!=='none'){
-    const reason='Screen/enclosure scope is selected, but its measured PLF and screen treatment are not yet mapped to an exact paysheet row.';
-    unmapped.push(reason);
-    addUnpriced({category:'Screen Framing',item:`${project.coverScreenStyle} screen enclosure`,unit:'PLF / scope',quantity:0,reason});
+    if(measuredScreenPlf>0){
+      add('screen-framing',measuredScreenPlf,`derived:screen-measured-plf:${project.coverScreenRailTreatment??'integrated-kick'}`);
+    }else{
+      const reason='Screen/enclosure scope is selected, but no measured active screen run PLF is available yet.';
+      unmapped.push(reason);
+      addUnpriced({category:'Screen Framing',item:`${project.coverScreenStyle} screen enclosure`,unit:'PLF / scope',quantity:0,reason});
+    }
   }
   const concreteAreas=handoff.geometry?.siteConcreteAreas??[];
   const concreteArea=round2(concreteAreas.reduce((sum,item)=>sum+amount(item.areaSqFt),0));
   if(concreteArea>400)add('outdoor-concrete-large',concreteArea,'derived:site-concrete-area');
-  else if(concreteArea>0){
-    const reason='Site concrete is present but the paysheet only defines the >400 sqft concrete row; confirm the smaller-scope rate.';
-    unmapped.push(reason); addUnpriced({category:'Outdoor Living',item:'Concrete under or equal to 400 sqft',unit:'Per sqft',quantity:concreteArea,reason});
-  }
+  else if(concreteArea>0)add('outdoor-concrete-small',concreteArea,'derived:site-concrete-area');
 
   const fixtures=handoff.addOns?.fixtures??[];
   const fans=fixtures.filter(item=>item.category==='fan').length;
